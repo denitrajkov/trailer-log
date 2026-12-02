@@ -266,8 +266,8 @@ function HandoffDetailPageBody() {
                 {kv("Make", handoff.rental.make)}
                 {kv("LP #", lpLabel(handoff.rental.plate, handoff.rental.plateState))}
                 {kv("Weekly rent", money(handoff.rental.weeklyRent))}
-                {kv("Per 1/32 tire wear", money(handoff.rental.tireRate))}
-                {kv("Per 1/8 brake wear", money(handoff.rental.brakeRate))}
+                {FEATURES.wearCharges && kv("Per 1/32 tire wear", money(handoff.rental.tireRate))}
+                {FEATURES.wearCharges && kv("Per 1/8 brake wear", money(handoff.rental.brakeRate))}
               </div>
             </section>
           )}

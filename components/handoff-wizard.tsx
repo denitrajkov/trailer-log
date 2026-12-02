@@ -209,7 +209,7 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
         if (customerId === "__new" && !newCustomer.trim()) return "Enter the new customer name.";
         if (!dateOfRent) return "Enter the date of rent.";
         if (!driverTruck.trim()) return "Enter the driver's truck #.";
-        if ([weeklyRent, tireRate, brakeRate].some((v) => v === "" || Number(v) < 0)) return "Rental rates must be 0 or more.";
+        if ([weeklyRent, ...(FEATURES.wearCharges ? [tireRate, brakeRate] : [])].some((v) => v === "" || Number(v) < 0)) return "Rental rates must be 0 or more.";
       }
     }
     if (s === 3 && tires.some((t) => !Number.isFinite(t.tread) || t.tread < 0 || t.tread > 32)) return "Tread must be between 0 and 32.";
@@ -473,7 +473,7 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
                     ))}
                   </div>
                   <p className="mt-3 text-xs text-[#6b7f8f]">
-                    {money(previous.rental?.weeklyRent ?? 0)}/week · {money(previous.rental?.tireRate ?? 0)} per 1/32 tire · {money(previous.rental?.brakeRate ?? 0)} per 1/8 brake (from {previous.id})
+                    {money(previous.rental?.weeklyRent ?? 0)}/week{FEATURES.wearCharges ? ` · ${money(previous.rental?.tireRate ?? 0)} per 1/32 tire · ${money(previous.rental?.brakeRate ?? 0)} per 1/8 brake` : ""} (from {previous.id})
                   </p>
                 </div>
                 <div className="mt-5 grid gap-4 sm:grid-cols-2">
@@ -568,14 +568,18 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
                         Weekly rent ($)
                         <input type="number" min="0" step="0.01" value={weeklyRent} onChange={(e) => setWeeklyRent(e.target.value)} className={input} />
                       </label>
-                      <label className="text-sm font-medium">
-                        Charge per 1/32 of tire wear ($)
-                        <input type="number" min="0" step="0.01" value={tireRate} onChange={(e) => setTireRate(e.target.value)} className={input} />
-                      </label>
-                      <label className="text-sm font-medium">
-                        Charge per 1/8 of brake wear ($)
-                        <input type="number" min="0" step="0.01" value={brakeRate} onChange={(e) => setBrakeRate(e.target.value)} className={input} />
-                      </label>
+                      {FEATURES.wearCharges && (
+                        <>
+                          <label className="text-sm font-medium">
+                            Charge per 1/32 of tire wear ($)
+                            <input type="number" min="0" step="0.01" value={tireRate} onChange={(e) => setTireRate(e.target.value)} className={input} />
+                          </label>
+                          <label className="text-sm font-medium">
+                            Charge per 1/8 of brake wear ($)
+                            <input type="number" min="0" step="0.01" value={brakeRate} onChange={(e) => setBrakeRate(e.target.value)} className={input} />
+                          </label>
+                        </>
+                      )}
                     </div>
                   </>
                 )}
@@ -790,7 +794,7 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
             </div>
             {!isIn && (
               <p className="mt-4 rounded-lg border p-3 text-sm">
-                <b>Rental:</b> {customerId === "__new" ? newCustomer : chosenCustomer?.name} · {money(Number(weeklyRent))}/week · {money(Number(tireRate))} per 1/32 tire · {money(Number(brakeRate))} per 1/8 brake
+                <b>Rental:</b> {customerId === "__new" ? newCustomer : chosenCustomer?.name} · {money(Number(weeklyRent))}/week{FEATURES.wearCharges ? ` · ${money(Number(tireRate))} per 1/32 tire · ${money(Number(brakeRate))} per 1/8 brake` : ""}
               </p>
             )}
             {isIn && chargesPreview && (

@@ -12,6 +12,7 @@ import { initialsOf, newId } from "@/lib/data/ids";
 import { ConfirmDialog } from "@/components/confirm";
 import { Plus, Trash2, Pencil, ArrowUp, ArrowDown, X } from "lucide-react";
 import { useRouter } from "next/navigation";
+import { FEATURES } from "@/lib/features";
 
 const field = "mt-1 h-10 w-full rounded-lg border px-3";
 const TIME_ZONES = ["America/Chicago", "America/New_York", "America/Denver", "America/Phoenix", "America/Los_Angeles", "America/Anchorage", "Pacific/Honolulu", "UTC"];
@@ -74,7 +75,7 @@ export default function SettingsPage() {
     if (!(settings.brakeGreen > settings.brakeAmber && settings.brakeAmber >= 0 && settings.brakeGreen <= 8)) return toast("Brake: green must be higher than amber (0 to 8)", "error");
     if (!settings.photoAngles.length) return toast("Keep at least one required photo angle", "error");
     if (!settings.departments.includes(settings.defaultDepartment)) return toast("The default department must be in the list", "error");
-    if ([settings.weeklyRent, settings.tireRate, settings.brakeRate].some((n) => !(n >= 0))) return toast("Rental rates must be 0 or more", "error");
+    if ([settings.weeklyRent, ...(FEATURES.wearCharges ? [settings.tireRate, settings.brakeRate] : [])].some((n) => !(n >= 0))) return toast("Rental rates must be 0 or more", "error");
     if (settings.checklist.some((i) => !i.label.trim() || !i.options.length || i.options.some((o) => !o.label.trim()))) return toast("Every checklist item needs a name and at least one answer option", "error");
     if (!settings.agreementText.trim()) return toast("The agreement text cannot be empty", "error");
     if (saveSettings(settings)) {
@@ -207,16 +208,20 @@ export default function SettingsPage() {
                 <option value="exact">Prorate (exact weeks)</option>
               </select>
             </label>
-            <label className="text-sm font-medium">
-              Charge per 1/32 tire wear ($)
-              <input type="number" min="0" step="0.01" value={settings.tireRate} onChange={num("tireRate")} className={field} />
-            </label>
-            <label className="text-sm font-medium">
-              Charge per 1/8 brake wear ($)
-              <input type="number" min="0" step="0.01" value={settings.brakeRate} onChange={num("brakeRate")} className={field} />
-            </label>
+            {FEATURES.wearCharges && (
+              <>
+                <label className="text-sm font-medium">
+                  Charge per 1/32 tire wear ($)
+                  <input type="number" min="0" step="0.01" value={settings.tireRate} onChange={num("tireRate")} className={field} />
+                </label>
+                <label className="text-sm font-medium">
+                  Charge per 1/8 brake wear ($)
+                  <input type="number" min="0" step="0.01" value={settings.brakeRate} onChange={num("brakeRate")} className={field} />
+                </label>
+              </>
+            )}
           </div>
-          <p className="mt-2 text-xs text-[#87949d]">Used as the defaults on every new check-out; staff can edit them per rental.</p>
+          <p className="mt-2 text-xs text-[#87949d]">Used as the default on every new check-out; staff can edit it per rental.</p>
           <h2 className="mt-6 font-semibold">Wear thresholds</h2>
           <div className="mt-3 grid gap-3 sm:grid-cols-2">
             <label className="text-sm font-medium">

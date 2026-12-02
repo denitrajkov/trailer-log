@@ -1,5 +1,6 @@
 import type { BrakeReading, ChargeLine, Charges, DamageReport, RentalInfo, TireReading } from "./data/types";
 import type { DemoSettings } from "./data/defaults";
+import { FEATURES } from "./features";
 
 const DAY = 86_400_000;
 
@@ -21,14 +22,17 @@ export const sumCharges = (lines: ChargeLine[]) => Math.round(lines.filter((l) =
 export function computeCharges(opts: {
   outDate: string; inDate: string; rental: RentalInfo; outTires?: TireReading[]; inTires?: TireReading[];
   outBrakes?: BrakeReading[]; inBrakes?: BrakeReading[]; damages?: DamageReport[]; rounding: DemoSettings["rentRounding"];
+  /** Include tire and brake wear lines. Defaults to FEATURES.wearCharges. */
+  wear?: boolean;
 }): Charges {
   const { rental } = opts;
   const days = rentalDays(opts.outDate, opts.inDate);
   const weeks = rentalWeeks(days, opts.rounding);
+  const wear = opts.wear ?? FEATURES.wearCharges;
   const lines: ChargeLine[] = [
     { id: "rent", kind: "rent", label: `Rent: ${days} day${days === 1 ? "" : "s"} billed as ${weeks} week${weeks === 1 ? "" : "s"}`, qty: weeks, unit: "week", rate: rental.weeklyRent, amount: Math.round(weeks * rental.weeklyRent * 100) / 100 },
   ];
-  for (const t of opts.inTires ?? []) {
+  for (const t of wear ? (opts.inTires ?? []) : []) {
     const before = opts.outTires?.find((x) => x.position === t.position);
     if (!before) continue;
     const worn = before.tread - t.tread;
@@ -36,7 +40,7 @@ export function computeCharges(opts: {
     if (worn < 0) lines.push({ id: `tire-${t.position}`, kind: "tire", label, qty: 0, unit: "1/32", rate: rental.tireRate, amount: 0, flag: "Tire replaced" });
     else if (worn > 0) lines.push({ id: `tire-${t.position}`, kind: "tire", label, qty: worn, unit: "1/32", rate: rental.tireRate, amount: Math.round(worn * rental.tireRate * 100) / 100 });
   }
-  for (const b of opts.inBrakes ?? []) {
+  for (const b of wear ? (opts.inBrakes ?? []) : []) {
     const before = opts.outBrakes?.find((x) => x.position === b.position);
     if (!before) continue;
     const worn = Math.max(0, before.lining - b.lining);

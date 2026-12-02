@@ -4,6 +4,7 @@ import type { DemoSettings } from "./data/defaults";
 import { checklistIssues, groupPhotos, tireRows } from "./compare";
 import { fmtDuration, money } from "./format";
 import { lpLabel } from "./states";
+import { FEATURES } from "./features";
 
 const W = 210, M = 14;
 
@@ -87,7 +88,7 @@ export function downloadHandoffPdf({ handoff: h, trailer, driverName, settings, 
     b.title("Rental");
     b.line(`Customer: ${r.customerName}    Date of rent: ${r.dateOfRent}    Driver: ${r.driverName}    Driver truck #: ${r.driverTruck || "—"}`);
     b.line(`Unit #: ${r.unit}    VIN: ${r.vin}    Year: ${r.year}    Make: ${r.make}    LP #: ${lpLabel(r.plate, r.plateState)}`);
-    b.line(`Weekly rent: ${money(r.weeklyRent)}    Per 1/32 tire wear: ${money(r.tireRate)}    Per 1/8 brake wear: ${money(r.brakeRate)}`);
+    b.line(`Weekly rent: ${money(r.weeklyRent)}${FEATURES.wearCharges ? `    Per 1/32 tire wear: ${money(r.tireRate)}    Per 1/8 brake wear: ${money(r.brakeRate)}` : ""}`);
     b.skip(3);
   }
 
