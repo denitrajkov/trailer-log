@@ -408,7 +408,7 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
   };
 
   const helper: Record<number, string> = {
-    1: isIn ? "Pick the returning trailer; only trailers that are currently out are listed." : "Scan the trailer's QR label or search for it; only trailers that are in the yard are listed.",
+    1: isIn ? "Pick the returning trailer; only trailers that are currently out are listed." : "Scan the trailer's QR label or search for it; only trailers that are in the yard can be selected (trailers in maintenance are shown grayed out).",
     2: isIn ? "Check the rental summary, then confirm the return date and time." : "Enter who is renting the trailer and the rental rates; trailer details are filled in for you.",
     3: "Measure the tread of each tire (in 32nds) and the lining of each brake (in 8ths); a gauge photo is optional proof.",
     4: "Mark anything that is not OK and take the required photos.",
@@ -417,7 +417,7 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
   const btn = "flex h-12 items-center justify-center gap-2 rounded-lg px-6 text-sm font-semibold";
   const input = "mt-1 h-12 w-full rounded-lg border px-3 font-normal sm:h-11 lg:h-10";
   const trailerList = trailers
-    .filter((t) => eligible(t) && `${t.unit} ${t.vin} ${t.plate}`.toLowerCase().includes(query.trim().toLowerCase()))
+    .filter((t) => (eligible(t) || (!isIn && t.status === "In Maintenance")) && `${t.unit} ${t.vin} ${t.plate}`.toLowerCase().includes(query.trim().toLowerCase()))
     .sort((a, b) => a.unit.localeCompare(b.unit))
     .slice(0, 30);
   const chosenCustomer = customers.find((c) => c.id === customerId);
@@ -502,16 +502,19 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
                 <button
                   key={t.id}
                   onClick={() => selectTrailer(t)}
-                  className={`flex w-full items-center justify-between rounded-lg border p-3 text-left ${trailerId === t.id ? "border-info bg-panel" : "hover:bg-accent-soft"}`}
+                  disabled={!eligible(t)}
+                  data-testid={!eligible(t) ? "trailer-disabled" : undefined}
+                  title={!eligible(t) ? `${t.unit} is in maintenance and cannot be checked out` : undefined}
+                  className={`flex w-full items-center justify-between rounded-lg border p-3 text-left ${!eligible(t) ? "cursor-not-allowed border-dashed bg-tint text-muted" : trailerId === t.id ? "border-info bg-panel" : "hover:bg-accent-soft"}`}
                 >
-                  <div>
+                  <div className={eligible(t) ? "" : "opacity-60"}>
                     <p className="font-semibold">{t.unit}</p>
                     <p className="text-xs text-muted">{t.make} · {lpLabel(t.plate, t.plateState)}</p>
                   </div>
-                  <span className="text-xs">{t.status}</span>
+                  {eligible(t) ? <span className="text-xs">{t.status}</span> : <span className="rounded-full bg-warn-soft px-2.5 py-1 text-xs font-semibold text-warn-ink">In maintenance</span>}
                 </button>
               ))}
-              {!trailerList.length && (
+              {!trailerList.some((t) => eligible(t)) && (
                 <p className="py-6 text-center text-sm text-muted sm:col-span-2 xl:col-span-3">{isIn ? "No trailers are currently checked out." : "No trailers in the yard match."}</p>
               )}
             </div>

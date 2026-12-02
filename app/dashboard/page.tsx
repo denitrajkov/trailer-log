@@ -65,6 +65,8 @@ function DashboardBody() {
   const statusRows = [
     { name: "In Yard", n: count("In Yard"), color: "var(--color-ok)", dot: "bg-ok" },
     { name: "Checked Out", n: count("Checked Out"), color: "var(--color-info)", dot: "bg-info" },
+    // shown even though the maintenance KPI card is hidden
+    ...(count("In Maintenance") > 0 ? [{ name: "In Maintenance", n: count("In Maintenance"), color: "var(--color-warn)", dot: "bg-warn" }] : []),
   ];
   let acc = 0;
   const total = Math.max(1, trailers.length);
@@ -254,7 +256,7 @@ function DashboardBody() {
               {statusRows.map((r) => (
                 <div key={r.name} className="flex items-center gap-2">
                   <span className={`h-3 w-3 rounded-full ${r.dot}`} />
-                  <span className="w-24 text-secondary">{r.name}</span>
+                  <span className="w-28 text-secondary">{r.name}</span>
                   <b className="text-navy">{r.n}</b>
                 </div>
               ))}

@@ -124,7 +124,21 @@ function HandoffDetailPageBody() {
     const next: Handoff = { ...handoff, status: "Reviewed", review, charges };
     if (!save(next)) return;
     if (r.decision === "maintenance" && trailer && trailer.status !== "In Maintenance") {
-      write("trailers", data.trailers().map((t) => (t.id === trailer.id ? { ...t, status: "In Maintenance" as const } : t)));
+      const reason = [r.note, r.reason].filter(Boolean).join(" · ") || "Sent to maintenance after review";
+      const at = new Date().toISOString();
+      write(
+        "trailers",
+        data.trailers().map((t) =>
+          t.id === trailer.id
+            ? {
+                ...t,
+                status: "In Maintenance" as const,
+                maintenance: { since: at, reason, handoffId: handoff.id, by: session.name },
+                maintenanceLog: [...(t.maintenanceLog ?? []), { id: newId("mnt"), at, kind: "sent" as const, note: reason, by: session.name, handoffId: handoff.id }],
+              }
+            : t,
+        ),
+      );
       audit("Trailer sent to maintenance", `${trailer.unit} · from review of ${handoff.id}`, `/trailers/${trailer.id}`);
     }
     audit("Review completed", `${handoff.id} · ${trailer?.unit ?? handoff.trailerId} · ${reviewSummary(next, money)}${r.reason ? ` — ${r.reason}` : ""}${r.note ? ` (note: ${r.note.slice(0, 80)})` : ""}`, href);

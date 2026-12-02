@@ -16,10 +16,13 @@ export interface TireReading {
 export interface TireEvent { id: string; at: string; position: string; source: "check-in" | "edit"; by: string; handoffId?: string; from: TireSpec; to: TireSpec; }
 /** Brake position: axle + "A" + Right/Left, e.g. "1AR". `lining` is the lining remaining in 8ths (8 = new). */
 export interface BrakeReading { position: string; lining: number; /** Check-in: the brake at this position was replaced (no wear is calculated). */ replaced?: boolean; }
+/** A trailer sent to maintenance (from a check-in review) and the log of sending / returning it. */
+export interface MaintenanceStay { since: string; reason: string; handoffId?: string; by: string; }
+export interface MaintenanceEvent { id: string; at: string; kind: "sent" | "returned"; note: string; cost?: number; by: string; handoffId?: string; }
 export interface Trailer {
   company_id: string; id: string; unit: string; status: TrailerStatus; type: TrailerType;
   make: string; model: string; year: number; vin: string; plate: string; plateState?: string; length: number;
-  registrationExpiry: string; notes: string; currentDriverId?: string; tires: TireReading[]; tireEvents?: TireEvent[]; brakes?: BrakeReading[]; photos?: string[];
+  registrationExpiry: string; notes: string; currentDriverId?: string; tires: TireReading[]; tireEvents?: TireEvent[]; maintenance?: MaintenanceStay; maintenanceLog?: MaintenanceEvent[]; brakes?: BrakeReading[]; photos?: string[];
 }
 export interface Driver { company_id: string; id: string; name: string; phone: string; status: "Active" | "Off duty"; currentTrailerId?: string; initials: string; }
 export interface Customer { company_id: string; id: string; name: string; contact: string; phone: string; email: string; address: string; }

@@ -4,6 +4,9 @@ import { useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { data, write } from "@/lib/data/storage";
 import type { Trailer } from "@/lib/data/types";
+import { newId, nowMs } from "@/lib/data/ids";
+import { canReview } from "@/lib/review";
+import { money } from "@/lib/format";
 import { TrailerForm } from "@/components/trailer-form";
 import { ConfirmDialog } from "@/components/confirm";
 import { audit, toast } from "@/lib/data/actions";
@@ -19,7 +22,7 @@ import { trailerQrValue } from "@/lib/data/qr";
 import { groupPhotos } from "@/lib/compare";
 import { QRCodeSVG } from "qrcode.react";
 import { Lightbox } from "@/components/lightbox";
-import { ArrowLeft, Pencil, Trash2, Camera, Clock, Gauge, TriangleAlert, ClipboardCheck, PackageCheck, RefreshCw } from "lucide-react";
+import { Wrench, ArrowLeft, Pencil, Trash2, Camera, Clock, Gauge, TriangleAlert, ClipboardCheck, PackageCheck, RefreshCw } from "lucide-react";
 
 export default function TrailerDetail() {
   return (
@@ -36,9 +39,15 @@ function TrailerDetailBody() {
   const [trailer, setTrailer] = useState<Trailer | null>(() => data.trailers().find((t) => t.id === id) || null);
   const [edit, setEdit] = useState(false);
   const [remove, setRemove] = useState(false);
+  const [returning, setReturning] = useState(false);
+  const [repairNote, setRepairNote] = useState("");
+  const [repairDate, setRepairDate] = useState("");
+  const [repairCost, setRepairCost] = useState("");
+  const [returnError, setReturnError] = useState("");
   const [zoom, setZoom] = useState<{ src: string; label: string } | null>(null);
   const settings = getSettings();
   const canEdit = canManage(getSession().role);
+  const canReturn = canReview(getSession().role);
 
   if (!trailer)
     return (
@@ -58,6 +67,14 @@ function TrailerDetailBody() {
   const timeline = [
     ...handoffs.map((h) => ({ key: h.id, at: h.date, title: `${h.type} ${h.status === "Completed" ? "completed" : h.status === "Reviewed" ? "reviewed" : "pending review"}`, href: `/handoffs/${h.id}`, kind: "handoff" as const })),
     ...damages.map((d) => ({ key: d.id, at: new Date(d.date).toISOString(), title: `${d.id} · ${d.title}`, href: "/damages", kind: "damage" as const })),
+    ...(trailer.maintenanceLog ?? []).map((e) => ({
+      key: e.id,
+      at: e.at,
+      title: e.kind === "returned" ? "Returned from maintenance" : "Sent to maintenance",
+      detail: `${e.note}${e.cost !== undefined ? ` · cost ${money(e.cost)}` : ""} · ${e.by}`,
+      href: e.handoffId ? `/handoffs/${e.handoffId}` : "",
+      kind: e.kind === "returned" ? ("returned" as const) : ("maintenance" as const),
+    })),
     ...(trailer.tireEvents ?? []).map((e) => ({
       key: e.id,
       at: e.at,
@@ -74,6 +91,43 @@ function TrailerDetailBody() {
       : []),
   ];
 
+  // why / since when: the stay recorded by the review; older data falls back to the latest "maintenance" review
+  const sentBy = handoffs.find((h) => h.review?.decision === "maintenance" && h.id === trailer.maintenance?.handoffId) ?? handoffs.find((h) => h.review?.decision === "maintenance");
+  const stay =
+    trailer.status === "In Maintenance"
+      ? {
+          since: trailer.maintenance?.since ?? sentBy?.review?.at,
+          reason: trailer.maintenance?.reason ?? ([sentBy?.review?.note, sentBy?.review?.reason].filter(Boolean).join(" · ") || "Send to maintenance decision"),
+          handoffId: trailer.maintenance?.handoffId ?? sentBy?.id,
+        }
+      : null;
+  const openReturn = () => {
+    setRepairNote("");
+    setRepairCost("");
+    setRepairDate(new Date(nowMs()).toISOString().slice(0, 10));
+    setReturnError("");
+    setReturning(true);
+  };
+  const confirmReturn = () => {
+    if (!canReturn || trailer.status !== "In Maintenance") return;
+    if (!repairNote.trim()) return setReturnError("Describe the repair (required).");
+    if (!repairDate) return setReturnError("Pick the repair date.");
+    const cost = repairCost.trim() === "" ? undefined : Number(repairCost);
+    if (cost !== undefined && (!Number.isFinite(cost) || cost < 0)) return setReturnError("The cost must be 0 or more.");
+    const at = new Date(`${repairDate}T12:00:00`).toISOString();
+    const by = getSession().name;
+    const next: Trailer = {
+      ...trailer,
+      status: "In Yard",
+      maintenance: undefined,
+      maintenanceLog: [...(trailer.maintenanceLog ?? []), { id: newId("mnt"), at, kind: "returned", note: repairNote.trim(), cost, by, handoffId: stay?.handoffId }],
+    };
+    if (!write("trailers", data.trailers().map((x) => (x.id === next.id ? next : x)))) return;
+    setTrailer(next);
+    setReturning(false);
+    audit("Returned from maintenance", `${trailer.unit} · ${repairNote.trim()}${cost !== undefined ? ` · cost ${money(cost)}` : ""}`, `/trailers/${trailer.id}`);
+    toast(`${trailer.unit} is back in the yard`);
+  };
   const save = (t: Trailer) => {
     t = withEditReplacements(trailer ?? undefined, t, getSession().name);
     if (!write("trailers", data.trailers().map((x) => (x.id === t.id ? t : x)))) return;
@@ -99,6 +153,28 @@ function TrailerDetailBody() {
         <ArrowLeft size={16} />
         Trailers
       </button>
+      {stay && (
+        <div data-testid="maintenance-banner" className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-warn-line bg-warn-soft px-5 py-4 text-warn-ink">
+          <div className="flex items-start gap-3">
+            <Wrench size={20} className="mt-0.5 shrink-0" />
+            <div>
+              <p className="font-semibold">
+                In maintenance since {stay.since ? new Date(stay.since).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" }) : "an unknown date"} — reason: {stay.reason}
+              </p>
+              {stay.handoffId && (
+                <button onClick={() => router.push(`/handoffs/${stay.handoffId}`)} className="mt-1 text-sm font-semibold underline">
+                  View the check-in review ({stay.handoffId})
+                </button>
+              )}
+            </div>
+          </div>
+          {canReturn && (
+            <button onClick={openReturn} className="rounded-lg bg-navy px-4 py-2 text-sm font-semibold text-white">
+              Return to yard
+            </button>
+          )}
+        </div>
+      )}
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <div className="flex items-center gap-3">
@@ -256,10 +332,10 @@ function TrailerDetailBody() {
             <div className="mt-4 max-h-96 space-y-2 overflow-y-auto">
               {timeline.map((e) => (
                 <button key={e.key} onClick={() => e.href && router.push(e.href)} className="flex w-full gap-3 rounded-lg p-2 text-left hover:bg-accent-soft">
-                  {e.kind === "damage" ? <TriangleAlert size={16} className="mt-0.5 text-danger-ink0" /> : e.kind === "tire" ? <RefreshCw size={16} className="mt-0.5 text-rep-ink" /> : <Clock size={16} className="mt-0.5 text-muted" />}
+                  {e.kind === "damage" ? <TriangleAlert size={16} className="mt-0.5 text-danger-ink0" /> : e.kind === "maintenance" || e.kind === "returned" ? <Wrench size={16} className={`mt-0.5 ${e.kind === "returned" ? "text-ok-ink" : "text-warn-ink"}`} /> : e.kind === "tire" ? <RefreshCw size={16} className="mt-0.5 text-rep-ink" /> : <Clock size={16} className="mt-0.5 text-muted" />}
                   <div>
                     <p className="text-sm font-medium">{e.title}</p>
-                    {"detail" in e && e.detail && <p className="text-xs text-rep-ink">{e.detail}</p>}
+                    {"detail" in e && e.detail && <p className={`text-xs ${e.kind === "tire" ? "text-rep-ink" : "text-secondary"}`}>{e.detail}</p>}
                     <p className="text-xs text-muted">{new Date(e.at).toLocaleString("en-US")}</p>
                   </div>
                 </button>
@@ -269,6 +345,37 @@ function TrailerDetailBody() {
           </section>
         </aside>
       </div>
+      {returning && (
+        <div className="fixed inset-0 z-[70] grid place-items-center bg-navy/30 p-4" role="dialog" aria-label="Return to yard">
+          <div className="w-full max-w-md rounded-xl bg-white p-6">
+            <h2 className="text-lg font-semibold">Return {trailer.unit} to yard</h2>
+            <p className="mt-1 text-sm text-muted">The trailer becomes In Yard and can be checked out again.</p>
+            <label className="mt-4 block text-sm font-medium">
+              Repair note *
+              <textarea aria-label="Repair note" value={repairNote} onChange={(e) => setRepairNote(e.target.value)} rows={3} className="mt-1 w-full rounded-lg border px-3 py-2 text-sm" placeholder="What was repaired?" />
+            </label>
+            <div className="mt-3 grid grid-cols-2 gap-3">
+              <label className="block text-sm font-medium">
+                Repair date
+                <input type="date" aria-label="Repair date" value={repairDate} onChange={(e) => setRepairDate(e.target.value)} className="mt-1 h-10 w-full rounded-lg border px-3" />
+              </label>
+              <label className="block text-sm font-medium">
+                Cost ($, optional)
+                <input type="number" min="0" step="0.01" inputMode="decimal" aria-label="Repair cost" value={repairCost} onChange={(e) => setRepairCost(e.target.value)} className="mt-1 h-10 w-full rounded-lg border px-3" />
+              </label>
+            </div>
+            {returnError && <p role="alert" className="mt-3 rounded-lg bg-danger-soft px-3 py-2 text-sm text-danger-ink">{returnError}</p>}
+            <div className="mt-5 flex justify-end gap-3">
+              <button onClick={() => setReturning(false)} className="rounded-lg border px-4 py-2 text-sm">
+                Cancel
+              </button>
+              <button onClick={confirmReturn} className="rounded-lg bg-navy px-4 py-2 text-sm font-semibold text-white">
+                Return to yard
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       <Lightbox src={zoom?.src ?? null} label={zoom?.label} onClose={() => setZoom(null)} />
       {edit && <TrailerForm trailer={trailer} onClose={() => setEdit(false)} onSave={save} />}
       <ConfirmDialog open={remove} title={`Delete ${trailer.unit}?`} detail="This removes the trailer from demo data. Handoff history is kept." onCancel={() => setRemove(false)} onConfirm={deleteTrailer} />
