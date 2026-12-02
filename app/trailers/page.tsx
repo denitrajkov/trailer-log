@@ -10,6 +10,7 @@ import { audit, toast } from "@/lib/data/actions";
 import { getSession, canManage } from "@/lib/data/session";
 import { getSettings } from "@/lib/data/settings";
 import { lpLabel } from "@/lib/states";
+import { withEditReplacements } from "@/lib/tires";
 import { Search, SlidersHorizontal, ChevronLeft, ChevronRight, Pencil, Trash2, ArrowUpDown } from "lucide-react";
 
 const PAGE_SIZE = 15;
@@ -72,6 +73,7 @@ function TrailersList({ initialStatus, initialLow }: { initialStatus: string; in
 
   const save = (t: Trailer) => {
     const exists = trailers.some((x) => x.id === t.id);
+    t = withEditReplacements(trailers.find((x) => x.id === t.id), t, getSession().name);
     const next = exists ? trailers.map((x) => (x.id === t.id ? t : x)) : [t, ...trailers];
     if (!write("trailers", next)) return;
     setTrailers(next);

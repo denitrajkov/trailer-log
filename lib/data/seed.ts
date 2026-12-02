@@ -29,7 +29,7 @@ export const trailers: Trailer[] = UNITS.map((unit, i) => {
   return {
     company_id: company.id, id: `tr-${i + 1}`, unit, status, type, make,
     model: type === "Reefer" ? "Cargobull 3000R" : i % 2 ? "4000DX" : "VANMAX", year: 2015 + (i % 11),
-    vin: `1UYVS253${String(12 + i).padStart(2, "0")}P${String(1000000 + i).slice(-7)}`,
+    vin: `1UYVS253${String(12 + i).padStart(2, "0")}P${String(1000000 + i).slice(-6)}`,
     plate: String(5500000 + i * 37), plateState: plateStates[i % plateStates.length], length: 53, registrationExpiry: i % 9 === 0 ? "01/15/2027" : "04/30/2027",
     notes: i % 17 === 0 ? "Monitor rear door seal." : "No special notes.", currentDriverId: driverNo ? `d-${driverNo}` : undefined,
     tires: TIRE_POSITIONS.map((position, t) => {
@@ -95,11 +95,13 @@ const closed: Handoff[] = Array.from({ length: 4 }, (_, n) => {
   const days = 5 + ((n * 3) % 12);
   const inAt = outAt + days * DAY + (n % 5) * 3_600_000;
   const rental = rentalFor(t, n, d.name, new Date(outAt).toISOString().slice(0, 10));
-  const inTires = t.tires;
+  // position 1RO of every 7th rental came back with a new Bridgestone
+  const inTires: TireReading[] = t.tires.map((x, idx) => (n % 7 === 0 && idx === 0 ? { ...x, brand: "Bridgestone", replaced: true, replacedFrom: { brand: "Michelin", size: x.size, tread: Math.max(2, x.tread - 4) } } : x));
   const outTires: TireReading[] = inTires.map((x, idx) => {
     const replaced = n % 7 === 0 && idx === 0;
     const w = (n + idx) % 5 === 0 ? 3 : (n + idx) % 3 === 0 ? 1 : 0;
-    return { ...x, tread: replaced ? Math.max(1, x.tread - 4) : x.tread + w };
+    // a replaced position left the yard with an old, worn Michelin
+    return replaced ? { ...x, brand: "Michelin", replaced: undefined, replacedFrom: undefined, tread: Math.max(2, x.tread - 4) } : { ...x, tread: x.tread + w };
   });
   const inBrakes = t.brakes as BrakeReading[];
   const outBrakes = inBrakes.map((b, idx) => ({ ...b, lining: Math.min(8, b.lining + ((n + idx) % 4 === 0 ? 2 : n % 3 === 0 && idx === 1 ? 1 : 0)) }));

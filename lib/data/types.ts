@@ -5,13 +5,21 @@ export type UserRole = "Admin" | "Dispatcher / Safety" | "Driver";
 export interface Company { id: string; name: string; location: string; }
 export interface DemoUser { id: string; company_id: string; name: string; email: string; role: UserRole; initials: string; }
 /** Tire position: axle number + Right/Left + Outer/Inner, e.g. "1RO". `tread` is in 32nds. */
-export interface TireReading { position: string; brand: string; size: string; tread: number; history: number[]; /** proof photo of the tread gauge */ gauge?: string; }
+export interface TireSpec { brand: string; size: string; tread: number; }
+export interface TireReading {
+  position: string; brand: string; size: string; tread: number; history: number[];
+  /** proof photo of the tread gauge */ gauge?: string;
+  /** Check-in: this position got a new tire; replacedFrom is the tire that left at check-out. */
+  replaced?: boolean; replacedFrom?: TireSpec;
+}
+/** A tire was swapped at a position (Check-in or Edit Trailer). Shown in the trailer timeline. */
+export interface TireEvent { id: string; at: string; position: string; source: "check-in" | "edit"; by: string; handoffId?: string; from: TireSpec; to: TireSpec; }
 /** Brake position: axle + "A" + Right/Left, e.g. "1AR". `lining` is the lining remaining in 8ths (8 = new). */
 export interface BrakeReading { position: string; lining: number; }
 export interface Trailer {
   company_id: string; id: string; unit: string; status: TrailerStatus; type: TrailerType;
   make: string; model: string; year: number; vin: string; plate: string; plateState?: string; length: number;
-  registrationExpiry: string; notes: string; currentDriverId?: string; tires: TireReading[]; brakes?: BrakeReading[]; photos?: string[];
+  registrationExpiry: string; notes: string; currentDriverId?: string; tires: TireReading[]; tireEvents?: TireEvent[]; brakes?: BrakeReading[]; photos?: string[];
 }
 export interface Driver { company_id: string; id: string; name: string; phone: string; status: "Active" | "Off duty"; currentTrailerId?: string; initials: string; }
 export interface Customer { company_id: string; id: string; name: string; contact: string; phone: string; email: string; address: string; }

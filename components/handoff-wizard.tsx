@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
 import { data, write } from "@/lib/data/storage";
-import type { BrakeReading, ChecklistAnswer, Customer, Handoff, RentalInfo, TireReading, Trailer } from "@/lib/data/types";
+import type { BrakeReading, ChecklistAnswer, Customer, Handoff, RentalInfo, TireEvent, TireReading, Trailer } from "@/lib/data/types";
 import { Camera, Check, ChevronLeft, ChevronRight, Download, QrCode, Search, TriangleAlert, Video, X } from "lucide-react";
 import { getSession } from "@/lib/data/session";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -12,7 +12,7 @@ import { localDateTimeInput, newId, nowMs } from "@/lib/data/ids";
 import { parseTrailerQr } from "@/lib/data/qr";
 import { FEATURES } from "@/lib/features";
 import { compressImage } from "@/lib/image";
-import { checklistIssues, findOpenStartInspection, nextHandoffId } from "@/lib/compare";
+import { checklistIssues, findOpenStartInspection, nextHandoffId, replacementText, specLabel } from "@/lib/compare";
 import { computeCharges, rentalDays } from "@/lib/charges";
 import { downloadHandoffPdf, downloadInvoicePdf } from "@/lib/pdf";
 import { createDamageFromHandoff } from "@/lib/damage";
@@ -21,6 +21,9 @@ import { saveVideo, MAX_VIDEO_MB } from "@/lib/media";
 import { fmtDuration, money } from "@/lib/format";
 import { lpLabel } from "@/lib/states";
 import { HandoffComparison } from "./handoff-comparison";
+import { TreadWarning } from "./tread-warning";
+import { ConfirmDialog } from "./confirm";
+import { highKey, highTires, treadProblem, TREAD } from "@/lib/tires";
 import { SignaturePad } from "./signature-pad";
 import { TrailerDiagram } from "./trailer-diagram";
 import { ChargesSummary } from "./charges-summary";
@@ -96,6 +99,10 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState<Handoff | null>(null);
   const [damageId, setDamageId] = useState("");
+  // tires: positions where the user said "No, not replaced", and high values already confirmed
+  const [dismissed, setDismissed] = useState<string[]>([]);
+  const [confirmedHigh, setConfirmedHigh] = useState<string[]>([]);
+  const [askHigh, setAskHigh] = useState(false);
 
   const trailer = trailers.find((t) => t.id === trailerId);
   const previous = trailer && isIn ? findOpenStartInspection(data.handoffs(), trailer.id) : undefined;
@@ -193,6 +200,28 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
   const issues = checklistIssues(checklist);
   const damageReported = damageTags.length > 0 || issues.length > 0;
   const outTire = (pos: string) => previous?.tires?.find((t) => t.position === pos)?.tread;
+  /** the tire that left the yard at this position (the check-out reading, else the trailer record) */
+  const baseTire = (pos: string) => previous?.tires?.find((t) => t.position === pos) ?? trailer?.tires.find((t) => t.position === pos);
+  const setReplaced = (pos: string, on: boolean) =>
+    setTires((ts) =>
+      ts.map((x) => {
+        if (x.position !== pos) return x;
+        const b = baseTire(pos);
+        if (on) return { ...x, replaced: true, replacedFrom: b ? { brand: b.brand, size: b.size, tread: b.tread } : x.replacedFrom };
+        return { ...x, replaced: false, replacedFrom: undefined, brand: b?.brand ?? x.brand, size: b?.size ?? x.size, tread: b?.tread ?? x.tread };
+      }),
+    );
+  /** Check-in: a tread higher than at check-out, or a changed brand/size, means the tire may have been swapped. */
+  const needsAsk = (t: TireReading) => {
+    const b = isIn ? baseTire(t.position) : undefined;
+    return !!b && !t.replaced && !dismissed.includes(t.position) && (t.brand !== b.brand || t.size !== b.size || t.tread > b.tread);
+  };
+  const answerNo = (pos: string) => {
+    const b = baseTire(pos);
+    setDismissed((d) => [...d, pos]);
+    // keep the old tire: undo brand/size edits; the tread is left for the user to correct
+    if (b) setTires((ts) => ts.map((x) => (x.position === pos ? { ...x, brand: b.brand, size: b.size } : x)));
+  };
   const outBrake = (pos: string) => previous?.brakes?.find((b) => b.position === pos)?.lining;
 
   const validate = (s: number): string => {
@@ -212,7 +241,14 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
         if ([weeklyRent, ...(FEATURES.wearCharges ? [tireRate, brakeRate] : [])].some((v) => v === "" || Number(v) < 0)) return "Rental rates must be 0 or more.";
       }
     }
-    if (s === 3 && tires.some((t) => !Number.isFinite(t.tread) || t.tread < 0 || t.tread > 32)) return "Tread must be between 0 and 32.";
+    if (s === 3) {
+      const bad = tires.find((t) => treadProblem(t.tread) === "range");
+      if (bad) return `Tread at ${bad.position} must be between 0 and ${TREAD.max}/32.`;
+      const blank = tires.find((t) => t.replaced && (!t.brand.trim() || !t.size.trim()));
+      if (blank) return `Enter the brand and size of the new tire at ${blank.position}.`;
+      const ask = tires.filter(needsAsk);
+      if (ask.length) return `Answer "Was this tire replaced?" for ${ask.map((t) => t.position).join(", ")}.`;
+    }
     if (s === 4) {
       const open = settings.checklist.filter((i) => !checklist[i.label]);
       if (open.length) return `Answer every checklist item (${open.length} left, e.g. ${open[0].label}).`;
@@ -228,7 +264,9 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
   const next = () => {
     const err = validate(step);
     setError(err);
-    if (!err) setStep(step + 1);
+    if (err) return;
+    if (step === 3 && highTires(tires).some((t) => !confirmedHigh.includes(highKey(t)))) return setAskHigh(true);
+    setStep(step + 1);
   };
 
   const rentalDraft = (): RentalInfo | undefined => {
@@ -272,6 +310,7 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
     const all = data.handoffs();
     const id = nextHandoffId(all);
     const tireChanges = tires.map((t, i) => {
+      if (t.replaced && t.replacedFrom) return `${t.position}: ${replacementText(t.replacedFrom, t)}`;
       const old = outTire(t.position) ?? trailer.tires[i]?.tread ?? t.tread;
       const d = t.tread - old;
       return `${t.position}: ${old}/32 → ${t.tread}/32 (${d >= 0 ? "+" : ""}${d}/32)`;
@@ -310,14 +349,26 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
     const next = [handoff, ...all.map((h) => (previous && h.id === previous.id ? { ...h, state: "Closed" as const, linkedId: id } : h))];
     if (!write("handoffs", next)) return setSaving(false);
     const holder = trailer.currentDriverId;
+    // Check-in: every replaced tire becomes a timeline event and updates the trailer record
+    const swaps: TireEvent[] = isIn
+      ? tires.filter((t) => t.replaced && t.replacedFrom).map((t) => ({ id: newId("te"), at: new Date(when).toISOString(), position: t.position, source: "check-in" as const, by: session.name, handoffId: id, from: t.replacedFrom!, to: { brand: t.brand, size: t.size, tread: t.tread } }))
+      : [];
     write(
       "trailers",
       data.trailers().map((t) =>
         t.id === trailer.id
-          ? { ...t, status: (isIn ? "In Yard" : "Checked Out") as Trailer["status"], currentDriverId: isIn ? undefined : effDriverId, tires: tires.map((x) => ({ ...x, gauge: undefined, history: [...x.history, x.tread].slice(-12) })), brakes }
+          ? {
+              ...t,
+              status: (isIn ? "In Yard" : "Checked Out") as Trailer["status"],
+              currentDriverId: isIn ? undefined : effDriverId,
+              tires: tires.map((x) => ({ ...x, gauge: undefined, replaced: undefined, replacedFrom: undefined, history: x.replaced ? [x.tread] : [...x.history, x.tread].slice(-12) })),
+              tireEvents: [...(t.tireEvents ?? []), ...swaps],
+              brakes,
+            }
           : t,
       ),
     );
+    for (const e of swaps) audit(`Tire replaced at position ${e.position}`, `${trailer.unit} · ${specLabel(e.from)} (${e.from.tread}/32) → ${specLabel(e.to)} (${e.to.tread}/32)`, `/trailers/${trailer.id}`);
     write(
       "drivers",
       data.drivers().map((d) => {
@@ -598,44 +649,88 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
             </div>
             <h3 className="mt-6 font-semibold">Tires · tread in 32nds</h3>
             <div className="mt-3 grid gap-3 sm:grid-cols-2">
-              {tires.map((t, i) => (
-                <div key={t.position} className="rounded-lg border p-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="min-w-0">
-                      <p className="font-semibold">{t.position}</p>
-                      {outTire(t.position) !== undefined && <p className="text-xs font-medium text-[#557087]">Out: {outTire(t.position)}/32</p>}
-                      <input value={t.brand} aria-label={`${t.position} brand`} onChange={(e) => setTires((ts) => ts.map((x, j) => (j === i ? { ...x, brand: e.target.value } : x)))} className="mt-1 h-9 w-32 rounded border px-2 text-xs" />
+              {tires.map((t, i) => {
+                const base = isIn ? baseTire(t.position) : undefined;
+                const swapped = !!t.replaced;
+                return (
+                  <div key={t.position} className={`rounded-lg border p-3 ${swapped ? "border-violet-300 bg-violet-50/50" : ""}`}>
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="flex items-center gap-2 font-semibold">
+                          {t.position}
+                          {swapped && <span className="rounded-full bg-violet-100 px-2 py-0.5 text-[10px] font-semibold text-violet-800">Replaced</span>}
+                        </p>
+                        {base && (
+                          <p className="text-xs font-medium text-[#557087]">
+                            Out: {base.tread}/32 · {specLabel(base)}
+                          </p>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="number"
+                          inputMode="numeric"
+                          min="0"
+                          max={TREAD.max}
+                          aria-label={`${t.position} tread`}
+                          value={t.tread}
+                          onChange={(e) => setTires((ts) => ts.map((x, j) => (j === i ? { ...x, tread: Number(e.target.value) } : x)))}
+                          className={`h-11 w-16 rounded border text-center font-semibold ${treadClasses[treadLevel(t.tread, settings)]}`}
+                        />
+                        <span className="text-xs">/32</span>
+                      </div>
                     </div>
-                    <div className="flex items-center gap-2">
-                      <input
-                        type="number"
-                        inputMode="numeric"
-                        min="0"
-                        max="32"
-                        aria-label={`${t.position} tread`}
-                        value={t.tread}
-                        onChange={(e) => setTires((ts) => ts.map((x, j) => (j === i ? { ...x, tread: Number(e.target.value) } : x)))}
-                        className={`h-11 w-16 rounded border text-center font-semibold ${treadClasses[treadLevel(t.tread, settings)]}`}
-                      />
-                      <span className="text-xs">/32</span>
-                    </div>
-                  </div>
-                  <div className="mt-2 flex items-center gap-2">
-                    {t.gauge ? (
+                    <TreadWarning value={t.tread} />
+                    {isIn ? (
                       <>
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img src={t.gauge} alt={`${t.position} gauge`} className="h-12 w-16 rounded object-cover" />
-                        <button onClick={() => setTires((ts) => ts.map((x, j) => (j === i ? { ...x, gauge: undefined } : x)))} className="text-xs text-red-600 underline">Remove photo</button>
+                        <label className="mt-2 flex cursor-pointer items-center gap-2 text-xs font-medium">
+                          <input type="checkbox" checked={swapped} aria-label={`${t.position} tire replaced`} onChange={(e) => setReplaced(t.position, e.target.checked)} className="h-4 w-4" />
+                          Tire replaced
+                        </label>
+                        {swapped ? (
+                          <div className="mt-2 grid grid-cols-2 gap-2">
+                            <input value={t.brand} aria-label={`${t.position} new brand`} placeholder="New brand" onChange={(e) => setTires((ts) => ts.map((x, j) => (j === i ? { ...x, brand: e.target.value } : x)))} className="h-9 rounded border px-2 text-xs" />
+                            <input value={t.size} aria-label={`${t.position} new size`} placeholder="Size, e.g. 295/75R22.5" onChange={(e) => setTires((ts) => ts.map((x, j) => (j === i ? { ...x, size: e.target.value } : x)))} className="h-9 rounded border px-2 text-xs" />
+                          </div>
+                        ) : (
+                          <p className="mt-1 text-xs text-[#6b7f8f]">{specLabel(t)}</p>
+                        )}
+                        {needsAsk(t) && (
+                          <div role="group" aria-label={`${t.position} replaced?`} className="mt-2 rounded-lg border border-amber-300 bg-amber-50 p-2.5 text-xs text-amber-900">
+                            <p className="font-semibold">Was this tire replaced?</p>
+                            <p className="mt-0.5">
+                              {base && t.tread > base.tread ? `The tread is higher than at check-out (${base.tread}/32 → ${t.tread}/32).` : "The brand or size differs from check-out."}
+                            </p>
+                            <div className="mt-2 flex gap-2">
+                              <button onClick={() => setReplaced(t.position, true)} className="rounded-md bg-[#10243e] px-3 py-1.5 font-semibold text-white">Yes, replaced</button>
+                              <button onClick={() => answerNo(t.position)} className="rounded-md border bg-white px-3 py-1.5 font-semibold">No, keep it</button>
+                            </div>
+                          </div>
+                        )}
+                        {!swapped && dismissed.includes(t.position) && base && t.tread > base.tread && (
+                          <p className="mt-1 text-xs text-amber-700">Tread is higher than at check-out ({base.tread}/32). Please correct the value if it was a mistake.</p>
+                        )}
                       </>
                     ) : (
-                      <label className="flex cursor-pointer items-center gap-1 text-xs text-[#557087] underline">
-                        <Camera size={13} /> Gauge photo
-                        <input type="file" accept="image/*" capture="environment" aria-label={`${t.position} gauge photo`} onChange={(e) => uploadGauge(i, e)} className="hidden" />
-                      </label>
+                      <input value={t.brand} aria-label={`${t.position} brand`} onChange={(e) => setTires((ts) => ts.map((x, j) => (j === i ? { ...x, brand: e.target.value } : x)))} className="mt-2 h-9 w-40 rounded border px-2 text-xs" />
                     )}
+                    <div className="mt-2 flex items-center gap-2">
+                      {t.gauge ? (
+                        <>
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img src={t.gauge} alt={`${t.position} gauge`} className="h-12 w-16 rounded object-cover" />
+                          <button onClick={() => setTires((ts) => ts.map((x, j) => (j === i ? { ...x, gauge: undefined } : x)))} className="text-xs text-red-600 underline">Remove photo</button>
+                        </>
+                      ) : (
+                        <label className="flex cursor-pointer items-center gap-1 text-xs text-[#557087] underline">
+                          <Camera size={13} /> Gauge photo
+                          <input type="file" accept="image/*" capture="environment" aria-label={`${t.position} gauge photo`} onChange={(e) => uploadGauge(i, e)} className="hidden" />
+                        </label>
+                      )}
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
             <h3 className="mt-7 font-semibold">Brakes · lining in 8ths</h3>
             <div className="mt-3 space-y-3">
@@ -827,6 +922,18 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
           </div>
         )}
       </div>
+      <ConfirmDialog
+        open={askHigh}
+        title="Unusually high tread"
+        detail={`${highTires(tires).map((t) => `${t.position} (${t.tread}/32)`).join(", ")} is above ${TREAD.high}/32, which is unusual for a trailer tire (new tires are usually 10–12/32). Are the values correct?`}
+        confirmLabel="Yes, values are correct"
+        onCancel={() => setAskHigh(false)}
+        onConfirm={() => {
+          setConfirmedHigh((c) => [...c, ...highTires(tires).map(highKey)]);
+          setAskHigh(false);
+          setStep(4);
+        }}
+      />
       {error && <p role="alert" className="mt-3 rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
       <div className="fixed inset-x-0 bottom-0 z-30 border-t bg-white/95 px-5 py-3 backdrop-blur lg:left-[248px]">
         <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-2">

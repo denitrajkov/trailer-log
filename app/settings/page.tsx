@@ -71,7 +71,7 @@ export default function SettingsPage() {
 
   const save = () => {
     if (!settings.companyName.trim()) return toast("Company name is required", "error");
-    if (!(settings.greenThreshold > settings.amberThreshold && settings.amberThreshold >= 0)) return toast("Tire: green threshold must be higher than amber, and amber 0 or more", "error");
+    if (!(settings.greenThreshold > settings.amberThreshold && settings.amberThreshold >= 0 && settings.greenThreshold <= 20)) return toast("Tire: green must be higher than amber, within 0 to 20", "error");
     if (!(settings.brakeGreen > settings.brakeAmber && settings.brakeAmber >= 0 && settings.brakeGreen <= 8)) return toast("Brake: green must be higher than amber (0 to 8)", "error");
     if (!settings.photoAngles.length) return toast("Keep at least one required photo angle", "error");
     if (!settings.departments.includes(settings.defaultDepartment)) return toast("The default department must be in the list", "error");
@@ -226,11 +226,11 @@ export default function SettingsPage() {
           <div className="mt-3 grid gap-3 sm:grid-cols-2">
             <label className="text-sm font-medium">
               Tire green ≥ (/32)
-              <input type="number" min="0" max="32" value={settings.greenThreshold} onChange={num("greenThreshold")} className={field} />
+              <input type="number" min="0" max="20" value={settings.greenThreshold} onChange={num("greenThreshold")} className={field} />
             </label>
             <label className="text-sm font-medium">
               Tire amber ≥ (/32)
-              <input type="number" min="0" max="32" value={settings.amberThreshold} onChange={num("amberThreshold")} className={field} />
+              <input type="number" min="0" max="20" value={settings.amberThreshold} onChange={num("amberThreshold")} className={field} />
             </label>
             <label className="text-sm font-medium">
               Brake green ≥ (/8)

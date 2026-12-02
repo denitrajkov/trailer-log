@@ -14,7 +14,7 @@ import { audit, toast } from "@/lib/data/actions";
 import { brakeLevel, getSettings, treadClasses, treadLevel } from "@/lib/data/settings";
 import { canManage, getSession } from "@/lib/data/session";
 import { newId } from "@/lib/data/ids";
-import { checklistIssues, findMatchingStartInspection, groupPhotos } from "@/lib/compare";
+import { checklistIssues, findMatchingStartInspection, groupPhotos, replacementText } from "@/lib/compare";
 import { downloadHandoffPdf, downloadInvoicePdf } from "@/lib/pdf";
 import { downloadMediaZip } from "@/lib/zip";
 import { createDamageFromHandoff } from "@/lib/damage";
@@ -301,8 +301,10 @@ function HandoffDetailPageBody() {
             </div>
             <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
               {(handoff.tires ?? []).map((t) => (
-                <div key={t.position} className={`rounded-lg border p-3 text-center ${treadClasses[treadLevel(t.tread, settings)]}`}>
+                <div key={t.position} className={`rounded-lg border p-3 text-center ${t.replaced ? "border-violet-300 bg-violet-50 text-violet-900" : treadClasses[treadLevel(t.tread, settings)]}`}>
                   <p className="text-[10px] font-semibold">{t.position} · {t.brand}</p>
+                  {t.replaced && <span className="mt-0.5 inline-block rounded-full bg-violet-200 px-2 py-0.5 text-[9px] font-bold uppercase text-violet-900">Replaced</span>}
+                  {t.replaced && t.replacedFrom && <p className="mt-1 text-[10px] leading-tight">{replacementText(t.replacedFrom, t)}</p>}
                   <p className="mt-1 text-xl font-bold">{t.tread}<span className="text-[10px] font-normal">/32</span></p>
                   {t.gauge && (
                     <button onClick={() => setZoom({ src: t.gauge!, label: `${t.position} gauge photo · ${t.tread}/32` })} aria-label={`${t.position} gauge photo`} className="mt-1">

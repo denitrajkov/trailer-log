@@ -1,4 +1,4 @@
-import type { Handoff, TireReading } from "./data/types";
+import type { Handoff, TireReading, TireSpec } from "./data/types";
 
 /** Most recent Check-out for a trailer (handoffs must be newest-first). */
 export function findMatchingStartInspection(all: Handoff[], trailerId: string, before?: string, excludeId?: string) {
@@ -15,10 +15,25 @@ export function groupPhotos(photos?: string[]): Record<string, string[]> {
   return groups;
 }
 
+/** Was the tire at this position swapped between check-out and check-in? Returns the old tire, or null. */
+export function replacedTire(out: TireReading | undefined, inn: TireReading): TireSpec | null {
+  if (inn.replaced) return inn.replacedFrom ?? (out ? { brand: out.brand, size: out.size, tread: out.tread } : { brand: "—", size: "", tread: 0 });
+  if (out && (out.brand !== inn.brand || out.size !== inn.size)) return { brand: out.brand, size: out.size, tread: out.tread };
+  return null;
+}
+export const specLabel = (s: { brand: string; size: string }) => `${s.brand} ${s.size}`.trim();
+/** "Replaced: Michelin 295/75R22.5 (18/32 out) → Bridgestone 295/75R22.5 (11/32 in)" */
+export function replacementText(from: TireSpec, to: TireSpec) {
+  return `Replaced: ${specLabel(from)} (${from.tread}/32 out) → ${specLabel(to)} (${to.tread}/32 in)`;
+}
+
 export function tireRows(before: TireReading[] | undefined, after: TireReading[] | undefined) {
   return (after ?? []).map((t, i) => {
-    const prev = before?.find((b) => b.position === t.position)?.tread ?? before?.[i]?.tread;
-    return { position: t.position, before: prev, after: t.tread, delta: prev === undefined ? undefined : t.tread - prev };
+    const out = before?.find((b) => b.position === t.position) ?? before?.[i];
+    const prev = out?.tread;
+    const from = replacedTire(out, t);
+    // a replaced tire has no wear: delta is left undefined so no "-13" is ever shown
+    return { position: t.position, before: prev, after: t.tread, delta: prev === undefined || from ? undefined : t.tread - prev, replaced: from ? { from, to: { brand: t.brand, size: t.size, tread: t.tread } } : undefined };
   });
 }
 

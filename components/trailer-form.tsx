@@ -7,6 +7,9 @@ import { newId } from "@/lib/data/ids";
 import { compressImage } from "@/lib/image";
 import { data } from "@/lib/data/storage";
 import { toast } from "@/lib/data/actions";
+import { ConfirmDialog } from "./confirm";
+import { TreadWarning } from "./tread-warning";
+import { TREAD, highKey, highTires, treadProblem } from "@/lib/tires";
 import { BRAKE_POSITIONS, TIRE_POSITIONS } from "@/lib/data/defaults";
 import { US_STATES } from "@/lib/states";
 
@@ -46,6 +49,8 @@ export function TrailerForm({
     },
   );
   const [error, setError] = useState("");
+  const [askHigh, setAskHigh] = useState(false);
+  const [confirmedHigh, setConfirmedHigh] = useState<string[]>([]);
   const update = (k: string, val: unknown) =>
     setV({ ...v, [k]: val } as Trailer);
   const save = (e: React.FormEvent) => {
@@ -56,8 +61,13 @@ export function TrailerForm({
     if (!v.plate.trim()) return setError("Plate is required.");
     const dup = data.trailers().find((t) => t.id !== v.id && t.unit.toLowerCase() === v.unit.trim().toLowerCase());
     if (dup) return setError("That unit number already exists.");
-    onSave(v.id ? v : { ...v, id: newId("tr"), company_id: getSession().company_id });
+    const bad = v.tires.find((t) => treadProblem(t.tread) === "range");
+    if (bad) return setError(`Tread at ${bad.position} must be between 0 and ${TREAD.max}/32.`);
+    if (!v.tires.every((t) => t.brand.trim() && t.size.trim())) return setError("Every tire needs a brand and a size.");
+    if (highTires(v.tires).some((t) => !confirmedHigh.includes(highKey(t)))) return setAskHigh(true);
+    finish();
   };
+  const finish = () => onSave(v.id ? v : { ...v, id: newId("tr"), company_id: getSession().company_id });
   const upload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files ?? []);
     e.target.value = "";
@@ -165,41 +175,55 @@ export function TrailerForm({
           </label>
         </div>
         <div className="border-t px-6 py-5">
-          <h3 className="mb-3 font-semibold">Tire readings</h3>
-          <div className="grid gap-2 sm:grid-cols-2">
-            {v.tires.map((t, i) => (
-              <div
-                key={t.position}
-                className="grid grid-cols-[1fr_1fr_70px] gap-2"
-              >
-                <span className="flex items-center text-xs font-semibold">
-                  {t.position}
-                </span>
-                <input
-                  aria-label={`${t.position} brand`}
-                  value={t.brand}
-                  onChange={(e) => {
-                    const tires = [...v.tires];
-                    tires[i] = { ...t, brand: e.target.value };
-                    update("tires", tires);
-                  }}
-                  className="h-9 rounded border px-2 text-xs"
-                />
-                <input
-                  aria-label={`${t.position} tread`}
-                  type="number"
-                  min="0"
-                  max="32"
-                  value={t.tread}
-                  onChange={(e) => {
-                    const tires = [...v.tires];
-                    tires[i] = { ...t, tread: Number(e.target.value) };
-                    update("tires", tires);
-                  }}
-                  className="h-9 rounded border px-2 text-xs"
-                />
-              </div>
-            ))}
+          <h3 className="mb-1 font-semibold">Tire readings</h3>
+          <p className="mb-3 text-xs text-[#87949d]">Changing the brand or size is recorded as a replacement in the trailer history. Tread is in 32nds (0–{TREAD.max}).</p>
+          <div className="space-y-2">
+            {v.tires.map((t, i) => {
+              const was = trailer?.tires.find((x) => x.position === t.position);
+              const swapped = !!was && (was.brand !== t.brand || was.size !== t.size);
+              return (
+                <div key={t.position}>
+                  <div className="grid grid-cols-[44px_1fr_1fr_64px] items-center gap-2">
+                    <span className="text-xs font-semibold">{t.position}</span>
+                    <input
+                      aria-label={`${t.position} brand`}
+                      value={t.brand}
+                      onChange={(e) => {
+                        const tires = [...v.tires];
+                        tires[i] = { ...t, brand: e.target.value };
+                        update("tires", tires);
+                      }}
+                      className="h-9 rounded border px-2 text-xs"
+                    />
+                    <input
+                      aria-label={`${t.position} size`}
+                      value={t.size}
+                      onChange={(e) => {
+                        const tires = [...v.tires];
+                        tires[i] = { ...t, size: e.target.value };
+                        update("tires", tires);
+                      }}
+                      className="h-9 rounded border px-2 text-xs"
+                    />
+                    <input
+                      aria-label={`${t.position} tread`}
+                      type="number"
+                      min="0"
+                      max={TREAD.max}
+                      value={t.tread}
+                      onChange={(e) => {
+                        const tires = [...v.tires];
+                        tires[i] = { ...t, tread: Number(e.target.value) };
+                        update("tires", tires);
+                      }}
+                      className="h-9 rounded border px-2 text-xs"
+                    />
+                  </div>
+                  {swapped && <p className="ml-[52px] mt-0.5 text-[11px] font-semibold text-violet-700">Will be recorded as a tire replacement at {t.position}.</p>}
+                  <TreadWarning value={t.tread} className="ml-[52px]" />
+                </div>
+              );
+            })}
           </div>
         </div>
         <div className="border-t px-6 py-5">
@@ -269,6 +293,18 @@ export function TrailerForm({
           </button>
         </div>
       </form>
+      <ConfirmDialog
+        open={askHigh}
+        title="Unusually high tread"
+        detail={`${highTires(v.tires).map((t) => `${t.position} (${t.tread}/32)`).join(", ")} is above ${TREAD.high}/32, which is unusual for a trailer tire (new tires are usually 10–12/32). Save anyway?`}
+        confirmLabel="Yes, save"
+        onCancel={() => setAskHigh(false)}
+        onConfirm={() => {
+          setConfirmedHigh((c) => [...c, ...highTires(v.tires).map(highKey)]);
+          setAskHigh(false);
+          finish();
+        }}
+      />
     </div>
   );
 }

@@ -37,7 +37,8 @@ export function computeCharges(opts: {
     if (!before) continue;
     const worn = before.tread - t.tread;
     const label = `Tire ${t.position} wear (${before.tread}/32 → ${t.tread}/32)`;
-    if (worn < 0) lines.push({ id: `tire-${t.position}`, kind: "tire", label, qty: 0, unit: "1/32", rate: rental.tireRate, amount: 0, flag: "Tire replaced" });
+    // a swapped tire (flagged, or different brand/size) is never charged for wear
+    if (t.replaced || before.brand !== t.brand || before.size !== t.size || worn < 0) lines.push({ id: `tire-${t.position}`, kind: "tire", label, qty: 0, unit: "1/32", rate: rental.tireRate, amount: 0, flag: "Tire replaced" });
     else if (worn > 0) lines.push({ id: `tire-${t.position}`, kind: "tire", label, qty: worn, unit: "1/32", rate: rental.tireRate, amount: Math.round(worn * rental.tireRate * 100) / 100 });
   }
   for (const b of wear ? (opts.inBrakes ?? []) : []) {

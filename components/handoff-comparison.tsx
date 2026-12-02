@@ -1,6 +1,7 @@
 "use client";
 import type { Handoff, TireReading } from "@/lib/data/types";
-import { checklistIssues, groupPhotos, tireRows } from "@/lib/compare";
+import { Fragment } from "react";
+import { checklistIssues, groupPhotos, replacementText, tireRows } from "@/lib/compare";
 import { getSettings, treadLevel, treadClasses, brakeLevel } from "@/lib/data/settings";
 
 type Side = Pick<Handoff, "tires" | "brakes" | "photos" | "checklist" | "damageTags">;
@@ -38,16 +39,25 @@ export function HandoffComparison({ current, previous }: { current: Side; previo
           </thead>
           <tbody>
             {rows.map((r) => (
-              <tr key={r.position} className="border-b last:border-0">
-                <td className="px-4 py-2 font-medium">{r.position}</td>
-                <td>{r.before ?? "—"}/32</td>
-                <td>
-                  <span className={`rounded border px-2 py-0.5 text-xs font-semibold ${treadClasses[treadLevel(r.after, settings)]}`}>{r.after}/32</span>
-                </td>
-                <td className={`px-4 font-semibold ${r.delta !== undefined && r.delta < 0 ? "text-red-600" : "text-[#74828b]"}`}>
-                  {r.delta === undefined ? "—" : r.delta === 0 ? "No change" : `${r.delta > 0 ? "+" : ""}${r.delta}/32`}
-                </td>
-              </tr>
+              <Fragment key={r.position}>
+                <tr className={r.replaced ? "bg-violet-50/60" : "border-b last:border-0"}>
+                  <td className="px-4 py-2 font-medium">{r.position}</td>
+                  <td>{r.before ?? "—"}/32</td>
+                  <td>
+                    <span className={`rounded border px-2 py-0.5 text-xs font-semibold ${treadClasses[treadLevel(r.after, settings)]}`}>{r.after}/32</span>
+                  </td>
+                  <td className={`px-4 font-semibold ${r.delta !== undefined && r.delta < 0 ? "text-red-600" : "text-[#74828b]"}`}>
+                    {r.replaced ? (
+                      <span className="rounded-full bg-violet-100 px-2.5 py-0.5 text-xs font-semibold text-violet-800">Replaced</span>
+                    ) : r.delta === undefined ? "—" : r.delta === 0 ? "No change" : `${r.delta > 0 ? "+" : ""}${r.delta}/32`}
+                  </td>
+                </tr>
+                {r.replaced && (
+                  <tr className="border-b bg-violet-50/60 last:border-0">
+                    <td colSpan={4} className="px-4 pb-2 text-xs text-violet-900">{replacementText(r.replaced.from, r.replaced.to)}</td>
+                  </tr>
+                )}
+              </Fragment>
             ))}
           </tbody>
         </table>

@@ -1,7 +1,7 @@
 import { jsPDF } from "jspdf";
 import type { Customer, Handoff, Trailer } from "./data/types";
 import type { DemoSettings } from "./data/defaults";
-import { checklistIssues, groupPhotos, tireRows } from "./compare";
+import { checklistIssues, groupPhotos, replacementText, tireRows } from "./compare";
 import { fmtDuration, money } from "./format";
 import { lpLabel } from "./states";
 import { FEATURES } from "./features";
@@ -95,7 +95,14 @@ export function downloadHandoffPdf({ handoff: h, trailer, driverName, settings, 
   b.title(previous ? "Tires (change since check-out)" : "Tires");
   tireRows(previous?.tires, h.tires).forEach((r) => {
     const t = h.tires?.find((x) => x.position === r.position);
-    b.line(`${r.position}: ${r.after}/32 ${t?.brand ?? ""}${t?.gauge ? "  (gauge photo attached)" : ""}${r.delta !== undefined ? `   check-out ${r.before}/32, change ${r.delta >= 0 ? "+" : ""}${r.delta}` : ""}`, r.delta !== undefined && r.delta < 0 ? [190, 50, 50] : undefined);
+    if (r.replaced) {
+      b.line(`${r.position}: ${replacementText(r.replaced.from, r.replaced.to)}${t?.gauge ? "  (gauge photo attached)" : ""}`, [110, 60, 170]);
+      return;
+    }
+    b.line(
+      `${r.position}: ${r.after}/32 ${t?.brand ?? ""}${t?.gauge ? "  (gauge photo attached)" : ""}${r.delta !== undefined ? `   check-out ${r.before}/32, change ${r.delta >= 0 ? "+" : ""}${r.delta}` : ""}`,
+      r.delta !== undefined && r.delta < 0 ? [190, 50, 50] : undefined,
+    );
   });
   b.skip(2);
   if (h.brakes?.length) {

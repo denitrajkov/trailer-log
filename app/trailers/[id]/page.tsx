@@ -11,12 +11,14 @@ import { canManage, getSession } from "@/lib/data/session";
 import { brakeLevel, getSettings, treadClasses, treadLevel } from "@/lib/data/settings";
 import { TrailerDiagram } from "@/components/trailer-diagram";
 import { lpLabel } from "@/lib/states";
+import { specLabel } from "@/lib/compare";
+import { withEditReplacements } from "@/lib/tires";
 import { FEATURES } from "@/lib/features";
 import { trailerQrValue } from "@/lib/data/qr";
 import { groupPhotos } from "@/lib/compare";
 import { QRCodeSVG } from "qrcode.react";
 import { Lightbox } from "@/components/lightbox";
-import { ArrowLeft, Pencil, Trash2, Camera, Clock, Gauge, TriangleAlert, ClipboardCheck, PackageCheck } from "lucide-react";
+import { ArrowLeft, Pencil, Trash2, Camera, Clock, Gauge, TriangleAlert, ClipboardCheck, PackageCheck, RefreshCw } from "lucide-react";
 
 export default function TrailerDetail() {
   return (
@@ -55,6 +57,14 @@ function TrailerDetailBody() {
   const timeline = [
     ...handoffs.map((h) => ({ key: h.id, at: h.date, title: `${h.type} ${h.status === "Completed" ? "completed" : "pending review"}`, href: `/handoffs/${h.id}`, kind: "handoff" as const })),
     ...damages.map((d) => ({ key: d.id, at: new Date(d.date).toISOString(), title: `${d.id} · ${d.title}`, href: "/damages", kind: "damage" as const })),
+    ...(trailer.tireEvents ?? []).map((e) => ({
+      key: e.id,
+      at: e.at,
+      title: `Tire replaced at position ${e.position}`,
+      detail: `${specLabel(e.from)} (${e.from.tread}/32) → ${specLabel(e.to)} (${e.to.tread}/32) · ${e.source === "edit" ? "edited by" : "check-in by"} ${e.by}`,
+      href: e.handoffId ? `/handoffs/${e.handoffId}` : "",
+      kind: "tire" as const,
+    })),
   ].sort((a, b) => b.at.localeCompare(a.at));
   const gallery = [
     ...(trailer.photos ?? []).map((src) => ({ src, label: "Trailer photo" })),
@@ -64,6 +74,7 @@ function TrailerDetailBody() {
   ];
 
   const save = (t: Trailer) => {
+    t = withEditReplacements(trailer ?? undefined, t, getSession().name);
     if (!write("trailers", data.trailers().map((x) => (x.id === t.id ? t : x)))) return;
     setTrailer(t);
     setEdit(false);
@@ -243,10 +254,11 @@ function TrailerDetailBody() {
             <h2 className="font-semibold">Timeline</h2>
             <div className="mt-4 max-h-96 space-y-2 overflow-y-auto">
               {timeline.map((e) => (
-                <button key={e.key} onClick={() => router.push(e.href)} className="flex w-full gap-3 rounded-lg p-2 text-left hover:bg-[#f7f9fa]">
-                  {e.kind === "damage" ? <TriangleAlert size={16} className="mt-0.5 text-red-500" /> : <Clock size={16} className="mt-0.5 text-[#8aa0b2]" />}
+                <button key={e.key} onClick={() => e.href && router.push(e.href)} className="flex w-full gap-3 rounded-lg p-2 text-left hover:bg-[#f7f9fa]">
+                  {e.kind === "damage" ? <TriangleAlert size={16} className="mt-0.5 text-red-500" /> : e.kind === "tire" ? <RefreshCw size={16} className="mt-0.5 text-violet-600" /> : <Clock size={16} className="mt-0.5 text-[#8aa0b2]" />}
                   <div>
                     <p className="text-sm font-medium">{e.title}</p>
+                    {"detail" in e && e.detail && <p className="text-xs text-violet-800">{e.detail}</p>}
                     <p className="text-xs text-[#929da4]">{new Date(e.at).toLocaleString("en-US")}</p>
                   </div>
                 </button>
