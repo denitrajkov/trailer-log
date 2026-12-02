@@ -415,20 +415,18 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
     5: "Review the summary, then collect the driver's and staff signatures and save.",
   };
   const btn = "flex h-12 items-center justify-center gap-2 rounded-lg px-6 text-sm font-semibold";
-  const input = "mt-1 h-12 w-full rounded-lg border px-3 font-normal sm:h-11";
-  const readonly = "mt-1 flex min-h-11 w-full items-center rounded-lg border bg-panel px-3 py-2 text-sm text-secondary";
+  const input = "mt-1 h-12 w-full rounded-lg border px-3 font-normal sm:h-11 lg:h-10";
   const trailerList = trailers
     .filter((t) => eligible(t) && `${t.unit} ${t.vin} ${t.plate}`.toLowerCase().includes(query.trim().toLowerCase()))
     .sort((a, b) => a.unit.localeCompare(b.unit))
     .slice(0, 30);
   const chosenCustomer = customers.find((c) => c.id === customerId);
-  const outDateLabel = previous ? new Date(previous.date).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : "";
   const daysOut = previous ? rentalDays(previous.date, new Date(when || nowMs()).toISOString()) : 0;
 
 
   return (
-    <div className="mx-auto max-w-4xl pb-24">
-      <div data-testid="flow-strip" data-flow={isIn ? "check-in" : "check-out"} className={`mb-6 flex items-center justify-between gap-3 rounded-xl px-5 py-3 text-white shadow-sm ${isIn ? "bg-ok-solid" : "bg-info-solid"}`}>
+    <div className="mx-auto max-w-[1400px] pb-24">
+      <div data-testid="flow-strip" data-flow={isIn ? "check-in" : "check-out"} className={`mb-3 flex items-center justify-between gap-3 rounded-xl px-4 py-2 text-white shadow-sm ${isIn ? "bg-ok-solid" : "bg-info-solid"}`}>
         <div className="flex items-center gap-3">
           <span className="grid h-8 w-8 place-items-center rounded-full bg-white/20">{isIn ? <PackageCheck size={17} /> : <ClipboardCheck size={17} />}</span>
           <div>
@@ -438,7 +436,7 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
         </div>
         {trailer && <span className={`rounded-full bg-white px-3 py-1 text-sm font-bold ${isIn ? "text-ok-ink" : "text-info-ink"}`}>{trailer.unit}</span>}
       </div>
-      <ol className="mb-6 flex items-center gap-2" aria-label="Progress">
+      <ol className="mb-3 flex items-center gap-2" aria-label="Progress">
         {stepNames.map((l, i) => {
           const done = step > i + 1;
           const current = step === i + 1;
@@ -458,14 +456,37 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
           );
         })}
       </ol>
-      <p className="mb-3 rounded-lg border border-info-line bg-info-soft px-4 py-2.5 text-sm text-navy" data-testid="helper">
+      <p className="mb-3 rounded-lg border border-info-line bg-info-soft px-4 py-2 text-sm text-navy" data-testid="helper">
         <b>Step {step} of 5:</b> {helper[step]}
       </p>
-      <div className="rounded-xl border bg-white p-6 sm:p-8">
+      {isIn && previous && trailer && step >= 2 && (
+        <div className="mb-3 rounded-xl border border-ok-line bg-ok-soft/50 px-4 py-2.5 text-sm" data-testid="rental-summary">
+          <div className="grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-3 lg:grid-cols-5">
+            {(
+              [
+                ["Trailer", trailer.unit],
+                ["Driver", previous.rental?.driverName ?? driverName(previous.driverId)],
+                ["Customer", previous.rental?.customerName ?? "—"],
+                ["Date out", new Date(previous.date).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })],
+                ["Days out", `${daysOut} day${daysOut === 1 ? "" : "s"}`],
+              ] as const
+            ).map(([k, v]) => (
+              <div key={k} className="min-w-0">
+                <p className="text-[11px] font-semibold uppercase tracking-wide text-muted">{k}</p>
+                <p className="truncate font-semibold text-navy">{v}</p>
+              </div>
+            ))}
+          </div>
+          <p className="mt-1.5 text-xs text-secondary">
+            {previous.department ?? "—"} · truck {previous.rental?.driverTruck || "—"} · {money(previous.rental?.weeklyRent ?? 0)}/week{FEATURES.wearCharges ? ` · ${money(previous.rental?.tireRate ?? 0)} per 1/32 tire · ${money(previous.rental?.brakeRate ?? 0)} per 1/8 brake` : ""} (from {previous.id})
+          </p>
+        </div>
+      )}
+      <div className="rounded-xl border bg-white p-4 sm:p-6">
         {step === 1 && (
           <div>
-            <h2 className="text-xl font-semibold">Select or scan trailer</h2>
-            <div className="mt-6 flex flex-col gap-2 sm:flex-row">
+            <h2 className="text-lg font-semibold">Select or scan trailer</h2>
+            <div className="mt-3 flex flex-col gap-2 sm:flex-row">
               <button onClick={() => setScanning(!scanning)} className={`${btn} border sm:flex-1`}>
                 <QrCode size={18} />
                 {scanning ? "Stop scanning" : "Scan QR label"}
@@ -476,12 +497,12 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
               </div>
             </div>
             {scanning && <div id="qr-reader" className="mt-4 overflow-hidden rounded-lg border" />}
-            <div className="mt-4 max-h-80 overflow-y-auto">
+            <div className="mt-3 grid max-h-[55vh] content-start gap-2 overflow-y-auto sm:grid-cols-2 xl:grid-cols-3">
               {trailerList.map((t) => (
                 <button
                   key={t.id}
                   onClick={() => selectTrailer(t)}
-                  className={`mb-2 flex w-full items-center justify-between rounded-lg border p-3 text-left ${trailerId === t.id ? "border-info bg-panel" : "hover:bg-accent-soft"}`}
+                  className={`flex w-full items-center justify-between rounded-lg border p-3 text-left ${trailerId === t.id ? "border-info bg-panel" : "hover:bg-accent-soft"}`}
                 >
                   <div>
                     <p className="font-semibold">{t.unit}</p>
@@ -491,51 +512,23 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
                 </button>
               ))}
               {!trailerList.length && (
-                <p className="py-6 text-center text-sm text-muted">{isIn ? "No trailers are currently checked out." : "No trailers in the yard match."}</p>
+                <p className="py-6 text-center text-sm text-muted sm:col-span-2 xl:col-span-3">{isIn ? "No trailers are currently checked out." : "No trailers in the yard match."}</p>
               )}
             </div>
           </div>
         )}
         {step === 2 && trailer && (
           <div>
-            <h2 className="text-xl font-semibold">{isIn ? "Return details" : "General info"} · {trailer.unit}</h2>
-            {isIn && previous ? (
-              <>
-                <div className="mt-4 rounded-lg border border-info-line bg-panel p-4 text-sm" data-testid="rental-summary">
-                  <p className="font-semibold text-navy">
-                    Rented to {previous.rental?.driverName ?? driverName(previous.driverId)} ({previous.rental?.customerName ?? "—"}) since {outDateLabel} — {daysOut} day{daysOut === 1 ? "" : "s"}
-                  </p>
-                  <div className="mt-3 grid gap-3 sm:grid-cols-3">
-                    {(
-                      [
-                        ["Department", previous.department ?? "—"],
-                        ["Customer", previous.rental?.customerName ?? "—"],
-                        ["Driver", previous.rental?.driverName ?? driverName(previous.driverId)],
-                        ["Driver truck #", previous.rental?.driverTruck || "—"],
-                        ["Date out", new Date(previous.date).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })],
-                      ] as const
-                    ).map(([k, v]) => (
-                      <div key={k}>
-                        <p className="text-xs text-muted">{k}</p>
-                        <p className="font-medium">{v}</p>
-                      </div>
-                    ))}
-                  </div>
-                  <p className="mt-3 text-xs text-muted">
-                    {money(previous.rental?.weeklyRent ?? 0)}/week{FEATURES.wearCharges ? ` · ${money(previous.rental?.tireRate ?? 0)} per 1/32 tire · ${money(previous.rental?.brakeRate ?? 0)} per 1/8 brake` : ""} (from {previous.id})
-                  </p>
-                </div>
-                <div className="mt-6 grid gap-4 sm:grid-cols-2">
-                  <label className="text-sm font-medium">
-                    Return date & time
-                    <input type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} className={input} />
-                  </label>
-                </div>
-              </>
-            ) : (
-              <>
-                {isIn && <p className="mt-4 rounded-lg border border-warn-line bg-warn-soft p-3 text-sm text-warn-ink">No open Check-out was found for this trailer, so no wear charges can be calculated. Enter the details below.</p>}
-                <div className="mt-4 grid gap-4 sm:grid-cols-2">
+            <h2 className="text-lg font-semibold">{isIn ? "Return details" : "General info"} · {trailer.unit}</h2>
+            {isIn && !previous && <p className="mt-3 rounded-lg border border-warn-line bg-warn-soft p-3 text-sm text-warn-ink">No open Check-out was found for this trailer, so no wear charges can be calculated. Enter the details below.</p>}
+            <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {isIn && previous ? (
+                <label className="text-sm font-medium">
+                  Return date & time
+                  <input type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} className={input} />
+                </label>
+              ) : (
+                <>
                   <label className="text-sm font-medium">
                     Department
                     <select value={department} onChange={(e) => setDepartment(e.target.value)} className={input}>
@@ -548,14 +541,10 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
                       {settings.yards.map((d) => <option key={d}>{d}</option>)}
                     </select>
                   </label>
-                  <div className="text-sm font-medium">
-                    Type · status
-                    <div className={readonly}>{isIn ? "Check-in · Closed" : "Check-out · Open"}</div>
-                  </div>
-                  <div className="text-sm font-medium">
-                    User
-                    <div className={readonly}>{session.name}</div>
-                  </div>
+                  <label className="text-sm font-medium">
+                    Created at
+                    <input type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} className={input} />
+                  </label>
                   <label className="text-sm font-medium">
                     Driver name
                     <select value={driverId} onChange={(e) => setDriverId(e.target.value)} className={input}>
@@ -563,18 +552,11 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
                       {drivers.filter((d) => d.status === "Active" || d.id === driverId).map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
                     </select>
                   </label>
-                  <label className="text-sm font-medium">
-                    Created at
-                    <input type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} className={input} />
-                  </label>
-                </div>
-                {!isIn && (
-                  <>
-                    <h3 className="mt-8 font-semibold">Rental</h3>
-                    <div className="mt-3 grid gap-4 sm:grid-cols-2">
+                  {!isIn && (
+                    <>
                       <label className="text-sm font-medium">
-                        Date of rent
-                        <input type="date" value={dateOfRent} onChange={(e) => setDateOfRent(e.target.value)} className={input} />
+                        Driver truck #
+                        <input value={driverTruck} onChange={(e) => setDriverTruck(e.target.value)} className={input} />
                       </label>
                       <label className="text-sm font-medium">
                         Customer name (lessee)
@@ -585,34 +567,16 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
                         </select>
                       </label>
                       {customerId === "__new" && (
-                        <label className="text-sm font-medium sm:col-span-2">
+                        <label className="text-sm font-medium sm:col-span-2 lg:col-span-3">
                           New customer name
                           <input value={newCustomer} onChange={(e) => setNewCustomer(e.target.value)} placeholder="Company name (add contact details later in Customers)" className={input} />
                         </label>
                       )}
-                      {chosenCustomer && <p className="text-xs text-muted sm:col-span-2">{chosenCustomer.contact} · {chosenCustomer.phone}</p>}
-                      <div className="text-sm font-medium">
-                        Driver name
-                        <div className={readonly}>{driverName(driverId) || "Select the driver above"}</div>
-                      </div>
+                      {chosenCustomer && <p className="text-xs text-muted sm:col-span-2 lg:col-span-3">{chosenCustomer.contact} · {chosenCustomer.phone}</p>}
                       <label className="text-sm font-medium">
-                        Driver truck #
-                        <input value={driverTruck} onChange={(e) => setDriverTruck(e.target.value)} className={input} />
+                        Date of rent
+                        <input type="date" value={dateOfRent} onChange={(e) => setDateOfRent(e.target.value)} className={input} />
                       </label>
-                      {(
-                        [
-                          ["Unit #", trailer.unit],
-                          ["VIN", trailer.vin],
-                          ["Year", String(trailer.year)],
-                          ["Make", trailer.make],
-                          ["LP # (plate – state)", lpLabel(trailer.plate, trailer.plateState)],
-                        ] as const
-                      ).map(([k, v]) => (
-                        <div key={k} className="text-sm font-medium">
-                          {k}
-                          <div className={readonly}>{v}</div>
-                        </div>
-                      ))}
                       <label className="text-sm font-medium">
                         Weekly rent ($)
                         <input type="number" min="0" step="0.01" value={weeklyRent} onChange={(e) => setWeeklyRent(e.target.value)} className={input} />
@@ -629,24 +593,92 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
                           </label>
                         </>
                       )}
-                    </div>
-                  </>
-                )}
-              </>
+                    </>
+                  )}
+                </>
+              )}
+            </div>
+            {!(isIn && previous) && (
+              <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 rounded-lg bg-panel px-4 py-3 text-sm sm:grid-cols-3 lg:grid-cols-4" aria-label="Trailer details">
+                {(
+                  [
+                    ["Unit #", trailer.unit],
+                    ["VIN", trailer.vin],
+                    ["Year · make", `${trailer.year} · ${trailer.make}`],
+                    ["LP # (plate – state)", lpLabel(trailer.plate, trailer.plateState)],
+                    ["Type · status", isIn ? "Check-in · Closed" : "Check-out · Open"],
+                    ["User", session.name],
+                  ] as const
+                ).map(([k, v]) => (
+                  <div key={k} className="min-w-0">
+                    <dt className="text-[11px] font-semibold uppercase tracking-wide text-muted">{k}</dt>
+                    <dd className="truncate font-medium text-navy">{v}</dd>
+                  </div>
+                ))}
+              </dl>
             )}
           </div>
         )}
         {step === 3 && (
-          <div>
-            <h2 className="text-xl font-semibold">Tires & brakes</h2>
+          <div className="grid gap-4 lg:grid-cols-[2fr_3fr] lg:items-start lg:gap-6">
+            <div className="min-w-0">
+            <h2 className="text-lg font-semibold">Tires & brakes</h2>
             <p className="mt-1 text-sm text-muted">
               Tires: green ≥ {settings.greenThreshold}/32 · amber ≥ {settings.amberThreshold}/32. Brakes (8/8 = new): green ≥ {settings.brakeGreen}/8 · amber ≥ {settings.brakeAmber}/8.
             </p>
-            <div className="mt-4">
+            <div className="mt-3">
               <TrailerDiagram tires={tires} brakes={brakes} settings={settings} />
             </div>
-            <h3 className="mt-6 font-semibold">Tires · tread in 32nds</h3>
-            <div className="mt-3 grid gap-3 sm:grid-cols-2">
+            <h3 className="mt-4 font-semibold">Brakes · lining in 8ths</h3>
+            <div className="mt-2 grid gap-2 sm:grid-cols-2">
+              {brakes.map((b, i) => (
+                <div key={b.position} className="rounded-lg border p-3">
+                  <p className="font-semibold">
+                    Brake {b.position} <span className="text-xs font-normal text-muted">(axle {b.position[0]}, {b.position[2] === "R" ? "right" : "left"})</span>
+                    {outBrake(b.position) !== undefined && <span className="ml-2 text-xs font-medium text-info-ink">Out: {outBrake(b.position)}/8</span>}
+                    {b.replaced && <span className="ml-2 rounded-full bg-rep-soft px-2 py-0.5 text-[10px] font-semibold text-rep-ink">Replaced</span>}
+                  </p>
+                  {isIn && (
+                    <label className="mt-2 flex cursor-pointer items-center gap-2 text-xs font-medium">
+                      <input type="checkbox" checked={!!b.replaced} aria-label={`${b.position} brake replaced`} onChange={(e) => setBrakeReplaced(b.position, e.target.checked)} className="h-4 w-4" />
+                      Brake replaced
+                    </label>
+                  )}
+                  {isIn && brakeNeedsAsk(b) && (
+                    <div role="group" aria-label={`${b.position} brake replaced?`} className="mt-2 rounded-lg border border-warn-line bg-warn-soft p-2.5 text-xs text-warn-ink">
+                      <p className="font-semibold">Was this brake replaced?</p>
+                      <p className="mt-0.5">The lining is higher than at check-out ({baseBrake(b.position)?.lining}/8 → {b.lining}/8).</p>
+                      <div className="mt-2 flex gap-2">
+                        <button onClick={() => setBrakeReplaced(b.position, true)} className="rounded-md bg-navy px-3 py-1.5 font-semibold text-white">Yes, replaced</button>
+                        <button onClick={() => setDismissed((d) => [...d, `brake:${b.position}`])} className="rounded-md border bg-white px-3 py-1.5 font-semibold">No, keep it</button>
+                      </div>
+                    </div>
+                  )}
+                  <div className="mt-2 grid grid-cols-9 gap-1.5">
+                    {Array.from({ length: 9 }, (_, n) => {
+                      const on = b.lining === n;
+                      const lv = brakeLevel(n, settings);
+                      const c = levelColor[lv];
+                      return (
+                        <button
+                          key={n}
+                          aria-label={`${b.position} ${n} of 8`}
+                          onClick={() => setBrakes((bs) => bs.map((x, j) => (j === i ? { ...x, lining: n } : x)))}
+                          style={on ? { background: levelSolid[lv], borderColor: levelSolid[lv], color: "#fff" } : { borderColor: c, color: levelInk[lv] }}
+                          className="h-11 rounded-lg border-2 text-sm font-bold lg:h-9"
+                        >
+                          {n}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+            </div>
+            </div>
+            <div className="min-w-0">
+            <h3 className="font-semibold">Tires · tread in 32nds</h3>
+            <div className="mt-2 grid gap-2 sm:grid-cols-2">
               {tires.map((t, i) => {
                 const base = isIn ? baseTire(t.position) : undefined;
                 const swapped = !!t.replaced;
@@ -673,7 +705,7 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
                           aria-label={`${t.position} tread`}
                           value={t.tread}
                           onChange={(e) => setTires((ts) => ts.map((x, j) => (j === i ? { ...x, tread: Number(e.target.value) } : x)))}
-                          className={`h-11 w-16 rounded border text-center font-semibold ${treadClasses[treadLevel(t.tread, settings)]}`}
+                          className={`h-10 w-16 rounded border text-center font-semibold ${treadClasses[treadLevel(t.tread, settings)]}`}
                         />
                         <span className="text-xs">/32</span>
                       </div>
@@ -730,51 +762,6 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
                 );
               })}
             </div>
-            <h3 className="mt-8 font-semibold">Brakes · lining in 8ths</h3>
-            <div className="mt-3 space-y-3">
-              {brakes.map((b, i) => (
-                <div key={b.position} className="rounded-lg border p-3">
-                  <p className="font-semibold">
-                    Brake {b.position} <span className="text-xs font-normal text-muted">(axle {b.position[0]}, {b.position[2] === "R" ? "right" : "left"})</span>
-                    {outBrake(b.position) !== undefined && <span className="ml-2 text-xs font-medium text-info-ink">Out: {outBrake(b.position)}/8</span>}
-                    {b.replaced && <span className="ml-2 rounded-full bg-rep-soft px-2 py-0.5 text-[10px] font-semibold text-rep-ink">Replaced</span>}
-                  </p>
-                  {isIn && (
-                    <label className="mt-2 flex cursor-pointer items-center gap-2 text-xs font-medium">
-                      <input type="checkbox" checked={!!b.replaced} aria-label={`${b.position} brake replaced`} onChange={(e) => setBrakeReplaced(b.position, e.target.checked)} className="h-4 w-4" />
-                      Brake replaced
-                    </label>
-                  )}
-                  {isIn && brakeNeedsAsk(b) && (
-                    <div role="group" aria-label={`${b.position} brake replaced?`} className="mt-2 rounded-lg border border-warn-line bg-warn-soft p-2.5 text-xs text-warn-ink">
-                      <p className="font-semibold">Was this brake replaced?</p>
-                      <p className="mt-0.5">The lining is higher than at check-out ({baseBrake(b.position)?.lining}/8 → {b.lining}/8).</p>
-                      <div className="mt-2 flex gap-2">
-                        <button onClick={() => setBrakeReplaced(b.position, true)} className="rounded-md bg-navy px-3 py-1.5 font-semibold text-white">Yes, replaced</button>
-                        <button onClick={() => setDismissed((d) => [...d, `brake:${b.position}`])} className="rounded-md border bg-white px-3 py-1.5 font-semibold">No, keep it</button>
-                      </div>
-                    </div>
-                  )}
-                  <div className="mt-2 grid grid-cols-9 gap-1.5">
-                    {Array.from({ length: 9 }, (_, n) => {
-                      const on = b.lining === n;
-                      const lv = brakeLevel(n, settings);
-                      const c = levelColor[lv];
-                      return (
-                        <button
-                          key={n}
-                          aria-label={`${b.position} ${n} of 8`}
-                          onClick={() => setBrakes((bs) => bs.map((x, j) => (j === i ? { ...x, lining: n } : x)))}
-                          style={on ? { background: levelSolid[lv], borderColor: levelSolid[lv], color: "#fff" } : { borderColor: c, color: levelInk[lv] }}
-                          className="h-12 rounded-lg border-2 text-sm font-bold"
-                        >
-                          {n}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              ))}
             </div>
           </div>
         )}
@@ -782,7 +769,15 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
           <div>
             <ChecklistPhotosStep items={settings.checklist} checklist={checklist} onChecklist={setChecklist} photos={photos} onPhotos={setPhotos} requiredAngles={requiredAngles} trailerType={trailer?.type} />
 
-            <details className="mt-6 rounded-lg border">
+            {isIn && (
+              <div className="mt-4" data-testid="comparison">
+                <h3 className="font-semibold">Comparison with check-out</h3>
+                <HandoffComparison current={{ tires: previewTires, brakes, photos: photos.map((p) => `${p.angle}|${p.src}`), checklist, damageTags }} previous={previous} />
+              </div>
+            )}
+
+            <div className="mt-4 grid items-start gap-4 lg:grid-cols-2">
+            <details className="rounded-lg border">
               <summary className="cursor-pointer px-4 py-3 text-sm font-semibold">Video & damage tags (optional)</summary>
               <div className="space-y-4 px-4 pb-4">
             <div className="rounded-lg border p-4">
@@ -833,15 +828,7 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
 
               </div>
             </details>
-
-            {isIn && (
-              <div className="mt-6" data-testid="comparison">
-                <h3 className="font-semibold">Comparison with check-out</h3>
-                <HandoffComparison current={{ tires: previewTires, brakes, photos: photos.map((p) => `${p.angle}|${p.src}`), checklist, damageTags }} previous={previous} />
-              </div>
-            )}
-
-            <div className="mt-6 rounded-lg border bg-panel p-4">
+            <div className="rounded-lg border bg-panel p-4">
               <p className="text-xs font-semibold tracking-wide text-muted">AGREEMENT</p>
               <p className="mt-2 text-sm leading-6">{settings.agreementText}</p>
               <label className="mt-3 flex cursor-pointer items-center gap-3 text-sm font-semibold">
@@ -849,12 +836,14 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
                 Agree
               </label>
             </div>
+            </div>
           </div>
         )}
         {step === 5 && trailer && (
-          <div>
-            <h2 className="text-xl font-semibold">Review & sign</h2>
-            <div className="mt-4 grid gap-4 sm:grid-cols-2">
+          <div className="lg:grid lg:grid-cols-2 lg:items-start lg:gap-6">
+            <div className="min-w-0">
+            <h2 className="text-lg font-semibold">Review & sign</h2>
+            <div className="mt-3 grid gap-3 sm:grid-cols-2">
               <div className="rounded-lg bg-panel p-4 text-sm">
                 <p className="text-xs text-muted">Trailer · driver</p>
                 <p className="mt-1 font-semibold">{trailer.unit} · {driverName(effDriverId)}</p>
@@ -873,19 +862,32 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
               </div>
             </div>
             {!isIn && (
-              <p className="mt-4 rounded-lg border p-3 text-sm">
+              <p className="mt-3 rounded-lg border p-3 text-sm">
                 <b>Rental:</b> {customerId === "__new" ? newCustomer : chosenCustomer?.name} · {money(Number(weeklyRent))}/week{FEATURES.wearCharges ? ` · ${money(Number(tireRate))} per 1/32 tire · ${money(Number(brakeRate))} per 1/8 brake` : ""}
               </p>
             )}
             {isIn && chargesPreview && (
-              <div className="mt-6">
+              <div className="mt-4">
                 <h3 className="mb-2 font-semibold">Charges summary (preview)</h3>
                 <ChargesSummary charges={chargesPreview} />
                 <p className="mt-2 text-xs text-muted">Staff can adjust or waive lines on the report page after saving.</p>
               </div>
             )}
+            </div>
+            <div className="mt-4 min-w-0 lg:mt-0">
+            {photos.length > 0 && (
+              <div className="mb-4" data-testid="review-photos">
+                <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-muted">Photos ({photos.length})</p>
+                <div className="grid grid-cols-5 gap-1.5 sm:grid-cols-8 lg:grid-cols-6 xl:grid-cols-8">
+                  {photos.map((p, i) => (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img key={i} src={p.src} alt={p.angle} title={p.angle} className="aspect-square w-full rounded-md border object-cover" />
+                  ))}
+                </div>
+              </div>
+            )}
             {!saved && (
-              <div className="mt-6 space-y-6">
+              <div className="space-y-4">
                 <SignaturePad label="Driver signature" value={driverSig} onChange={setDriverSig} />
                 <label className="flex cursor-pointer items-start gap-3 rounded-lg border p-3 text-sm">
                   <input type="checkbox" checked={esign} onChange={(e) => setEsign(e.target.checked)} className="mt-0.5 h-5 w-5" />
@@ -904,6 +906,7 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
                 {saved.esign && <p className="text-sm">eSign requested. Open the report and use the <b>eSign</b> button to copy the signing link.</p>}
               </div>
             )}
+            </div>
           </div>
         )}
       </div>
@@ -920,8 +923,8 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
         }}
       />
       {error && <p role="alert" className="mt-3 rounded-lg bg-danger-soft px-4 py-3 text-sm text-danger-ink">{error}</p>}
-      <div className="fixed inset-x-0 bottom-0 z-30 border-t bg-white/95 px-6 py-3 backdrop-blur lg:left-[248px]">
-        <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-2">
+      <div className="fixed inset-x-0 bottom-0 z-30 border-t bg-white/95 px-4 py-2.5 backdrop-blur sm:px-6 lg:left-[248px] lg:px-8">
+        <div className="mx-auto flex max-w-[1400px] flex-wrap items-center justify-between gap-2">
           {step > 1 && !saved ? (
             <button onClick={() => { setError(""); setStep(step - 1); }} className={`${btn} border bg-white`}>
               <ChevronLeft size={16} />

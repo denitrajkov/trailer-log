@@ -4,10 +4,12 @@ import { HandoffWizard } from "@/components/handoff-wizard";
 export default function CheckInPage() {
   return (
     <Shell>
-      <h1 className="mb-6 text-[28px] font-bold text-navy">
+      <div className="mx-auto max-w-[1400px]">
+      <h1 className="mb-3 text-[28px] font-bold text-navy">
         Check-in
       </h1>
       <HandoffWizard mode="Check-in" />
+      </div>
     </Shell>
   );
 }

@@ -25,12 +25,13 @@ export function HandoffComparison({ current, previous }: { current: Side; previo
   const issues = checklistIssues(current.checklist);
   const oldIssues = new Set(checklistIssues(previous.checklist).map((i) => i.item));
   return (
-    <div className="mt-4 space-y-6">
+    <div className="mt-3 space-y-4">
       <p className="text-sm text-muted">
         Compared with check-out <b>{previous.id}</b> · {new Date(previous.date).toLocaleString("en-US")}
       </p>
 
-      <div>
+      <div className="grid items-start gap-4 lg:grid-cols-2">
+      <div className="min-w-0">
         <p data-testid="tire-summary" className="mb-2 flex items-center gap-2 text-sm font-semibold text-navy">
           <span className="grid h-6 w-6 place-items-center rounded-full bg-ok-soft text-ok-solid" aria-hidden>
             <Gauge size={13} />
@@ -69,7 +70,7 @@ export function HandoffComparison({ current, previous }: { current: Side; previo
       </div>
 
       {brakes.rows.length > 0 && (
-        <div>
+        <div className="min-w-0">
           <p data-testid="brake-summary" className="mb-2 flex items-center gap-2 text-sm font-semibold text-navy">
             <span className="grid h-6 w-6 place-items-center rounded-full bg-warn-soft text-warn-solid" aria-hidden>
               <Disc3 size={13} />
@@ -104,21 +105,22 @@ export function HandoffComparison({ current, previous }: { current: Side; previo
           </div>
         </div>
       )}
+      </div>
 
       {angles.length > 0 && (
         <div>
           <p className="mb-2 text-sm font-semibold">Photos: check-out vs check-in</p>
-          <div className="space-y-3">
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
             {angles.map((a) => (
               <div key={a}>
                 <p className="mb-1 text-xs font-semibold text-muted">{a}</p>
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-2 gap-2">
                   {[before[a]?.[0], after[a]?.[0]].map((src, i) =>
                     src ? (
                       // eslint-disable-next-line @next/next/no-img-element
-                      <img key={i} src={src} alt={`${a} ${i ? "check-in" : "check-out"}`} className="h-36 w-full rounded-lg border object-cover" />
+                      <img key={i} src={src} alt={`${a} ${i ? "check-in" : "check-out"}`} className="h-24 w-full rounded-lg border object-cover" />
                     ) : (
-                      <div key={i} className="grid h-36 place-items-center rounded-lg border border-dashed bg-panel text-xs text-muted">
+                      <div key={i} className="grid h-24 place-items-center rounded-lg border border-dashed bg-panel text-xs text-muted">
                         No {i ? "check-in" : "check-out"} photo
                       </div>
                     ),

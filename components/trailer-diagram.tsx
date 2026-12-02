@@ -43,7 +43,7 @@ export function TrailerDiagram({ tires, brakes, settings }: { tires: TireReading
     );
   };
   return (
-    <svg viewBox="0 0 520 192" role="img" aria-label="Trailer diagram with tires and brakes" className="h-auto w-full max-w-xl">
+    <svg viewBox="0 0 520 192" role="img" aria-label="Trailer diagram with tires and brakes" className="h-auto w-full">
       <rect x={20} y={70} width={470} height={52} rx={8} fill="#f4f6fa" stroke="#c3ccd2" />
       <text x={40} y={101} fontSize="11" fill="#5b6b7f">
         FRONT

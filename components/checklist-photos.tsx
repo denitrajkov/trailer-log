@@ -127,7 +127,8 @@ export function ChecklistPhotosStep({
   const extras = photos.map((p, i) => ({ p, i })).filter(({ p }) => isExtraPhoto(p, requiredAngles));
 
   return (
-    <div data-testid="checklist-step">
+    <div data-testid="checklist-step" className="lg:grid lg:grid-cols-[3fr_2fr] lg:items-start lg:gap-6">
+      <div className="min-w-0">
       {/* ---------- checklist ---------- */}
       <div className="flex items-center justify-between gap-2">
         <h2 className="text-xl font-semibold">Checklist</h2>
@@ -225,14 +226,17 @@ export function ChecklistPhotosStep({
         })}
       </div>
 
+      </div>
+
       {/* ---------- required photos ---------- */}
-      <div className="mt-6 flex items-center justify-between">
+      <aside aria-label="Photos" className="mt-5 min-w-0 lg:sticky lg:top-24 lg:mt-0">
+      <div className="flex items-center justify-between">
         <h2 className="text-xl font-semibold">Photos</h2>
         <span data-testid="photo-progress" className={`text-sm font-semibold ${status.missingPhotos.length ? "text-secondary" : "text-ok-ink"}`}>
           {status.photosDone} of {status.photosTotal} required photos
         </span>
       </div>
-      <div className="mt-3 grid max-w-xl grid-cols-3 gap-2 sm:grid-cols-4">
+      <div className="mt-2 grid grid-cols-3 gap-2 sm:grid-cols-4 lg:grid-cols-3 xl:grid-cols-4">
         {requiredAngles.map((a) => {
           const idx = photos.findIndex((p) => p.angle === a);
           const p = idx >= 0 ? photos[idx] : undefined;
@@ -267,6 +271,7 @@ export function ChecklistPhotosStep({
         </label>
       </div>
       <input value={caption} onChange={(e) => setCaption(e.target.value)} aria-label="Extra photo caption" placeholder="Caption for the next extra photo (optional), e.g. dent on left rear corner" className="mt-2 h-10 w-full rounded-lg border px-3 text-sm" />
+      </aside>
 
       {viewed && view !== null && (
         <div role="dialog" aria-label={`${viewed.angle} photo`} onClick={() => setView(null)} className="fixed inset-0 z-[90] grid place-items-center bg-black/80 p-4">
