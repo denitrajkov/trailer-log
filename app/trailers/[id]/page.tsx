@@ -11,6 +11,7 @@ import { canManage, getSession } from "@/lib/data/session";
 import { brakeLevel, getSettings, treadClasses, treadLevel } from "@/lib/data/settings";
 import { TrailerDiagram } from "@/components/trailer-diagram";
 import { lpLabel } from "@/lib/states";
+import { FEATURES } from "@/lib/features";
 import { trailerQrValue } from "@/lib/data/qr";
 import { groupPhotos } from "@/lib/compare";
 import { QRCodeSVG } from "qrcode.react";
@@ -205,7 +206,7 @@ function TrailerDetailBody() {
               </div>
             )}
           </section>
-          {damages.length > 0 && (
+          {FEATURES.damageReports && damages.length > 0 && (
             <section className="rounded-xl border bg-white p-5">
               <h2 className="flex items-center gap-2 font-semibold">
                 <TriangleAlert size={16} className="text-red-600" />

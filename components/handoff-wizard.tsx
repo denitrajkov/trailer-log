@@ -10,9 +10,10 @@ import { brakeLevel, getSettings, levelColor, treadClasses, treadLevel } from "@
 import { BRAKE_POSITIONS } from "@/lib/data/defaults";
 import { localDateTimeInput, newId, nowMs } from "@/lib/data/ids";
 import { parseTrailerQr } from "@/lib/data/qr";
+import { FEATURES } from "@/lib/features";
 import { compressImage } from "@/lib/image";
 import { checklistIssues, findOpenStartInspection, nextHandoffId } from "@/lib/compare";
-import { computeCharges } from "@/lib/charges";
+import { computeCharges, rentalDays } from "@/lib/charges";
 import { downloadHandoffPdf, downloadInvoicePdf } from "@/lib/pdf";
 import { createDamageFromHandoff } from "@/lib/damage";
 import { getPosition } from "@/lib/geo";
@@ -26,7 +27,9 @@ import { ChargesSummary } from "./charges-summary";
 
 const damageTypes = ["Dent", "Puncture", "Scratch / scrape", "Crack", "Rust", "Missing part", "Door / latch damage", "Tire damage", "Other"];
 const EXTRA_ANGLE = "Damage close-up";
-const stepNames = ["Trailer", "Details", "Tires", "Brakes", "Checklist", "Media", "Review"];
+const stepNames = ["Trailer", "Details", "Tires & brakes", "Checklist & photos", "Review & sign"];
+/** A required photo angle is shown next to the checklist item it documents; all other angles go in "Other photos". */
+const ANGLE_ITEM: Record<string, string> = { "Rear / doors": "Doors", Interior: "Floor", "Left side": "Walls", "Right side": "Walls" };
 type Photo = { angle: string; src: string };
 type Clip = { blob: Blob; url: string; name: string };
 type Mode = "Start inspection" | "Check-in";
@@ -42,11 +45,13 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
   const requiredAngles = settings.photoAngles;
   const allAngles = [...requiredAngles, EXTRA_ANGLE];
   const session = getSession();
+  const isIn = mode === "Check-in";
 
   const [trailers] = useState<Trailer[]>(() => data.trailers());
   const [drivers] = useState(() => data.drivers());
   const [customers, setCustomers] = useState<Customer[]>(() => data.customers());
-  const eligible = useCallback((t: Trailer) => (mode === "Start inspection" ? t.status === "In Yard" : t.status === "Checked Out"), [mode]);
+  // the picker only offers trailers that can take this action
+  const eligible = useCallback((t: Trailer) => (isIn ? t.status === "Checked Out" : t.status === "In Yard"), [isIn]);
   const [startedAt] = useState(() => nowMs());
 
   const [preset] = useState(() => {
@@ -56,11 +61,12 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
   const cloneTires = (t?: Trailer): TireReading[] => t?.tires.map((x) => ({ ...x, history: [...x.history], gauge: undefined })) ?? [];
   const cloneBrakes = (t?: Trailer): BrakeReading[] => BRAKE_POSITIONS.map((p) => ({ position: p, lining: t?.brakes?.find((b) => b.position === p)?.lining ?? 8 }));
 
-  const [step, setStep] = useState(1);
+  // started from the "Currently out" list or a trailer page: skip the picker
+  const [step, setStep] = useState(preset ? 2 : 1);
   const [trailerId, setTrailerId] = useState(preset?.id ?? "");
   const [tires, setTires] = useState<TireReading[]>(() => cloneTires(preset));
   const [brakes, setBrakes] = useState<BrakeReading[]>(() => cloneBrakes(preset));
-  const [driverId, setDriverId] = useState(mode === "Check-in" ? (preset?.currentDriverId ?? "") : "");
+  const [driverId, setDriverId] = useState("");
   const [when, setWhen] = useState(() => localDateTimeInput());
   const [odometer, setOdometer] = useState("");
   const [destination, setDestination] = useState("");
@@ -80,7 +86,6 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
   const [checklist, setChecklist] = useState<Record<string, ChecklistAnswer>>({});
   const [agreed, setAgreed] = useState(false);
   const [photos, setPhotos] = useState<Photo[]>([]);
-  const [photoAngle, setPhotoAngle] = useState(requiredAngles[0] ?? EXTRA_ANGLE);
   const [clips, setClips] = useState<Clip[]>([]);
   const [damageTags, setDamageTags] = useState<string[]>([]);
   const [tagAngle, setTagAngle] = useState(requiredAngles[0] ?? EXTRA_ANGLE);
@@ -95,18 +100,24 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
   const [damageId, setDamageId] = useState("");
 
   const trailer = trailers.find((t) => t.id === trailerId);
+  const previous = trailer && isIn ? findOpenStartInspection(data.handoffs(), trailer.id) : undefined;
+  // Check-in: everything known from the open Start inspection is read-only
+  const locked = isIn && !!previous;
+  const effDriverId = locked ? previous.driverId : driverId;
+  const effDepartment = locked ? (previous.department ?? department) : department;
+  const effLocation = locked ? (previous.location ?? location) : location;
+  const effDestination = locked ? (previous.destination ?? "") : destination;
   const driverName = (id: string) => drivers.find((d) => d.id === id)?.name || id;
-  const previous = trailer && mode === "Check-in" ? findOpenStartInspection(data.handoffs(), trailer.id) : undefined;
 
   const selectTrailer = useCallback(
     (t: Trailer) => {
       setTrailerId(t.id);
       setTires(t.tires.map((x) => ({ ...x, history: [...x.history], gauge: undefined })));
       setBrakes(BRAKE_POSITIONS.map((p) => ({ position: p, lining: t.brakes?.find((b) => b.position === p)?.lining ?? 8 })));
-      setDriverId(mode === "Check-in" ? (t.currentDriverId ?? "") : "");
+      setDriverId(isIn ? (t.currentDriverId ?? "") : "");
       setError("");
     },
-    [mode, setError, setTires, setBrakes, setTrailerId, setDriverId],
+    [isIn, setError, setTires, setBrakes, setTrailerId, setDriverId],
   );
 
   // QR scanner (camera)
@@ -125,6 +136,7 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
             const id = parseTrailerQr(text);
             const t = id ? data.trailers().find((x) => x.id === id) : undefined;
             if (!t) return toast("That QR code is not a TrailerLog trailer label", "error");
+            if (!eligible(t)) return toast(`${t.unit} is ${t.status}; it cannot be used here.`, "error");
             selectTrailer(t);
             setScanning(false);
             toast(`Scanned ${t.unit}`);
@@ -141,15 +153,15 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
       const s = scanner;
       if (s) s.stop().then(() => s.clear()).catch(() => {});
     };
-  }, [scanning, selectTrailer]);
+  }, [scanning, selectTrailer, eligible]);
 
-  const upload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const addPhotos = async (angle: string, e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files ?? []);
     e.target.value = "";
     for (const f of files) {
       try {
         const src = await compressImage(f);
-        setPhotos((p) => [...p, { angle: photoAngle, src }]);
+        setPhotos((p) => [...p, { angle, src }]);
       } catch {
         toast("Could not read that image", "error");
       }
@@ -183,18 +195,20 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
   const missingAngles = requiredAngles.filter((a) => !photos.some((p) => p.angle === a));
   const issues = checklistIssues(checklist);
   const damageReported = damageTags.length > 0 || issues.length > 0;
+  const outTire = (pos: string) => previous?.tires?.find((t) => t.position === pos)?.tread;
+  const outBrake = (pos: string) => previous?.brakes?.find((b) => b.position === pos)?.lining;
 
   const validate = (s: number): string => {
     if (s === 1) {
       if (!trailer) return "Scan a QR label or pick a trailer.";
-      if (!eligible(trailer)) return `${trailer.unit} is ${trailer.status}; ${mode === "Start inspection" ? "only trailers In Yard can be checked out" : "only Checked Out trailers can be checked in"}.`;
+      if (!eligible(trailer)) return `${trailer.unit} is ${trailer.status}; ${isIn ? "only trailers that are Checked Out can be checked in" : "only trailers that are In Yard can be rented out"}.`;
     }
     if (s === 2) {
-      if (!driverId) return "Select the driver.";
-      if (!when) return "Enter the date and time.";
+      if (!effDriverId) return "Select the driver.";
+      if (!when) return isIn ? "Enter the return date and time." : "Enter the date and time.";
       if (!odometer || Number(odometer) <= 0) return "Enter the odometer / hub reading.";
-      if (!department || !location) return "Choose a department and a location.";
-      if (mode === "Start inspection") {
+      if (!effDepartment || !effLocation) return "Choose a department and a location.";
+      if (!isIn) {
         if (!customerId) return "Choose the customer (lessee company).";
         if (customerId === "__new" && !newCustomer.trim()) return "Enter the new customer name.";
         if (!dateOfRent) return "Enter the date of rent.";
@@ -203,13 +217,13 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
       }
     }
     if (s === 3 && tires.some((t) => !Number.isFinite(t.tread) || t.tread < 0 || t.tread > 32)) return "Tread must be between 0 and 32.";
-    if (s === 5) {
+    if (s === 4) {
       const open = settings.checklist.filter((i) => !checklist[i.label]);
       if (open.length) return `Answer every checklist item (${open.length} left, e.g. ${open[0].label}).`;
+      if (missingAngles.length) return `Missing required photo: ${missingAngles.join(", ")}.`;
       if (!agreed) return "The lessee must tick the agreement checkbox.";
     }
-    if (s === 6 && missingAngles.length) return `Missing required photo: ${missingAngles.join(", ")}.`;
-    if (s === 7) {
+    if (s === 5) {
       if (!staffSig) return "Staff signature is required.";
       if (!driverSig && !esign) return "The driver must sign on screen, or choose eSign to send the report for remote signature.";
     }
@@ -222,22 +236,22 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
   };
 
   const rentalDraft = (): RentalInfo | undefined => {
-    if (mode === "Check-in") return previous?.rental;
+    if (isIn) return previous?.rental;
     if (!trailer) return undefined;
     const c = customers.find((x) => x.id === customerId);
     return {
-      customerId, customerName: customerId === "__new" ? newCustomer.trim() : (c?.name ?? ""), dateOfRent, driverName: driverName(driverId), driverTruck: driverTruck.trim(),
+      customerId, customerName: customerId === "__new" ? newCustomer.trim() : (c?.name ?? ""), dateOfRent, driverName: driverName(effDriverId), driverTruck: driverTruck.trim(),
       unit: trailer.unit, vin: trailer.vin, year: trailer.year, make: trailer.make, plate: trailer.plate, plateState: trailer.plateState ?? "",
       weeklyRent: Number(weeklyRent), tireRate: Number(tireRate), brakeRate: Number(brakeRate),
     };
   };
   const chargesPreview =
-    mode === "Check-in" && previous?.rental
+    isIn && previous?.rental
       ? computeCharges({ outDate: previous.date, inDate: new Date(when || nowMs()).toISOString(), rental: previous.rental, outTires: previous.tires, inTires: tires, outBrakes: previous.brakes, inBrakes: brakes, rounding: settings.rentRounding })
       : undefined;
 
   const save = async () => {
-    const err = validate(7) || validate(1) || validate(2) || validate(5);
+    const err = validate(5) || validate(1) || validate(2) || validate(4);
     if (err || !trailer) return setError(err || "Select a trailer.");
     setSaving(true);
     setError("");
@@ -251,8 +265,7 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
       }
     }
     let rental = rentalDraft();
-    // new customer
-    if (mode === "Start inspection" && customerId === "__new" && rental) {
+    if (!isIn && customerId === "__new" && rental) {
       const created: Customer = { company_id: session.company_id, id: newId("c"), name: newCustomer.trim(), contact: "", phone: "", email: "", address: "" };
       if (write("customers", [created, ...data.customers()])) {
         setCustomers((c) => [created, ...c]);
@@ -263,7 +276,7 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
     const all = data.handoffs();
     const id = nextHandoffId(all);
     const tireChanges = tires.map((t, i) => {
-      const old = previous?.tires?.find((x) => x.position === t.position)?.tread ?? trailer.tires[i]?.tread ?? t.tread;
+      const old = outTire(t.position) ?? trailer.tires[i]?.tread ?? t.tread;
       const d = t.tread - old;
       return `${t.position}: ${old}/32 → ${t.tread}/32 (${d >= 0 ? "+" : ""}${d}/32)`;
     });
@@ -271,14 +284,14 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
       company_id: session.company_id,
       id,
       trailerId: trailer.id,
-      driverId,
+      driverId: effDriverId,
       type: mode,
       date: new Date(when).toISOString(),
       status: damageReported ? "Pending review" : "Completed",
-      state: mode === "Start inspection" ? "Open" : "Closed",
-      linkedId: mode === "Check-in" ? previous?.id : undefined,
-      department,
-      location,
+      state: isIn ? "Closed" : "Open",
+      linkedId: isIn ? previous?.id : undefined,
+      department: effDepartment,
+      location: effLocation,
       durationSec: Math.max(1, Math.round((nowMs() - startedAt) / 1000)),
       damageReported,
       geo,
@@ -294,10 +307,10 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
       signature: driverSig || undefined,
       staffSignature: staffSig,
       odometer: Number(odometer),
-      destination: destination.trim(),
+      destination: effDestination.trim(),
       createdBy: session.name,
       esign: esign ? { token: newId("tok"), requestedAt: new Date().toISOString(), requestedBy: session.name } : undefined,
-      comparison: mode === "Check-in" ? { tireChanges, newDamage: [...damageTags, ...issues.map((i) => i.item)] } : undefined,
+      comparison: isIn ? { tireChanges, newDamage: [...damageTags, ...issues.map((i) => i.item)] } : undefined,
       charges: chargesPreview,
     };
     const next = [handoff, ...all.map((h) => (previous && h.id === previous.id ? { ...h, state: "Closed" as const, linkedId: id } : h))];
@@ -307,22 +320,22 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
       "trailers",
       data.trailers().map((t) =>
         t.id === trailer.id
-          ? { ...t, status: (mode === "Start inspection" ? "Checked Out" : "In Yard") as Trailer["status"], currentDriverId: mode === "Start inspection" ? driverId : undefined, tires: tires.map((x) => ({ ...x, gauge: undefined, history: [...x.history, x.tread].slice(-12) })), brakes }
+          ? { ...t, status: (isIn ? "In Yard" : "Checked Out") as Trailer["status"], currentDriverId: isIn ? undefined : effDriverId, tires: tires.map((x) => ({ ...x, gauge: undefined, history: [...x.history, x.tread].slice(-12) })), brakes }
           : t,
       ),
     );
     write(
       "drivers",
       data.drivers().map((d) => {
-        if (mode === "Start inspection") return d.id === driverId ? { ...d, currentTrailerId: trailer.id } : d;
-        return d.id === driverId || d.id === holder ? { ...d, currentTrailerId: undefined } : d;
+        if (!isIn) return d.id === effDriverId ? { ...d, currentTrailerId: trailer.id } : d;
+        return d.id === effDriverId || d.id === holder ? { ...d, currentTrailerId: undefined } : d;
       }),
     );
-    audit(`${mode} completed`, `${trailer.unit} · ${driverName(driverId)}${damageReported ? " · damage reported" : ""}${chargesPreview ? ` · charges ${money(chargesPreview.total)}` : ""}`, `/handoffs/${id}`);
+    audit(`${mode} completed`, `${trailer.unit} · ${driverName(effDriverId)}${damageReported ? " · damage reported" : ""}${chargesPreview ? ` · charges ${money(chargesPreview.total)}` : ""}`, `/handoffs/${id}`);
     if (handoff.esign) audit("eSign requested", `${id} · ${trailer.unit}`, `/handoffs/${id}`);
     setSaving(false);
     setSaved(handoff);
-    toast(`${mode} saved. ${trailer.unit} is now ${mode === "Start inspection" ? "Checked Out" : "In Yard"}.`);
+    toast(`${mode} saved. ${trailer.unit} is now ${isIn ? "In Yard" : "Checked Out"}.`);
   };
   const download = () => {
     if (!saved || !trailer) return;
@@ -343,14 +356,49 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
     }
   };
 
+  const helper: Record<number, string> = {
+    1: isIn ? "Pick the returning trailer; only trailers that are currently out are listed." : "Scan the trailer's QR label or search for it; only trailers that are in the yard are listed.",
+    2: isIn ? "Check the rental summary, then enter the return date and time and the odometer reading." : "Enter who is renting the trailer and the rental rates; trailer details are filled in for you.",
+    3: "Measure the tread of each tire (in 32nds) and the lining of each brake (in 8ths); a gauge photo is optional proof.",
+    4: "Answer every checklist item, take the required photos, and tick the agreement.",
+    5: "Review the summary, then collect the driver's and staff signatures and save.",
+  };
   const btn = "flex h-12 items-center justify-center gap-2 rounded-lg px-5 text-sm font-semibold";
   const input = "mt-1 h-12 w-full rounded-lg border px-3 font-normal sm:h-11";
-  const readonly = "mt-1 flex h-11 w-full items-center rounded-lg border bg-[#f7f9fa] px-3 text-sm text-[#52616b]";
+  const readonly = "mt-1 flex min-h-11 w-full items-center rounded-lg border bg-[#f7f9fa] px-3 py-2 text-sm text-[#52616b]";
   const trailerList = trailers
-    .filter((t) => `${t.unit} ${t.vin} ${t.plate}`.toLowerCase().includes(query.trim().toLowerCase()))
-    .sort((a, b) => Number(eligible(b)) - Number(eligible(a)) || a.unit.localeCompare(b.unit))
+    .filter((t) => eligible(t) && `${t.unit} ${t.vin} ${t.plate}`.toLowerCase().includes(query.trim().toLowerCase()))
+    .sort((a, b) => a.unit.localeCompare(b.unit))
     .slice(0, 30);
   const chosenCustomer = customers.find((c) => c.id === customerId);
+  const outDateLabel = previous ? new Date(previous.date).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : "";
+  const daysOut = previous ? rentalDays(previous.date, new Date(when || nowMs()).toISOString()) : 0;
+
+  /** Photo buttons + thumbnails for one angle. */
+  const photoSlot = (angle: string) => {
+    const mine = photos.map((p, i) => ({ p, i })).filter(({ p }) => p.angle === angle);
+    const required = requiredAngles.includes(angle);
+    return (
+      <div key={angle} className="mt-2 flex flex-wrap items-center gap-2">
+        <label className={`flex h-10 cursor-pointer items-center gap-1.5 rounded-lg border px-3 text-xs font-medium ${mine.length ? "border-green-300 bg-green-50 text-green-800" : required ? "border-[#10243e]/40" : ""}`}>
+          <Camera size={14} />
+          {mine.length ? "✓ " : ""}Photo: {angle}{required ? "" : " (optional)"}
+          <input type="file" accept="image/*" capture="environment" multiple aria-label={`Photo ${angle}`} onChange={(e) => addPhotos(angle, e)} className="hidden" />
+        </label>
+        {mine.map(({ p, i }) => (
+          <span key={i} className="relative">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={p.src} alt={`${angle} photo`} className="h-10 w-14 rounded object-cover" />
+            <button aria-label={`Remove ${angle} photo`} onClick={() => setPhotos((ps) => ps.filter((_, j) => j !== i))} className="absolute -right-1 -top-1 rounded-full bg-white p-0.5 shadow">
+              <X size={10} />
+            </button>
+          </span>
+        ))}
+      </div>
+    );
+  };
+  const inlineAngles = (label: string) => requiredAngles.filter((a) => ANGLE_ITEM[a] === label);
+  const otherAngles = allAngles.filter((a) => !ANGLE_ITEM[a] || !settings.checklist.some((c) => c.label === ANGLE_ITEM[a]));
 
   return (
     <div className="mx-auto max-w-4xl pb-24">
@@ -367,11 +415,13 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
           </div>
         ))}
       </div>
+      <p className="mb-3 rounded-lg bg-[#edf3f8] px-4 py-2.5 text-sm text-[#27465f]" data-testid="helper">
+        <b>Step {step} of 5:</b> {helper[step]}
+      </p>
       <div className="rounded-xl border bg-white p-5 sm:p-7">
         {step === 1 && (
           <div>
             <h2 className="text-xl font-semibold">Select or scan trailer</h2>
-            <p className="mt-1 text-sm text-[#87949d]">{mode === "Start inspection" ? "Only trailers that are In Yard can be rented out." : "Only trailers that are Checked Out can be checked in."}</p>
             <div className="mt-5 flex flex-col gap-2 sm:flex-row">
               <button onClick={() => setScanning(!scanning)} className={`${btn} border sm:flex-1`}>
                 <QrCode size={18} />
@@ -388,7 +438,7 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
                 <button
                   key={t.id}
                   onClick={() => selectTrailer(t)}
-                  className={`mb-2 flex w-full items-center justify-between rounded-lg border p-3 text-left ${trailerId === t.id ? "border-[#769bb7] bg-[#f3f7fa]" : "hover:bg-[#fafbfc]"} ${eligible(t) ? "" : "opacity-50"}`}
+                  className={`mb-2 flex w-full items-center justify-between rounded-lg border p-3 text-left ${trailerId === t.id ? "border-[#769bb7] bg-[#f3f7fa]" : "hover:bg-[#fafbfc]"}`}
                 >
                   <div>
                     <p className="font-semibold">{t.unit}</p>
@@ -397,140 +447,178 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
                   <span className="text-xs">{t.status}</span>
                 </button>
               ))}
-              {!trailerList.length && <p className="py-6 text-center text-sm text-[#87949d]">No trailers match.</p>}
+              {!trailerList.length && (
+                <p className="py-6 text-center text-sm text-[#87949d]">{isIn ? "No trailers are currently checked out." : "No trailers in the yard match."}</p>
+              )}
             </div>
           </div>
         )}
         {step === 2 && trailer && (
           <div>
-            <h2 className="text-xl font-semibold">General info · {trailer.unit}</h2>
-            <div className="mt-4 grid gap-4 sm:grid-cols-2">
-              <label className="text-sm font-medium">
-                Department
-                <select value={department} onChange={(e) => setDepartment(e.target.value)} className={input}>
-                  {settings.departments.map((d) => <option key={d}>{d}</option>)}
-                </select>
-              </label>
-              <label className="text-sm font-medium">
-                Location (yard)
-                <select value={location} onChange={(e) => setLocation(e.target.value)} className={input}>
-                  {settings.yards.map((d) => <option key={d}>{d}</option>)}
-                </select>
-              </label>
-              <div className="text-sm font-medium">
-                Type · status
-                <div className={readonly}>{mode === "Start inspection" ? "Start inspection · Open" : "Check-in · Closed"}</div>
-              </div>
-              <div className="text-sm font-medium">
-                User
-                <div className={readonly}>{session.name}</div>
-              </div>
-              <label className="text-sm font-medium">
-                Driver name
-                <select value={driverId} onChange={(e) => setDriverId(e.target.value)} className={input}>
-                  <option value="">Select driver</option>
-                  {drivers.filter((d) => d.status === "Active" || d.id === driverId).map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-                </select>
-              </label>
-              <label className="text-sm font-medium">
-                Created at
-                <input type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} className={input} />
-              </label>
-              <label className="text-sm font-medium">
-                Odometer / hub reading
-                <input type="number" inputMode="numeric" min="0" value={odometer} onChange={(e) => setOdometer(e.target.value)} className={input} />
-              </label>
-              <label className="text-sm font-medium">
-                Destination
-                <input value={destination} onChange={(e) => setDestination(e.target.value)} placeholder="Optional" className={input} />
-              </label>
-            </div>
-            {mode === "Start inspection" ? (
+            <h2 className="text-xl font-semibold">{isIn ? "Return details" : "General info"} · {trailer.unit}</h2>
+            {isIn && previous ? (
               <>
-                <h3 className="mt-7 font-semibold">Rental</h3>
-                <div className="mt-3 grid gap-4 sm:grid-cols-2">
-                  <label className="text-sm font-medium">
-                    Date of rent
-                    <input type="date" value={dateOfRent} onChange={(e) => setDateOfRent(e.target.value)} className={input} />
-                  </label>
-                  <label className="text-sm font-medium">
-                    Customer name (lessee)
-                    <select value={customerId} onChange={(e) => setCustomerId(e.target.value)} className={input}>
-                      <option value="">Select customer</option>
-                      {customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-                      <option value="__new">+ Add new customer…</option>
-                    </select>
-                  </label>
-                  {customerId === "__new" && (
-                    <label className="text-sm font-medium sm:col-span-2">
-                      New customer name
-                      <input value={newCustomer} onChange={(e) => setNewCustomer(e.target.value)} placeholder="Company name (add contact details later in Customers)" className={input} />
-                    </label>
-                  )}
-                  {chosenCustomer && <p className="text-xs text-[#87949d] sm:col-span-2">{chosenCustomer.contact} · {chosenCustomer.phone}</p>}
-                  <div className="text-sm font-medium">
-                    Driver name
-                    <div className={readonly}>{driverName(driverId) || "Select the driver above"}</div>
+                <div className="mt-4 rounded-lg border border-[#c9dcea] bg-[#f3f7fa] p-4 text-sm" data-testid="rental-summary">
+                  <p className="font-semibold text-[#10243e]">
+                    Rented to {previous.rental?.driverName ?? driverName(previous.driverId)} ({previous.rental?.customerName ?? "—"}) since {outDateLabel} — {daysOut} day{daysOut === 1 ? "" : "s"}
+                  </p>
+                  <div className="mt-3 grid gap-3 sm:grid-cols-3">
+                    {(
+                      [
+                        ["Department", previous.department ?? "—"],
+                        ["Customer", previous.rental?.customerName ?? "—"],
+                        ["Driver", previous.rental?.driverName ?? driverName(previous.driverId)],
+                        ["Driver truck #", previous.rental?.driverTruck || "—"],
+                        ["Destination", previous.destination || "—"],
+                        ["Date out", new Date(previous.date).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })],
+                      ] as const
+                    ).map(([k, v]) => (
+                      <div key={k}>
+                        <p className="text-xs text-[#6b7f8f]">{k}</p>
+                        <p className="font-medium">{v}</p>
+                      </div>
+                    ))}
                   </div>
+                  <p className="mt-3 text-xs text-[#6b7f8f]">
+                    {money(previous.rental?.weeklyRent ?? 0)}/week · {money(previous.rental?.tireRate ?? 0)} per 1/32 tire · {money(previous.rental?.brakeRate ?? 0)} per 1/8 brake (from {previous.id})
+                  </p>
+                </div>
+                <div className="mt-5 grid gap-4 sm:grid-cols-2">
                   <label className="text-sm font-medium">
-                    Driver truck #
-                    <input value={driverTruck} onChange={(e) => setDriverTruck(e.target.value)} className={input} />
-                  </label>
-                  {(
-                    [
-                      ["Unit #", trailer.unit],
-                      ["VIN", trailer.vin],
-                      ["Year", String(trailer.year)],
-                      ["Make", trailer.make],
-                      ["LP # (plate – state)", lpLabel(trailer.plate, trailer.plateState)],
-                    ] as const
-                  ).map(([k, v]) => (
-                    <div key={k} className="text-sm font-medium">
-                      {k}
-                      <div className={readonly}>{v}</div>
-                    </div>
-                  ))}
-                  <label className="text-sm font-medium">
-                    Weekly rent ($)
-                    <input type="number" min="0" step="0.01" value={weeklyRent} onChange={(e) => setWeeklyRent(e.target.value)} className={input} />
+                    Return date & time
+                    <input type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} className={input} />
                   </label>
                   <label className="text-sm font-medium">
-                    Charge per 1/32 of tire wear ($)
-                    <input type="number" min="0" step="0.01" value={tireRate} onChange={(e) => setTireRate(e.target.value)} className={input} />
-                  </label>
-                  <label className="text-sm font-medium">
-                    Charge per 1/8 of brake wear ($)
-                    <input type="number" min="0" step="0.01" value={brakeRate} onChange={(e) => setBrakeRate(e.target.value)} className={input} />
+                    Odometer / hub reading
+                    <input type="number" inputMode="numeric" min="0" value={odometer} onChange={(e) => setOdometer(e.target.value)} className={input} />
                   </label>
                 </div>
               </>
             ) : (
-              <div className="mt-7 rounded-lg border p-4 text-sm">
-                <h3 className="font-semibold">Open rental</h3>
-                {previous?.rental ? (
-                  <p className="mt-2 text-[#52616b]">
-                    {previous.rental.customerName} · rented {previous.rental.dateOfRent} · truck {previous.rental.driverTruck || "—"} · {money(previous.rental.weeklyRent)}/week · {money(previous.rental.tireRate)} per 1/32 · {money(previous.rental.brakeRate)} per 1/8 (from {previous.id})
-                  </p>
-                ) : (
-                  <p className="mt-2 text-amber-700">No open rental start inspection was found for this trailer, so no wear charges can be calculated.</p>
+              <>
+                {isIn && <p className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">No open Start inspection was found for this trailer, so no wear charges can be calculated. Enter the details below.</p>}
+                <div className="mt-4 grid gap-4 sm:grid-cols-2">
+                  <label className="text-sm font-medium">
+                    Department
+                    <select value={department} onChange={(e) => setDepartment(e.target.value)} className={input}>
+                      {settings.departments.map((d) => <option key={d}>{d}</option>)}
+                    </select>
+                  </label>
+                  <label className="text-sm font-medium">
+                    Location (yard)
+                    <select value={location} onChange={(e) => setLocation(e.target.value)} className={input}>
+                      {settings.yards.map((d) => <option key={d}>{d}</option>)}
+                    </select>
+                  </label>
+                  <div className="text-sm font-medium">
+                    Type · status
+                    <div className={readonly}>{isIn ? "Check-in · Closed" : "Start inspection · Open"}</div>
+                  </div>
+                  <div className="text-sm font-medium">
+                    User
+                    <div className={readonly}>{session.name}</div>
+                  </div>
+                  <label className="text-sm font-medium">
+                    Driver name
+                    <select value={driverId} onChange={(e) => setDriverId(e.target.value)} className={input}>
+                      <option value="">Select driver</option>
+                      {drivers.filter((d) => d.status === "Active" || d.id === driverId).map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+                    </select>
+                  </label>
+                  <label className="text-sm font-medium">
+                    Created at
+                    <input type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} className={input} />
+                  </label>
+                  <label className="text-sm font-medium">
+                    Odometer / hub reading
+                    <input type="number" inputMode="numeric" min="0" value={odometer} onChange={(e) => setOdometer(e.target.value)} className={input} />
+                  </label>
+                  <label className="text-sm font-medium">
+                    Destination
+                    <input value={destination} onChange={(e) => setDestination(e.target.value)} placeholder="Optional" className={input} />
+                  </label>
+                </div>
+                {!isIn && (
+                  <>
+                    <h3 className="mt-7 font-semibold">Rental</h3>
+                    <div className="mt-3 grid gap-4 sm:grid-cols-2">
+                      <label className="text-sm font-medium">
+                        Date of rent
+                        <input type="date" value={dateOfRent} onChange={(e) => setDateOfRent(e.target.value)} className={input} />
+                      </label>
+                      <label className="text-sm font-medium">
+                        Customer name (lessee)
+                        <select value={customerId} onChange={(e) => setCustomerId(e.target.value)} className={input}>
+                          <option value="">Select customer</option>
+                          {customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                          <option value="__new">+ Add new customer…</option>
+                        </select>
+                      </label>
+                      {customerId === "__new" && (
+                        <label className="text-sm font-medium sm:col-span-2">
+                          New customer name
+                          <input value={newCustomer} onChange={(e) => setNewCustomer(e.target.value)} placeholder="Company name (add contact details later in Customers)" className={input} />
+                        </label>
+                      )}
+                      {chosenCustomer && <p className="text-xs text-[#87949d] sm:col-span-2">{chosenCustomer.contact} · {chosenCustomer.phone}</p>}
+                      <div className="text-sm font-medium">
+                        Driver name
+                        <div className={readonly}>{driverName(driverId) || "Select the driver above"}</div>
+                      </div>
+                      <label className="text-sm font-medium">
+                        Driver truck #
+                        <input value={driverTruck} onChange={(e) => setDriverTruck(e.target.value)} className={input} />
+                      </label>
+                      {(
+                        [
+                          ["Unit #", trailer.unit],
+                          ["VIN", trailer.vin],
+                          ["Year", String(trailer.year)],
+                          ["Make", trailer.make],
+                          ["LP # (plate – state)", lpLabel(trailer.plate, trailer.plateState)],
+                        ] as const
+                      ).map(([k, v]) => (
+                        <div key={k} className="text-sm font-medium">
+                          {k}
+                          <div className={readonly}>{v}</div>
+                        </div>
+                      ))}
+                      <label className="text-sm font-medium">
+                        Weekly rent ($)
+                        <input type="number" min="0" step="0.01" value={weeklyRent} onChange={(e) => setWeeklyRent(e.target.value)} className={input} />
+                      </label>
+                      <label className="text-sm font-medium">
+                        Charge per 1/32 of tire wear ($)
+                        <input type="number" min="0" step="0.01" value={tireRate} onChange={(e) => setTireRate(e.target.value)} className={input} />
+                      </label>
+                      <label className="text-sm font-medium">
+                        Charge per 1/8 of brake wear ($)
+                        <input type="number" min="0" step="0.01" value={brakeRate} onChange={(e) => setBrakeRate(e.target.value)} className={input} />
+                      </label>
+                    </div>
+                  </>
                 )}
-              </div>
+              </>
             )}
           </div>
         )}
         {step === 3 && (
           <div>
-            <h2 className="text-xl font-semibold">Tires · tread depth in 32nds</h2>
-            <p className="mt-1 text-sm text-[#87949d]">Green ≥ {settings.greenThreshold}/32 · amber ≥ {settings.amberThreshold}/32 · red below. Add a gauge photo as proof (optional).</p>
+            <h2 className="text-xl font-semibold">Tires & brakes</h2>
+            <p className="mt-1 text-sm text-[#87949d]">
+              Tires: green ≥ {settings.greenThreshold}/32 · amber ≥ {settings.amberThreshold}/32. Brakes (8/8 = new): green ≥ {settings.brakeGreen}/8 · amber ≥ {settings.brakeAmber}/8.
+            </p>
             <div className="mt-4">
               <TrailerDiagram tires={tires} brakes={brakes} settings={settings} />
             </div>
-            <div className="mt-5 grid gap-3 sm:grid-cols-2">
+            <h3 className="mt-6 font-semibold">Tires · tread in 32nds</h3>
+            <div className="mt-3 grid gap-3 sm:grid-cols-2">
               {tires.map((t, i) => (
                 <div key={t.position} className="rounded-lg border p-3">
                   <div className="flex items-center justify-between gap-2">
                     <div className="min-w-0">
                       <p className="font-semibold">{t.position}</p>
+                      {outTire(t.position) !== undefined && <p className="text-xs font-medium text-[#557087]">Out: {outTire(t.position)}/32</p>}
                       <input value={t.brand} aria-label={`${t.position} brand`} onChange={(e) => setTires((ts) => ts.map((x, j) => (j === i ? { ...x, brand: e.target.value } : x)))} className="mt-1 h-9 w-32 rounded border px-2 text-xs" />
                     </div>
                     <div className="flex items-center gap-2">
@@ -564,20 +652,13 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
                 </div>
               ))}
             </div>
-          </div>
-        )}
-        {step === 4 && (
-          <div>
-            <h2 className="text-xl font-semibold">Brakes · lining remaining in 8ths</h2>
-            <p className="mt-1 text-sm text-[#87949d]">8/8 = new. Green ≥ {settings.brakeGreen}/8 · amber ≥ {settings.brakeAmber}/8 · red below.</p>
-            <div className="mt-4">
-              <TrailerDiagram tires={tires} brakes={brakes} settings={settings} />
-            </div>
-            <div className="mt-5 space-y-3">
+            <h3 className="mt-7 font-semibold">Brakes · lining in 8ths</h3>
+            <div className="mt-3 space-y-3">
               {brakes.map((b, i) => (
                 <div key={b.position} className="rounded-lg border p-3">
                   <p className="font-semibold">
                     Brake {b.position} <span className="text-xs font-normal text-[#87949d]">(axle {b.position[0]}, {b.position[2] === "R" ? "right" : "left"})</span>
+                    {outBrake(b.position) !== undefined && <span className="ml-2 text-xs font-medium text-[#557087]">Out: {outBrake(b.position)}/8</span>}
                   </p>
                   <div className="mt-2 grid grid-cols-9 gap-1.5">
                     {Array.from({ length: 9 }, (_, n) => {
@@ -601,9 +682,9 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
             </div>
           </div>
         )}
-        {step === 5 && (
+        {step === 4 && (
           <div>
-            <h2 className="text-xl font-semibold">Equipment & condition checklist</h2>
+            <h2 className="text-xl font-semibold">Checklist & photos</h2>
             <div className="mt-5 space-y-3">
               {settings.checklist.map((item) => {
                 const a = checklist[item.label];
@@ -631,50 +712,18 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
                       onChange={(e) => setChecklist((c) => ({ ...c, [item.label]: { ok: c[item.label]?.ok ?? true, value: c[item.label]?.value, note: e.target.value } }))}
                       className="mt-2 h-11 w-full rounded border px-2 text-sm"
                     />
+                    {inlineAngles(item.label).map(photoSlot)}
                   </div>
                 );
               })}
             </div>
-            <div className="mt-6 rounded-lg border bg-[#fafbfc] p-4">
-              <p className="text-xs font-semibold tracking-wide text-[#87949d]">AGREEMENT</p>
-              <p className="mt-2 text-sm leading-6">{settings.agreementText}</p>
-              <label className="mt-3 flex cursor-pointer items-center gap-3 text-sm font-semibold">
-                <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} className="h-5 w-5" />
-                Agree
-              </label>
-            </div>
-          </div>
-        )}
-        {step === 6 && (
-          <div>
-            <h2 className="text-xl font-semibold">Photos & video</h2>
-            <p className="mt-1 text-sm text-[#87949d]">One photo per required angle ({requiredAngles.length}). Add more any time.</p>
-            <div className="mt-4 flex flex-wrap gap-2">
-              {allAngles.map((a) => {
-                const n = photos.filter((p) => p.angle === a).length;
-                return (
-                  <button key={a} onClick={() => setPhotoAngle(a)} className={`rounded-full px-3 py-2 text-xs ${photoAngle === a ? "bg-[#10243e] text-white" : n ? "border border-green-300 bg-green-50 text-green-800" : "border"}`}>
-                    {n > 0 && "✓ "}{a}{n > 1 ? ` (${n})` : ""}
-                  </button>
-                );
-              })}
-            </div>
-            <label className="mt-4 flex h-32 cursor-pointer flex-col items-center justify-center rounded-lg border border-dashed bg-[#fafbfc]">
-              <Camera size={22} className="text-[#87949d]" />
-              <span className="mt-2 text-sm font-medium">Capture or upload · {photoAngle}</span>
-              <input type="file" accept="image/*" capture="environment" multiple data-testid="photo-input" onChange={upload} className="hidden" />
-            </label>
-            <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
-              {photos.map((p, i) => (
-                <div key={i} className="relative">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={p.src} alt={`${p.angle} photo`} className="h-28 w-full rounded-lg object-cover" />
-                  <span className="absolute bottom-1 left-1 rounded bg-white/90 px-2 py-1 text-[10px]">{p.angle}</span>
-                  <button aria-label="Remove photo" onClick={() => setPhotos((ps) => ps.filter((_, j) => j !== i))} className="absolute right-1 top-1 rounded-full bg-white/90 p-1"><X size={12} /></button>
-                </div>
-              ))}
-            </div>
+
             <div className="mt-6 rounded-lg border p-4">
+              <p className="text-sm font-semibold">Other photos</p>
+              {otherAngles.map(photoSlot)}
+            </div>
+
+            <div className="mt-4 rounded-lg border p-4">
               <p className="flex items-center gap-2 text-sm font-semibold"><Video size={16} /> Walk-around video <span className="font-normal text-[#87949d]">(optional · up to 3 clips · {MAX_VIDEO_MB} MB each)</span></p>
               <div className="mt-3 flex flex-wrap gap-2">
                 <label className={`${btn} cursor-pointer border`}>
@@ -696,7 +745,8 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
                 ))}
               </div>
             </div>
-            <div className="mt-6 rounded-lg border p-4">
+
+            <div className="mt-4 rounded-lg border p-4">
               <p className="flex items-center gap-2 text-sm font-semibold"><TriangleAlert size={16} className="text-red-600" /> Damage tags</p>
               <div className="mt-3 grid gap-2 sm:grid-cols-[1fr_1fr_1.4fr_auto]">
                 <select aria-label="Damage angle" value={tagAngle} onChange={(e) => setTagAngle(e.target.value)} className="h-11 rounded-lg border px-2 text-sm">
@@ -718,45 +768,55 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
                 {!damageTags.length && <span className="text-xs text-[#87949d]">No damage tagged.</span>}
               </div>
             </div>
+
+            {isIn && (
+              <div className="mt-6" data-testid="comparison">
+                <h3 className="font-semibold">Comparison with start inspection</h3>
+                <HandoffComparison current={{ tires, brakes, photos: photos.map((p) => `${p.angle}|${p.src}`), checklist, damageTags }} previous={previous} />
+              </div>
+            )}
+
+            <div className="mt-6 rounded-lg border bg-[#fafbfc] p-4">
+              <p className="text-xs font-semibold tracking-wide text-[#87949d]">AGREEMENT</p>
+              <p className="mt-2 text-sm leading-6">{settings.agreementText}</p>
+              <label className="mt-3 flex cursor-pointer items-center gap-3 text-sm font-semibold">
+                <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} className="h-5 w-5" />
+                Agree
+              </label>
+            </div>
           </div>
         )}
-        {step === 7 && trailer && (
+        {step === 5 && trailer && (
           <div>
-            <h2 className="text-xl font-semibold">Review & signatures</h2>
+            <h2 className="text-xl font-semibold">Review & sign</h2>
             <div className="mt-4 grid gap-4 sm:grid-cols-2">
               <div className="rounded-lg bg-[#f7f9fa] p-4 text-sm">
                 <p className="text-xs text-[#87949d]">Trailer · driver</p>
-                <p className="mt-1 font-semibold">{trailer.unit} · {driverName(driverId)}</p>
+                <p className="mt-1 font-semibold">{trailer.unit} · {driverName(effDriverId)}</p>
                 <p className="mt-3 text-xs text-[#87949d]">Department · location</p>
-                <p className="mt-1 font-semibold">{department} · {location}</p>
-                <p className="mt-3 text-xs text-[#87949d]">Odometer</p>
-                <p className="mt-1 font-semibold">{Number(odometer).toLocaleString()}</p>
+                <p className="mt-1 font-semibold">{effDepartment} · {effLocation}</p>
+                <p className="mt-3 text-xs text-[#87949d]">{isIn ? "Return time · odometer" : "Odometer"}</p>
+                <p className="mt-1 font-semibold">{isIn ? `${new Date(when).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })} · ` : ""}{Number(odometer).toLocaleString()}</p>
               </div>
               <div className="rounded-lg bg-[#f7f9fa] p-4 text-sm">
                 <p className="text-xs text-[#87949d]">Handoff</p>
-                <p className="mt-1 font-semibold">{mode} → {mode === "Start inspection" ? "Checked Out (Open)" : "In Yard (Closed)"}</p>
+                <p className="mt-1 font-semibold">{mode} → {isIn ? "In Yard (Closed)" : "Checked Out (Open)"}</p>
                 <p className="mt-3 text-xs text-[#87949d]">Photos · videos · damage tags · checklist issues</p>
                 <p className="mt-1 font-semibold">{photos.length} · {clips.length} · {damageTags.length} · {issues.length}</p>
                 <p className="mt-3 text-xs text-[#87949d]">Damage</p>
                 <p className={`mt-1 font-semibold ${damageReported ? "text-red-600" : "text-green-700"}`}>{damageReported ? "Damage Reported" : "No Damage"}</p>
               </div>
             </div>
-            {mode === "Start inspection" && (
+            {!isIn && (
               <p className="mt-4 rounded-lg border p-3 text-sm">
                 <b>Rental:</b> {customerId === "__new" ? newCustomer : chosenCustomer?.name} · {money(Number(weeklyRent))}/week · {money(Number(tireRate))} per 1/32 tire · {money(Number(brakeRate))} per 1/8 brake
               </p>
             )}
-            {mode === "Check-in" && (
+            {isIn && chargesPreview && (
               <div className="mt-6">
-                <h3 className="font-semibold">Comparison with start inspection</h3>
-                <HandoffComparison current={{ tires, brakes, photos: photos.map((p) => `${p.angle}|${p.src}`), checklist, damageTags }} previous={previous} />
-                {chargesPreview && (
-                  <div className="mt-6">
-                    <h3 className="mb-2 font-semibold">Charges summary (preview)</h3>
-                    <ChargesSummary charges={chargesPreview} />
-                    <p className="mt-2 text-xs text-[#87949d]">Staff can adjust or waive lines on the report page after saving.</p>
-                  </div>
-                )}
+                <h3 className="mb-2 font-semibold">Charges summary (preview)</h3>
+                <ChargesSummary charges={chargesPreview} />
+                <p className="mt-2 text-xs text-[#87949d]">Staff can adjust or waive lines on the report page after saving.</p>
               </div>
             )}
             {!saved && (
@@ -773,9 +833,9 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
             )}
             {saved && (
               <div className="mt-6 space-y-2 rounded-lg border border-green-200 bg-green-50 p-4">
-                <p className="font-semibold text-green-800">{saved.id} saved · {trailer.unit} is now {mode === "Start inspection" ? "Checked Out" : "In Yard"} · duration {fmtDuration(saved.durationSec)}</p>
+                <p className="font-semibold text-green-800">{saved.id} saved · {trailer.unit} is now {isIn ? "In Yard" : "Checked Out"} · duration {fmtDuration(saved.durationSec)}</p>
                 <p className="text-sm text-green-900">{saved.geo ? `GPS captured: ${saved.geo.lat.toFixed(4)}, ${saved.geo.lng.toFixed(4)}` : "Location unavailable (permission denied or not supported)."}</p>
-                {saved.status === "Pending review" && <p className="text-sm text-amber-800">Damage was reported, so this handoff is marked Pending review.</p>}
+                {saved.status === "Pending review" && <p className="text-sm text-amber-800">Issues were reported, so this handoff is marked Pending review.</p>}
                 {saved.esign && <p className="text-sm">eSign requested. Open the report and use the <b>eSign</b> button to copy the signing link.</p>}
               </div>
             )}
@@ -793,7 +853,7 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
           ) : (
             <span />
           )}
-          {step < 7 ? (
+          {step < 5 ? (
             <button onClick={next} className={`${btn} bg-[#10243e] text-white`}>
               Next
               <ChevronRight size={16} />
@@ -801,14 +861,15 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
           ) : saved ? (
             <div className="flex flex-wrap gap-2">
               <button onClick={() => router.push(`/handoffs/${saved.id}`)} className={`${btn} border bg-white`}>View report</button>
-              {mode === "Check-in" && (
+              {isIn && (
                 <>
                   <button onClick={invoice} className={`${btn} border bg-white`}>Rental invoice</button>
-                  {damageId ? (
-                    <button onClick={() => router.push("/damages")} className={`${btn} border bg-white`}>{damageId} created · open</button>
-                  ) : (
-                    <button onClick={makeDamage} className={`${btn} border border-red-200 bg-white text-red-700`}>Create damage report</button>
-                  )}
+                  {FEATURES.damageReports &&
+                    (damageId ? (
+                      <button onClick={() => router.push("/damages")} className={`${btn} border bg-white`}>{damageId} created · open</button>
+                    ) : (
+                      <button onClick={makeDamage} className={`${btn} border border-red-200 bg-white text-red-700`}>Create damage report</button>
+                    ))}
                 </>
               )}
               <button onClick={download} className={`${btn} bg-[#10243e] text-white`}>
@@ -817,7 +878,7 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
               </button>
             </div>
           ) : (
-            <button onClick={save} disabled={saving} className={`${btn} bg-[#10243e] text-white disabled:opacity-60`}>{saving ? "Saving…" : mode === "Check-in" ? "Save Check-in" : "Save inspection"}</button>
+            <button onClick={save} disabled={saving} className={`${btn} bg-[#10243e] text-white disabled:opacity-60`}>{saving ? "Saving…" : isIn ? "Save Check-in" : "Save inspection"}</button>
           )}
         </div>
       </div>

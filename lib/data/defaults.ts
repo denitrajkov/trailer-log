@@ -4,7 +4,7 @@ export type ChecklistItem = { id: string; label: string; options: ChecklistOptio
 export type RentRounding = "up" | "nearest" | "exact";
 
 export type DemoSettings = {
-  companyName: string; location: string; address: string; phone: string; email: string; invoiceFooter: string;
+  companyName: string; location: string; timeZone: string; address: string; phone: string; email: string; invoiceFooter: string;
   greenThreshold: number; amberThreshold: number; brakeGreen: number; brakeAmber: number;
   photoAngles: string[]; departments: string[]; defaultDepartment: string; yards: string[];
   weeklyRent: number; tireRate: number; brakeRate: number; rentRounding: RentRounding;
@@ -35,7 +35,7 @@ export const DEFAULT_AGREEMENT =
   "I, THE UNDERSIGNED, AS THE LESSEE OR ITS AGENT, ACKNOWLEDGE THE CONDITION OF THE VEHICLE HEREIN. UPON TERMINATION, I CONSENT TO AND APPROVE ANY AND ALL REPAIRS TO RETURN VEHICLE TO DOT STANDARDS, AND PROPER WORKING CONDITION, SUBJECT TO EXCEPTIONS NOTED ON OUTBOUND INSPECTION.";
 
 export const DEFAULT_SETTINGS: DemoSettings = {
-  companyName: "Yopo Expedite", location: "Chicago, IL", address: "1200 W Pershing Rd, Chicago, IL 60609", phone: "(312) 555-0100", email: "billing@yopo.com",
+  companyName: "Yopo Expedite", location: "Chicago, IL", timeZone: "America/Chicago", address: "1200 W Pershing Rd, Chicago, IL 60609", phone: "(312) 555-0100", email: "billing@yopo.com",
   invoiceFooter: "Payment due within 15 days of invoice date. Thank you for renting with Yopo Expedite.",
   greenThreshold: 6, amberThreshold: 4, brakeGreen: 5, brakeAmber: 3,
   photoAngles: ["Front", "Rear / doors", "Left side", "Right side", "Interior", "Left tire group", "Right tire group"],

@@ -14,6 +14,7 @@ import { Plus, Trash2, Pencil, ArrowUp, ArrowDown, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 
 const field = "mt-1 h-10 w-full rounded-lg border px-3";
+const TIME_ZONES = ["America/Chicago", "America/New_York", "America/Denver", "America/Phoenix", "America/Los_Angeles", "America/Anchorage", "Pacific/Honolulu", "UTC"];
 const card = "rounded-xl border bg-white p-5";
 
 /** A list of strings with add / remove (departments, yards, photo angles). */
@@ -164,6 +165,14 @@ export default function SettingsPage() {
             <label className="text-sm font-medium">
               Location
               <input value={settings.location} onChange={(e) => set("location", e.target.value)} className={field} />
+            </label>
+            <label className="text-sm font-medium sm:col-span-2">
+              Company time zone (used for the dashboard greeting)
+              <select value={settings.timeZone} onChange={(e) => set("timeZone", e.target.value)} className={field} aria-label="Time zone">
+                {TIME_ZONES.map((z) => (
+                  <option key={z}>{z}</option>
+                ))}
+              </select>
             </label>
             <label className="text-sm font-medium sm:col-span-2">
               Address

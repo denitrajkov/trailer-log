@@ -25,18 +25,11 @@ import { data } from "@/lib/data/storage";
 import { getSettings } from "@/lib/data/settings";
 import { usePathname, useRouter } from "next/navigation";
 
-const nav = [
-  ["Dashboard", "/dashboard", LayoutDashboard],
-  ["Trailers", "/trailers", Truck],
-  ["Start inspection", "/start-inspection", ClipboardCheck],
-  ["Check-in", "/check-in", PackageCheck],
-  ["Damage reports", "/damages", TriangleAlert],
-  ["Drivers", "/drivers", Users],
-  ["Customers", "/customers", Building2],
-  ["QR labels", "/qr-labels", QrCode],
-  ["Reports", "/reports", BarChart3],
-  ["Audit log", "/audit", ScrollText],
-  ["Settings", "/settings", Settings],
+const navGroups = [
+  { label: "Overview", items: [["Dashboard", "/dashboard", LayoutDashboard], ["Trailers", "/trailers", Truck]] },
+  { label: "Inspections", items: [["Start inspection", "/start-inspection", ClipboardCheck], ["Check-in", "/check-in", PackageCheck]] },
+  { label: "Manage", items: [["Damage reports", "/damages", TriangleAlert], ["Drivers", "/drivers", Users], ["Customers", "/customers", Building2], ["QR labels", "/qr-labels", QrCode]] },
+  { label: "Admin", items: [["Reports", "/reports", BarChart3], ["Audit log", "/audit", ScrollText], ["Settings", "/settings", Settings]] },
 ] as const;
 
 const noop = () => () => {};
@@ -64,7 +57,7 @@ function ShellInner({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!session) router.replace("/login");
     else if (!allowed) {
-      toast("Your role does not have access to that page", "error");
+      toast("That page is not available for your role", "error");
       router.replace("/dashboard");
     }
   }, [session, allowed, router]);
@@ -78,7 +71,9 @@ function ShellInner({ children }: { children: React.ReactNode }) {
         .filter((t) => `${t.unit} ${t.vin} ${t.plate}`.toLowerCase().includes(q))
         .slice(0, 6)
     : [];
-  const visibleNav = nav.filter(([, href]) => canAccess(session.role, href));
+  const visibleGroups = navGroups
+    .map((g) => ({ label: g.label, items: g.items.filter(([, href]) => canAccess(session.role, href)) }))
+    .filter((g) => g.items.length);
   const logout = () => {
     audit("Logged out", `${session.role} session ended`);
     clearSession();
@@ -98,21 +93,26 @@ function ShellInner({ children }: { children: React.ReactNode }) {
             <X size={20} />
           </button>
         </div>
-        <nav className="px-3 py-2">
-          {visibleNav.map(([label, href, Icon]) => {
-            const active = pathname === href || pathname.startsWith(`${href}/`);
-            return (
-              <Link
-                key={href}
-                href={href}
-                onClick={() => setOpen(false)}
-                className={`mb-1 flex h-11 items-center gap-3 rounded-lg px-3 text-[14px] font-medium transition hover:bg-[#edf3f8] hover:text-[#15324d] ${active ? "bg-[#edf3f8] text-[#15324d]" : "text-[#667580]"}`}
-              >
-                <Icon size={18} />
-                {label}
-              </Link>
-            );
-          })}
+        <nav className="h-[calc(100vh-160px)] overflow-y-auto px-3 py-1">
+          {visibleGroups.map((g) => (
+            <div key={g.label} className="mb-3">
+              <p className="px-3 pb-1 pt-2 text-[10px] font-semibold uppercase tracking-wider text-[#9aa5ad]">{g.label}</p>
+              {g.items.map(([label, href, Icon]) => {
+                const active = pathname === href || pathname.startsWith(`${href}/`);
+                return (
+                  <Link
+                    key={href}
+                    href={href}
+                    onClick={() => setOpen(false)}
+                    className={`mb-1 flex h-10 items-center gap-3 rounded-lg px-3 text-[14px] font-medium transition hover:bg-[#edf3f8] hover:text-[#15324d] ${active ? "bg-[#edf3f8] text-[#15324d]" : "text-[#667580]"}`}
+                  >
+                    <Icon size={18} />
+                    {label}
+                  </Link>
+                );
+              })}
+            </div>
+          ))}
         </nav>
         <div className="absolute bottom-0 left-0 right-0 border-t p-4">
           <div className="flex items-center gap-3 p-2">

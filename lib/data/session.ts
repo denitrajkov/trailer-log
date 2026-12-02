@@ -1,5 +1,6 @@
 import type { DemoUser, UserRole } from "./types";
 import { users } from "./seed";
+import { FEATURES } from "../features";
 
 export const SESSION_KEY = "trailerlog-demo-v3:session";
 
@@ -32,6 +33,7 @@ const routeRoles: [string, UserRole[]][] = [
   ["/customers", ["Admin", "Dispatcher / Safety"]],
 ];
 export function canAccess(role: UserRole, path: string) {
+  if (!FEATURES.damageReports && (path === "/damages" || path.startsWith("/damages/"))) return false;
   const rule = routeRoles.find(([p]) => path === p || path.startsWith(`${p}/`));
   return !rule || rule[1].includes(role);
 }

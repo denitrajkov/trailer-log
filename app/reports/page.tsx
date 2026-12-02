@@ -6,6 +6,7 @@ import type { Handoff } from "@/lib/data/types";
 import { audit, toast } from "@/lib/data/actions";
 import { checklistIssues } from "@/lib/compare";
 import { money } from "@/lib/format";
+import { FEATURES } from "@/lib/features";
 import { getSettings } from "@/lib/data/settings";
 import { Download, ChevronLeft, ChevronRight } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -94,10 +95,12 @@ export default function ReportsPage() {
           <h1 className="mt-1 text-[28px] font-semibold text-[#10243e]">Reports</h1>
         </div>
         <div className="flex gap-2">
-          <button onClick={exportDamages} className="flex items-center gap-2 rounded-lg border bg-white px-4 py-2.5 text-sm font-semibold">
-            <Download size={16} />
-            Damage CSV
-          </button>
+          {FEATURES.damageReports && (
+            <button onClick={exportDamages} className="flex items-center gap-2 rounded-lg border bg-white px-4 py-2.5 text-sm font-semibold">
+              <Download size={16} />
+              Damage CSV
+            </button>
+          )}
           <button onClick={exportCsv} className="flex items-center gap-2 rounded-lg bg-[#10243e] px-4 py-2.5 text-sm font-semibold text-white">
             <Download size={16} />
             Export handoffs CSV

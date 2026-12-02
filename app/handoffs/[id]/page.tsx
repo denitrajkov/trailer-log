@@ -21,6 +21,7 @@ import { createDamageFromHandoff } from "@/lib/damage";
 import { sumCharges } from "@/lib/charges";
 import { fmtDateTime, fmtDuration, money } from "@/lib/format";
 import { lpLabel } from "@/lib/states";
+import { FEATURES } from "@/lib/features";
 import { ArrowLeft, Download, Printer, Camera, CheckCircle2, TriangleAlert, Share2, PenLine, MessageSquare, History, FileText, FileArchive, X } from "lucide-react";
 
 export default function HandoffDetailPage() {
@@ -200,7 +201,7 @@ function HandoffDetailPageBody() {
           <button onClick={() => setPanel(panel === "comments" ? null : "comments")} className={`${barBtn} ${panel === "comments" ? "border-[#10243e]" : ""}`}><MessageSquare size={15} />Comments ({comments.length})</button>
           <button onClick={() => setPanel(panel === "activity" ? null : "activity")} className={`${barBtn} ${panel === "activity" ? "border-[#10243e]" : ""}`}><History size={15} />Activity log</button>
           <button onClick={() => window.print()} className={barBtn}><Printer size={15} />Print</button>
-          {handoff.type === "Check-in" && canReport && (
+          {FEATURES.damageReports && handoff.type === "Check-in" && canReport && (
             handoff.damageReportId ? (
               <button onClick={() => router.push("/damages")} className={barBtn}>{handoff.damageReportId} · damage report</button>
             ) : (
