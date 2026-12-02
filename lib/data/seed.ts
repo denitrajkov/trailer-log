@@ -103,8 +103,9 @@ const closed: Handoff[] = Array.from({ length: 4 }, (_, n) => {
     // a replaced position left the yard with an old, worn Michelin
     return replaced ? { ...x, brand: "Michelin", replaced: undefined, replacedFrom: undefined, tread: Math.max(2, x.tread - 4) } : { ...x, tread: x.tread + w };
   });
-  const inBrakes = t.brakes as BrakeReading[];
-  const outBrakes = inBrakes.map((b, idx) => ({ ...b, lining: Math.min(8, b.lining + ((n + idx) % 4 === 0 ? 2 : n % 3 === 0 && idx === 1 ? 1 : 0)) }));
+  // brake 1AL of the first rental was replaced (worn to 3/8 on the way out, new 8/8 on the way back)
+  const inBrakes: BrakeReading[] = (t.brakes as BrakeReading[]).map((b, idx) => (n === 0 && idx === 1 ? { ...b, lining: 8, replaced: true } : b));
+  const outBrakes = inBrakes.map((b, idx) => (n === 0 && idx === 1 ? { position: b.position, lining: 3 } : { position: b.position, lining: Math.min(8, b.lining + ((n + idx) % 4 === 0 ? 2 : n % 3 === 0 && idx === 1 ? 1 : 0)) }));
   const issueNote = n % 6 === 2 ? { "Mud flaps": "Left flap torn" } : undefined;
   const charges = computeCharges({ outDate: new Date(outAt).toISOString(), inDate: new Date(inAt).toISOString(), rental, outTires, inTires, outBrakes, inBrakes, rounding: DEFAULT_SETTINGS.rentRounding });
   if (n % 9 === 4) {

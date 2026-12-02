@@ -1,4 +1,4 @@
-import type { Handoff, TireReading, TireSpec } from "./data/types";
+import type { BrakeReading, Handoff, TireReading, TireSpec } from "./data/types";
 
 /** Most recent Check-out for a trailer (handoffs must be newest-first). */
 export function findMatchingStartInspection(all: Handoff[], trailerId: string, before?: string, excludeId?: string) {
@@ -27,14 +27,57 @@ export function replacementText(from: TireSpec, to: TireSpec) {
   return `Replaced: ${specLabel(from)} (${from.tread}/32 out) → ${specLabel(to)} (${to.tread}/32 in)`;
 }
 
-export function tireRows(before: TireReading[] | undefined, after: TireReading[] | undefined) {
-  return (after ?? []).map((t, i) => {
-    const out = before?.find((b) => b.position === t.position) ?? before?.[i];
-    const prev = out?.tread;
-    const from = replacedTire(out, t);
-    // a replaced tire has no wear: delta is left undefined so no "-13" is ever shown
-    return { position: t.position, before: prev, after: t.tread, delta: prev === undefined || from ? undefined : t.tread - prev, replaced: from ? { from, to: { brand: t.brand, size: t.size, tread: t.tread } } : undefined };
+const MINUS = "\u2212";
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+/** "−1/32", "+2/32", "0/32" (true minus sign, same everywhere) */
+export const fmtDelta = (d: number, unit: "32" | "8") => `${d < 0 ? MINUS : d > 0 ? "+" : ""}${Math.abs(d)}/${unit}`;
+/** "Michelin 295/75R22.5 · 10/32" */
+export const tireCell = (t?: { brand: string; size: string; tread: number }) => (t ? `${specLabel(t)} · ${t.tread}/32` : "—");
+
+export interface TireCompareRow {
+  position: string;
+  out?: TireSpec;
+  inn: TireSpec;
+  /** Tire replaced toggle was on, OR the brand/size differs from check-out. */
+  replaced: boolean;
+  /** check-in minus check-out in 32nds; undefined for replaced or unmatched tires (a swap has no wear) */
+  delta?: number;
+}
+/**
+ * THE tire comparison. Used by the wizard compare step, the report page and the PDF so they always agree.
+ */
+export function compareTires(out: TireReading[] | undefined, inn: TireReading[] | undefined) {
+  const rows: TireCompareRow[] = (inn ?? []).map((t) => {
+    const o = out?.find((x) => x.position === t.position);
+    const from = replacedTire(o, t);
+    const outSpec: TireSpec | undefined = o ? { brand: o.brand, size: o.size, tread: o.tread } : from ?? undefined;
+    return {
+      position: t.position,
+      out: outSpec,
+      inn: { brand: t.brand, size: t.size, tread: t.tread },
+      replaced: !!from,
+      delta: !from && o ? t.tread - o.tread : undefined,
+    };
   });
+  const replaced = rows.filter((r) => r.replaced).length;
+  const wornRows = rows.filter((r) => !r.replaced && r.delta !== undefined && r.delta < 0);
+  const total = rows.reduce((sum, r) => sum + (r.replaced ? 0 : (r.delta ?? 0)), 0);
+  const label = `${plural(replaced, "tire")} replaced · ${plural(wornRows.length, "tire")} worn, total ${fmtDelta(total, "32")}`;
+  return { rows, summary: { replaced, worn: wornRows.length, total, label } };
+}
+
+export interface BrakeCompareRow { position: string; out?: number; inn: number; replaced: boolean; delta?: number; }
+/** Same logic for brakes: a replaced brake shows "Replaced" instead of a change. */
+export function compareBrakes(out: BrakeReading[] | undefined, inn: BrakeReading[] | undefined) {
+  const rows: BrakeCompareRow[] = (inn ?? []).map((b) => {
+    const o = out?.find((x) => x.position === b.position);
+    return { position: b.position, out: o?.lining, inn: b.lining, replaced: !!b.replaced, delta: !b.replaced && o ? b.lining - o.lining : undefined };
+  });
+  const replaced = rows.filter((r) => r.replaced).length;
+  const wornRows = rows.filter((r) => !r.replaced && r.delta !== undefined && r.delta < 0);
+  const total = rows.reduce((sum, r) => sum + (r.replaced ? 0 : (r.delta ?? 0)), 0);
+  const label = `${plural(replaced, "brake")} replaced · ${plural(wornRows.length, "brake")} worn, total ${fmtDelta(total, "8")}`;
+  return { rows, summary: { replaced, worn: wornRows.length, total, label } };
 }
 
 export function checklistIssues(checklist?: Handoff["checklist"]) {

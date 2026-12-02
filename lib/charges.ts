@@ -44,7 +44,7 @@ export function computeCharges(opts: {
   for (const b of wear ? (opts.inBrakes ?? []) : []) {
     const before = opts.outBrakes?.find((x) => x.position === b.position);
     if (!before) continue;
-    const worn = Math.max(0, before.lining - b.lining);
+    const worn = b.replaced ? 0 : Math.max(0, before.lining - b.lining);
     if (worn > 0) lines.push({ id: `brake-${b.position}`, kind: "brake", label: `Brake ${b.position} wear (${before.lining}/8 → ${b.lining}/8)`, qty: worn, unit: "1/8", rate: rental.brakeRate, amount: Math.round(worn * rental.brakeRate * 100) / 100 });
   }
   for (const d of opts.damages ?? []) {

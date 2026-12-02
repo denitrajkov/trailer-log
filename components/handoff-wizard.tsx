@@ -212,6 +212,18 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
       }),
     );
   /** Check-in: a tread higher than at check-out, or a changed brand/size, means the tire may have been swapped. */
+  // same rule as save(): replaced = toggle on OR brand/size differs from check-out
+  const previewTires = tires.map((t) => {
+    const b = isIn ? baseTire(t.position) : undefined;
+    return t.replaced || (b && (b.brand !== t.brand || b.size !== t.size)) ? { ...t, replaced: true } : t;
+  });
+  const baseBrake = (pos: string) => previous?.brakes?.find((b) => b.position === pos) ?? trailer?.brakes?.find((b) => b.position === pos);
+  const setBrakeReplaced = (pos: string, on: boolean) =>
+    setBrakes((bs) => bs.map((x) => (x.position !== pos ? x : on ? { ...x, replaced: true } : { ...x, replaced: false, lining: baseBrake(pos)?.lining ?? x.lining })));
+  const brakeNeedsAsk = (b: BrakeReading) => {
+    const o = isIn ? baseBrake(b.position) : undefined;
+    return !!o && !b.replaced && !dismissed.includes(`brake:${b.position}`) && b.lining > o.lining;
+  };
   const needsAsk = (t: TireReading) => {
     const b = isIn ? baseTire(t.position) : undefined;
     return !!b && !t.replaced && !dismissed.includes(t.position) && (t.brand !== b.brand || t.size !== b.size || t.tread > b.tread);
@@ -248,6 +260,8 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
       if (blank) return `Enter the brand and size of the new tire at ${blank.position}.`;
       const ask = tires.filter(needsAsk);
       if (ask.length) return `Answer "Was this tire replaced?" for ${ask.map((t) => t.position).join(", ")}.`;
+      const askB = brakes.filter(brakeNeedsAsk);
+      if (askB.length) return `Answer "Was this brake replaced?" for ${askB.map((b) => b.position).join(", ")}.`;
     }
     if (s === 4) {
       const open = settings.checklist.filter((i) => !checklist[i.label]);
@@ -309,7 +323,15 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
     }
     const all = data.handoffs();
     const id = nextHandoffId(all);
-    const tireChanges = tires.map((t, i) => {
+    // A tire counts as replaced when the toggle is on OR the brand/size differs from check-out; the flag is stored on the record.
+    const finalTires: TireReading[] = tires.map((t) => {
+      const b = isIn ? baseTire(t.position) : undefined;
+      const differs = !!b && (b.brand !== t.brand || b.size !== t.size);
+      if (!(t.replaced || differs)) return { ...t, replaced: undefined, replacedFrom: undefined };
+      return { ...t, replaced: true, replacedFrom: t.replacedFrom ?? (b ? { brand: b.brand, size: b.size, tread: b.tread } : undefined) };
+    });
+    const finalBrakes: BrakeReading[] = brakes.map((b) => ({ ...b, replaced: isIn && b.replaced ? true : undefined }));
+    const tireChanges = finalTires.map((t, i) => {
       if (t.replaced && t.replacedFrom) return `${t.position}: ${replacementText(t.replacedFrom, t)}`;
       const old = outTire(t.position) ?? trailer.tires[i]?.tread ?? t.tread;
       const d = t.tread - old;
@@ -332,8 +354,8 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
       geo,
       rental,
       checklist,
-      tires,
-      brakes,
+      tires: finalTires,
+      brakes: finalBrakes,
       photos: photos.map((p) => `${p.angle}|${p.src}`),
       videos,
       damageTags,
@@ -351,7 +373,7 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
     const holder = trailer.currentDriverId;
     // Check-in: every replaced tire becomes a timeline event and updates the trailer record
     const swaps: TireEvent[] = isIn
-      ? tires.filter((t) => t.replaced && t.replacedFrom).map((t) => ({ id: newId("te"), at: new Date(when).toISOString(), position: t.position, source: "check-in" as const, by: session.name, handoffId: id, from: t.replacedFrom!, to: { brand: t.brand, size: t.size, tread: t.tread } }))
+      ? finalTires.filter((t) => t.replaced && t.replacedFrom).map((t) => ({ id: newId("te"), at: new Date(when).toISOString(), position: t.position, source: "check-in" as const, by: session.name, handoffId: id, from: t.replacedFrom!, to: { brand: t.brand, size: t.size, tread: t.tread } }))
       : [];
     write(
       "trailers",
@@ -361,13 +383,14 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
               ...t,
               status: (isIn ? "In Yard" : "Checked Out") as Trailer["status"],
               currentDriverId: isIn ? undefined : effDriverId,
-              tires: tires.map((x) => ({ ...x, gauge: undefined, replaced: undefined, replacedFrom: undefined, history: x.replaced ? [x.tread] : [...x.history, x.tread].slice(-12) })),
+              tires: finalTires.map((x) => ({ ...x, gauge: undefined, replaced: undefined, replacedFrom: undefined, history: x.replaced ? [x.tread] : [...x.history, x.tread].slice(-12) })),
               tireEvents: [...(t.tireEvents ?? []), ...swaps],
-              brakes,
+              brakes: brakes.map((b) => ({ ...b, replaced: undefined })),
             }
           : t,
       ),
     );
+    for (const b of finalBrakes.filter((x) => x.replaced)) audit(`Brake replaced at position ${b.position}`, `${trailer.unit} · lining now ${b.lining}/8`, `/trailers/${trailer.id}`);
     for (const e of swaps) audit(`Tire replaced at position ${e.position}`, `${trailer.unit} · ${specLabel(e.from)} (${e.from.tread}/32) → ${specLabel(e.to)} (${e.to.tread}/32)`, `/trailers/${trailer.id}`);
     write(
       "drivers",
@@ -653,12 +676,12 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
                 const base = isIn ? baseTire(t.position) : undefined;
                 const swapped = !!t.replaced;
                 return (
-                  <div key={t.position} className={`rounded-lg border p-3 ${swapped ? "border-violet-300 bg-violet-50/50" : ""}`}>
+                  <div key={t.position} className={`rounded-lg border p-3 ${swapped ? "border-sky-300 bg-sky-50/50" : ""}`}>
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
                         <p className="flex items-center gap-2 font-semibold">
                           {t.position}
-                          {swapped && <span className="rounded-full bg-violet-100 px-2 py-0.5 text-[10px] font-semibold text-violet-800">Replaced</span>}
+                          {swapped && <span className="rounded-full bg-sky-100 px-2 py-0.5 text-[10px] font-semibold text-sky-800">Replaced</span>}
                         </p>
                         {base && (
                           <p className="text-xs font-medium text-[#557087]">
@@ -739,7 +762,24 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
                   <p className="font-semibold">
                     Brake {b.position} <span className="text-xs font-normal text-[#87949d]">(axle {b.position[0]}, {b.position[2] === "R" ? "right" : "left"})</span>
                     {outBrake(b.position) !== undefined && <span className="ml-2 text-xs font-medium text-[#557087]">Out: {outBrake(b.position)}/8</span>}
+                    {b.replaced && <span className="ml-2 rounded-full bg-sky-100 px-2 py-0.5 text-[10px] font-semibold text-sky-800">Replaced</span>}
                   </p>
+                  {isIn && (
+                    <label className="mt-2 flex cursor-pointer items-center gap-2 text-xs font-medium">
+                      <input type="checkbox" checked={!!b.replaced} aria-label={`${b.position} brake replaced`} onChange={(e) => setBrakeReplaced(b.position, e.target.checked)} className="h-4 w-4" />
+                      Brake replaced
+                    </label>
+                  )}
+                  {isIn && brakeNeedsAsk(b) && (
+                    <div role="group" aria-label={`${b.position} brake replaced?`} className="mt-2 rounded-lg border border-amber-300 bg-amber-50 p-2.5 text-xs text-amber-900">
+                      <p className="font-semibold">Was this brake replaced?</p>
+                      <p className="mt-0.5">The lining is higher than at check-out ({baseBrake(b.position)?.lining}/8 → {b.lining}/8).</p>
+                      <div className="mt-2 flex gap-2">
+                        <button onClick={() => setBrakeReplaced(b.position, true)} className="rounded-md bg-[#10243e] px-3 py-1.5 font-semibold text-white">Yes, replaced</button>
+                        <button onClick={() => setDismissed((d) => [...d, `brake:${b.position}`])} className="rounded-md border bg-white px-3 py-1.5 font-semibold">No, keep it</button>
+                      </div>
+                    </div>
+                  )}
                   <div className="mt-2 grid grid-cols-9 gap-1.5">
                     {Array.from({ length: 9 }, (_, n) => {
                       const on = b.lining === n;
@@ -852,7 +892,7 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
             {isIn && (
               <div className="mt-6" data-testid="comparison">
                 <h3 className="font-semibold">Comparison with check-out</h3>
-                <HandoffComparison current={{ tires, brakes, photos: photos.map((p) => `${p.angle}|${p.src}`), checklist, damageTags }} previous={previous} />
+                <HandoffComparison current={{ tires: previewTires, brakes, photos: photos.map((p) => `${p.angle}|${p.src}`), checklist, damageTags }} previous={previous} />
               </div>
             )}
 

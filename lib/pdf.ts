@@ -1,12 +1,15 @@
 import { jsPDF } from "jspdf";
 import type { Customer, Handoff, Trailer } from "./data/types";
 import type { DemoSettings } from "./data/defaults";
-import { checklistIssues, groupPhotos, replacementText, tireRows } from "./compare";
+import { checklistIssues, compareBrakes, compareTires, fmtDelta, groupPhotos, tireCell } from "./compare";
 import { fmtDuration, money } from "./format";
 import { lpLabel } from "./states";
 import { FEATURES } from "./features";
 
 const W = 210, M = 14;
+
+/** The built-in PDF fonts have no "→" or "−" glyph: write ASCII instead so nothing turns into garbage. */
+const pdfText = (t: string) => t.replace(/\u2192/g, "->").replace(/\u2212/g, "-");
 
 function builder(settings: DemoSettings, ref: string) {
   const pdf = new jsPDF();
@@ -29,27 +32,27 @@ function builder(settings: DemoSettings, ref: string) {
     get y() { return y; },
     skip: (n: number) => { y += n; },
     room,
-    big: (t: string) => { room(12); pdf.setFontSize(17); pdf.setFont("helvetica", "bold"); pdf.text(t, M, y); pdf.setFont("helvetica", "normal"); y += 8; },
-    title: (t: string) => { room(14); pdf.setFontSize(12); pdf.setFont("helvetica", "bold"); pdf.text(t, M, y); pdf.setFont("helvetica", "normal"); y += 7; },
+    big: (t: string) => { room(12); pdf.setFontSize(17); pdf.setFont("helvetica", "bold"); pdf.text(pdfText(t), M, y); pdf.setFont("helvetica", "normal"); y += 8; },
+    title: (t: string) => { room(14); pdf.setFontSize(12); pdf.setFont("helvetica", "bold"); pdf.text(pdfText(t), M, y); pdf.setFont("helvetica", "normal"); y += 7; },
     line: (t: string, color?: [number, number, number], x = M) => {
       room(6);
       pdf.setFontSize(9);
       if (color) pdf.setTextColor(...color);
-      pdf.text(t, x, y);
+      pdf.text(pdfText(t), x, y);
       pdf.setTextColor(16, 36, 62);
       y += 5.5;
     },
     wrap: (t: string, size = 8) => {
       pdf.setFontSize(size);
       const lines = pdf.splitTextToSize(t, W - 2 * M) as string[];
-      for (const l of lines) { room(5); pdf.text(l, M, y); y += 4.2; }
+      for (const l of lines) { room(5); pdf.text(pdfText(l), M, y); y += 4.2; }
       y += 2;
     },
     row: (cols: [string, number][], bold = false) => {
       room(6);
       pdf.setFontSize(9);
       pdf.setFont("helvetica", bold ? "bold" : "normal");
-      cols.forEach(([t, x], i) => pdf.text(t, i === cols.length - 1 && x > 150 ? W - M : x, y, i === cols.length - 1 && x > 150 ? { align: "right" } : undefined));
+      cols.forEach(([t, x], i) => pdf.text(pdfText(t), i === cols.length - 1 && x > 150 ? W - M : x, y, i === cols.length - 1 && x > 150 ? { align: "right" } : undefined));
       pdf.setFont("helvetica", "normal");
       y += 5.5;
     },
@@ -92,26 +95,36 @@ export function downloadHandoffPdf({ handoff: h, trailer, driverName, settings, 
     b.skip(3);
   }
 
-  b.title(previous ? "Tires (change since check-out)" : "Tires");
-  tireRows(previous?.tires, h.tires).forEach((r) => {
-    const t = h.tires?.find((x) => x.position === r.position);
-    if (r.replaced) {
-      b.line(`${r.position}: ${replacementText(r.replaced.from, r.replaced.to)}${t?.gauge ? "  (gauge photo attached)" : ""}`, [110, 60, 170]);
-      return;
-    }
-    b.line(
-      `${r.position}: ${r.after}/32 ${t?.brand ?? ""}${t?.gauge ? "  (gauge photo attached)" : ""}${r.delta !== undefined ? `   check-out ${r.before}/32, change ${r.delta >= 0 ? "+" : ""}${r.delta}` : ""}`,
-      r.delta !== undefined && r.delta < 0 ? [190, 50, 50] : undefined,
-    );
-  });
-  b.skip(2);
-  if (h.brakes?.length) {
-    b.title("Brakes (lining remaining)");
-    h.brakes.forEach((br) => {
-      const prev = previous?.brakes?.find((x) => x.position === br.position)?.lining;
-      b.line(`${br.position}: ${br.lining}/8${prev !== undefined ? `   check-out ${prev}/8, change ${br.lining - prev >= 0 ? "+" : ""}${br.lining - prev}` : ""}`, prev !== undefined && br.lining < prev ? [190, 50, 50] : undefined);
+  const BLUE: [number, number, number] = [20, 100, 170];
+  if (previous) {
+    const tc = compareTires(previous.tires, h.tires);
+    b.title("Tires: check-out → check-in");
+    b.line(tc.summary.label);
+    tc.rows.forEach((r) => {
+      const gauge = h.tires?.find((x) => x.position === r.position)?.gauge ? "  (gauge photo)" : "";
+      const change = r.replaced ? "REPLACED" : r.delta === undefined ? "—" : r.delta === 0 ? "No change" : fmtDelta(r.delta, "32");
+      b.line(`${r.position}   ${tireCell(r.out)}   →   ${tireCell(r.inn)}   [${change}]${gauge}`, r.replaced ? BLUE : r.delta !== undefined && r.delta < 0 ? [190, 50, 50] : undefined);
     });
     b.skip(2);
+    if (h.brakes?.length) {
+      const bc = compareBrakes(previous.brakes, h.brakes);
+      b.title("Brakes: check-out → check-in");
+      b.line(bc.summary.label);
+      bc.rows.forEach((r) => {
+        const change = r.replaced ? "REPLACED" : r.delta === undefined ? "—" : r.delta === 0 ? "No change" : fmtDelta(r.delta, "8");
+        b.line(`${r.position}   ${r.out ?? "—"}/8   →   ${r.inn}/8   [${change}]`, r.replaced ? BLUE : r.delta !== undefined && r.delta < 0 ? [190, 50, 50] : undefined);
+      });
+      b.skip(2);
+    }
+  } else {
+    b.title("Tires");
+    (h.tires ?? []).forEach((t) => b.line(`${t.position}   ${tireCell(t)}${t.gauge ? "  (gauge photo)" : ""}`));
+    b.skip(2);
+    if (h.brakes?.length) {
+      b.title("Brakes (lining remaining)");
+      h.brakes.forEach((br) => b.line(`${br.position}   ${br.lining}/8`));
+      b.skip(2);
+    }
   }
 
   b.title("Checklist");

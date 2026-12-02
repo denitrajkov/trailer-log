@@ -1,22 +1,23 @@
 "use client";
-import type { Handoff, TireReading } from "@/lib/data/types";
-import { Fragment } from "react";
-import { checklistIssues, groupPhotos, replacementText, tireRows } from "@/lib/compare";
+import type { Handoff } from "@/lib/data/types";
+import { checklistIssues, compareBrakes, compareTires, fmtDelta, groupPhotos, specLabel } from "@/lib/compare";
 import { getSettings, treadLevel, treadClasses, brakeLevel } from "@/lib/data/settings";
 
 type Side = Pick<Handoff, "tires" | "brakes" | "photos" | "checklist" | "damageTags">;
 
-/** Side-by-side Check-out vs Check-in comparison. */
+const REPLACED_BADGE = "rounded-full bg-sky-100 px-2.5 py-0.5 text-xs font-semibold text-sky-800";
+
+/**
+ * Check-out vs Check-in comparison. The ONE component behind the wizard compare step and the report page;
+ * the PDF uses the same compareTires / compareBrakes rows, so all three always show the same information.
+ */
 export function HandoffComparison({ current, previous }: { current: Side; previous?: Handoff }) {
   const settings = getSettings();
   if (!previous) {
     return <p className="mt-3 text-sm text-[#87949d]">No matching check-out found for this trailer, so there is nothing to compare against.</p>;
   }
-  const rows = tireRows(previous.tires as TireReading[] | undefined, current.tires);
-  const brakeRows = (current.brakes ?? []).map((b) => {
-    const prev = previous.brakes?.find((x) => x.position === b.position)?.lining;
-    return { position: b.position, before: prev, after: b.lining, delta: prev === undefined ? undefined : b.lining - prev };
-  });
+  const tires = compareTires(previous.tires, current.tires);
+  const brakes = compareBrakes(previous.brakes, current.brakes);
   const before = groupPhotos(previous.photos);
   const after = groupPhotos(current.photos);
   const angles = Array.from(new Set([...Object.keys(before), ...Object.keys(after)]));
@@ -27,69 +28,76 @@ export function HandoffComparison({ current, previous }: { current: Side; previo
       <p className="text-sm text-[#87949d]">
         Compared with check-out <b>{previous.id}</b> · {new Date(previous.date).toLocaleString("en-US")}
       </p>
-      <div className="overflow-hidden rounded-lg border">
-        <table className="w-full text-left text-sm">
-          <thead className="border-b bg-[#fafbfc] text-xs text-[#87949d]">
-            <tr>
-              <th className="px-4 py-2">Tire</th>
-              <th>Check-out</th>
-              <th>Check-in</th>
-              <th className="px-4">Change</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((r) => (
-              <Fragment key={r.position}>
-                <tr className={r.replaced ? "bg-violet-50/60" : "border-b last:border-0"}>
-                  <td className="px-4 py-2 font-medium">{r.position}</td>
-                  <td>{r.before ?? "—"}/32</td>
-                  <td>
-                    <span className={`rounded border px-2 py-0.5 text-xs font-semibold ${treadClasses[treadLevel(r.after, settings)]}`}>{r.after}/32</span>
-                  </td>
-                  <td className={`px-4 font-semibold ${r.delta !== undefined && r.delta < 0 ? "text-red-600" : "text-[#74828b]"}`}>
-                    {r.replaced ? (
-                      <span className="rounded-full bg-violet-100 px-2.5 py-0.5 text-xs font-semibold text-violet-800">Replaced</span>
-                    ) : r.delta === undefined ? "—" : r.delta === 0 ? "No change" : `${r.delta > 0 ? "+" : ""}${r.delta}/32`}
-                  </td>
-                </tr>
-                {r.replaced && (
-                  <tr className="border-b bg-violet-50/60 last:border-0">
-                    <td colSpan={4} className="px-4 pb-2 text-xs text-violet-900">{replacementText(r.replaced.from, r.replaced.to)}</td>
-                  </tr>
-                )}
-              </Fragment>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      {brakeRows.length > 0 && (
-        <div className="overflow-hidden rounded-lg border">
-          <table className="w-full text-left text-sm">
+
+      <div>
+        <p data-testid="tire-summary" className="mb-2 text-sm font-semibold text-[#27465f]">
+          {tires.summary.label}
+        </p>
+        <div className="overflow-x-auto rounded-lg border">
+          <table className="w-full min-w-[560px] text-left text-sm" aria-label="Tire comparison">
             <thead className="border-b bg-[#fafbfc] text-xs text-[#87949d]">
               <tr>
-                <th className="px-4 py-2">Brake</th>
+                <th className="px-4 py-2">Tire</th>
                 <th>Check-out</th>
                 <th>Check-in</th>
                 <th className="px-4">Change</th>
               </tr>
             </thead>
             <tbody>
-              {brakeRows.map((r) => (
-                <tr key={r.position} className="border-b last:border-0">
+              {tires.rows.map((r) => (
+                <tr key={r.position} data-replaced={r.replaced} className={`border-b last:border-0 ${r.replaced ? "bg-sky-50" : ""}`}>
                   <td className="px-4 py-2 font-medium">{r.position}</td>
-                  <td>{r.before ?? "—"}/8</td>
-                  <td>
-                    <span className={`rounded border px-2 py-0.5 text-xs font-semibold ${treadClasses[brakeLevel(r.after, settings)]}`}>{r.after}/8</span>
+                  <td className="py-2 pr-3">{r.out ? `${specLabel(r.out)} · ${r.out.tread}/32` : "—"}</td>
+                  <td className="py-2 pr-3">
+                    <span className={r.replaced ? "font-bold text-sky-900" : ""}>
+                      {specLabel(r.inn)} ·{" "}
+                      <span className={`rounded border px-1.5 py-0.5 text-xs font-semibold ${treadClasses[treadLevel(r.inn.tread, settings)]}`}>{r.inn.tread}/32</span>
+                    </span>
                   </td>
                   <td className={`px-4 font-semibold ${r.delta !== undefined && r.delta < 0 ? "text-red-600" : "text-[#74828b]"}`}>
-                    {r.delta === undefined ? "—" : r.delta === 0 ? "No change" : `${r.delta > 0 ? "+" : ""}${r.delta}/8`}
+                    {r.replaced ? <span className={REPLACED_BADGE}>Replaced</span> : r.delta === undefined ? "—" : r.delta === 0 ? "No change" : fmtDelta(r.delta, "32")}
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
+      </div>
+
+      {brakes.rows.length > 0 && (
+        <div>
+          <p data-testid="brake-summary" className="mb-2 text-sm font-semibold text-[#27465f]">
+            {brakes.summary.label}
+          </p>
+          <div className="overflow-x-auto rounded-lg border">
+            <table className="w-full min-w-[420px] text-left text-sm" aria-label="Brake comparison">
+              <thead className="border-b bg-[#fafbfc] text-xs text-[#87949d]">
+                <tr>
+                  <th className="px-4 py-2">Brake</th>
+                  <th>Check-out</th>
+                  <th>Check-in</th>
+                  <th className="px-4">Change</th>
+                </tr>
+              </thead>
+              <tbody>
+                {brakes.rows.map((r) => (
+                  <tr key={r.position} data-replaced={r.replaced} className={`border-b last:border-0 ${r.replaced ? "bg-sky-50" : ""}`}>
+                    <td className="px-4 py-2 font-medium">{r.position}</td>
+                    <td>{r.out !== undefined ? `${r.out}/8` : "—"}</td>
+                    <td>
+                      <span className={`rounded border px-1.5 py-0.5 text-xs font-semibold ${treadClasses[brakeLevel(r.inn, settings)]} ${r.replaced ? "font-bold" : ""}`}>{r.inn}/8</span>
+                    </td>
+                    <td className={`px-4 font-semibold ${r.delta !== undefined && r.delta < 0 ? "text-red-600" : "text-[#74828b]"}`}>
+                      {r.replaced ? <span className={REPLACED_BADGE}>Replaced</span> : r.delta === undefined ? "—" : r.delta === 0 ? "No change" : fmtDelta(r.delta, "8")}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
       )}
+
       {angles.length > 0 && (
         <div>
           <p className="mb-2 text-sm font-semibold">Photos: check-out vs check-in</p>

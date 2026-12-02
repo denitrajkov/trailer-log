@@ -71,8 +71,14 @@ function HandoffDetailPageBody() {
   const groups = groupPhotos(handoff.photos);
   const photoCount = Object.values(groups).flat().length;
   const gauges = (handoff.tires ?? []).filter((t) => t.gauge);
-  const previous = handoff.type === "Check-in" ? findMatchingStartInspection(data.handoffs(), handoff.trailerId, handoff.date, handoff.id) : undefined;
-  const checkout = handoff.type === "Check-in" ? (data.handoffs().find((h) => h.id === handoff.linkedId) ?? previous) : handoff;
+  // the check-out this check-in closed (linkedId); fall back to the latest earlier one
+  const previous =
+    handoff.type === "Check-in"
+      ? (data.handoffs().find((h) => h.id === handoff.linkedId) ??
+        findMatchingStartInspection(data.handoffs(), handoff.trailerId, handoff.date, handoff.id) ??
+        findMatchingStartInspection(data.handoffs(), handoff.trailerId, undefined, handoff.id))
+      : undefined;
+  const checkout = handoff.type === "Check-in" ? previous : handoff;
   const canReport = manager || handoff.createdBy === session.name;
   const comments = handoff.comments ?? [];
   const activity = [
@@ -224,7 +230,7 @@ function HandoffDetailPageBody() {
       </div>
 
       <div className="grid gap-5 xl:grid-cols-[1.35fr_1fr]">
-        <div className="space-y-5">
+        <div className="min-w-0 space-y-5">
           <section className={card}>
             <h2 className="font-semibold">General info</h2>
             <div className="mt-4 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
@@ -301,9 +307,9 @@ function HandoffDetailPageBody() {
             </div>
             <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
               {(handoff.tires ?? []).map((t) => (
-                <div key={t.position} className={`rounded-lg border p-3 text-center ${t.replaced ? "border-violet-300 bg-violet-50 text-violet-900" : treadClasses[treadLevel(t.tread, settings)]}`}>
+                <div key={t.position} className={`rounded-lg border p-3 text-center ${t.replaced ? "border-sky-300 bg-sky-50 text-sky-900" : treadClasses[treadLevel(t.tread, settings)]}`}>
                   <p className="text-[10px] font-semibold">{t.position} · {t.brand}</p>
-                  {t.replaced && <span className="mt-0.5 inline-block rounded-full bg-violet-200 px-2 py-0.5 text-[9px] font-bold uppercase text-violet-900">Replaced</span>}
+                  {t.replaced && <span className="mt-0.5 inline-block rounded-full bg-sky-200 px-2 py-0.5 text-[9px] font-bold uppercase text-sky-900">Replaced</span>}
                   {t.replaced && t.replacedFrom && <p className="mt-1 text-[10px] leading-tight">{replacementText(t.replacedFrom, t)}</p>}
                   <p className="mt-1 text-xl font-bold">{t.tread}<span className="text-[10px] font-normal">/32</span></p>
                   {t.gauge && (
@@ -319,8 +325,9 @@ function HandoffDetailPageBody() {
             {!!handoff.brakes?.length && (
               <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
                 {handoff.brakes.map((b) => (
-                  <div key={b.position} className={`rounded-lg border p-3 text-center ${treadClasses[brakeLevel(b.lining, settings)]}`}>
+                  <div key={b.position} className={`rounded-lg border p-3 text-center ${b.replaced ? "border-sky-300 bg-sky-50 text-sky-900" : treadClasses[brakeLevel(b.lining, settings)]}`}>
                     <p className="text-[10px] font-semibold">Brake {b.position}</p>
+                    {b.replaced && <span className="mt-0.5 inline-block rounded-full bg-sky-200 px-2 py-0.5 text-[9px] font-bold uppercase text-sky-900">Replaced</span>}
                     <p className="mt-1 text-xl font-bold">{b.lining}<span className="text-[10px] font-normal">/8</span></p>
                   </div>
                 ))}
@@ -392,7 +399,7 @@ function HandoffDetailPageBody() {
           )}
         </div>
 
-        <div className="space-y-5">
+        <div className="min-w-0 space-y-5">
           {panel === "comments" && (
             <section className={card} aria-label="Comments">
               <div className="flex items-center justify-between">

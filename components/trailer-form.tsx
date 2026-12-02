@@ -219,7 +219,7 @@ export function TrailerForm({
                       className="h-9 rounded border px-2 text-xs"
                     />
                   </div>
-                  {swapped && <p className="ml-[52px] mt-0.5 text-[11px] font-semibold text-violet-700">Will be recorded as a tire replacement at {t.position}.</p>}
+                  {swapped && <p className="ml-[52px] mt-0.5 text-[11px] font-semibold text-sky-700">Will be recorded as a tire replacement at {t.position}.</p>}
                   <TreadWarning value={t.tread} className="ml-[52px]" />
                 </div>
               );

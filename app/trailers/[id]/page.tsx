@@ -255,10 +255,10 @@ function TrailerDetailBody() {
             <div className="mt-4 max-h-96 space-y-2 overflow-y-auto">
               {timeline.map((e) => (
                 <button key={e.key} onClick={() => e.href && router.push(e.href)} className="flex w-full gap-3 rounded-lg p-2 text-left hover:bg-[#f7f9fa]">
-                  {e.kind === "damage" ? <TriangleAlert size={16} className="mt-0.5 text-red-500" /> : e.kind === "tire" ? <RefreshCw size={16} className="mt-0.5 text-violet-600" /> : <Clock size={16} className="mt-0.5 text-[#8aa0b2]" />}
+                  {e.kind === "damage" ? <TriangleAlert size={16} className="mt-0.5 text-red-500" /> : e.kind === "tire" ? <RefreshCw size={16} className="mt-0.5 text-sky-600" /> : <Clock size={16} className="mt-0.5 text-[#8aa0b2]" />}
                   <div>
                     <p className="text-sm font-medium">{e.title}</p>
-                    {"detail" in e && e.detail && <p className="text-xs text-violet-800">{e.detail}</p>}
+                    {"detail" in e && e.detail && <p className="text-xs text-sky-800">{e.detail}</p>}
                     <p className="text-xs text-[#929da4]">{new Date(e.at).toLocaleString("en-US")}</p>
                   </div>
                 </button>
