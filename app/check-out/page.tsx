@@ -4,7 +4,7 @@ import { HandoffWizard } from "@/components/handoff-wizard";
 export default function StartInspectionPage() {
   return (
     <Shell>
-      <h1 className="mb-6 text-[28px] font-semibold text-[#10243e]">
+      <h1 className="mb-6 text-[28px] font-bold text-navy">
         Check-out
       </h1>
       <HandoffWizard mode="Check-out" />

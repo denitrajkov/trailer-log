@@ -28,8 +28,8 @@ export default function QRPage() {
       <Shell>
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
-            <p className="text-sm text-[#87949d]">Fleet assets</p>
-            <h1 className="mt-1 text-[28px] font-semibold text-[#10243e]">QR labels</h1>
+            <p className="text-sm text-muted">Fleet assets</p>
+            <h1 className="mt-1 text-[28px] font-bold text-navy">QR labels</h1>
           </div>
           <div className="flex items-center gap-3">
             <label className="text-sm">
@@ -40,20 +40,20 @@ export default function QRPage() {
                 ))}
               </select>
             </label>
-            <button onClick={print} disabled={!selected.length} className="flex items-center gap-2 rounded-lg bg-[#10243e] px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-40">
+            <button onClick={print} disabled={!selected.length} className="flex items-center gap-2 rounded-lg bg-navy px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-40">
               <Printer size={16} />
               Print {selected.length || ""} label{selected.length === 1 ? "" : "s"}
             </button>
           </div>
         </div>
-        <div className="mt-6 grid gap-5 xl:grid-cols-[1fr_380px]">
+        <div className="mt-6 grid gap-6 xl:grid-cols-[1fr_380px]">
           <div className="rounded-xl border bg-white">
             <div className="flex h-14 items-center gap-2 border-b px-4">
               <Search size={16} />
               <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search trailers" className="w-full text-sm outline-none" />
               <button
                 onClick={() => setSelected(allFilteredSelected ? selected.filter((id) => !filtered.some((t) => t.id === id)) : Array.from(new Set([...selected, ...filtered.map((t) => t.id)])))}
-                className="whitespace-nowrap text-sm text-[#557087] underline"
+                className="whitespace-nowrap text-sm text-link underline"
               >
                 {allFilteredSelected ? "Unselect" : "Select all"} ({filtered.length})
               </button>
@@ -68,13 +68,13 @@ export default function QRPage() {
                   />
                   <div className="flex-1">
                     <p className="text-sm font-semibold">{t.unit}</p>
-                    <p className="text-xs text-[#87949d]">
+                    <p className="text-xs text-muted">
                       {t.make} · {t.plate}
                     </p>
                   </div>
                 </label>
               ))}
-              {!filtered.length && <p className="p-8 text-center text-sm text-[#87949d]">No trailers match</p>}
+              {!filtered.length && <p className="p-8 text-center text-sm text-muted">No trailers match</p>}
             </div>
           </div>
           <div className="rounded-xl border bg-white p-4">
@@ -87,10 +87,10 @@ export default function QRPage() {
                     <p className="mt-1 text-sm font-bold">{t.unit}</p>
                   </div>
                 ))}
-                {chosen.length > 4 && <p className="col-span-2 text-center text-xs text-[#87949d]">+ {chosen.length - 4} more in print</p>}
+                {chosen.length > 4 && <p className="col-span-2 text-center text-xs text-muted">+ {chosen.length - 4} more in print</p>}
               </div>
             ) : (
-              <p className="mt-3 text-sm text-[#87949d]">Select trailers to preview their labels.</p>
+              <p className="mt-3 text-sm text-muted">Select trailers to preview their labels.</p>
             )}
           </div>
         </div>

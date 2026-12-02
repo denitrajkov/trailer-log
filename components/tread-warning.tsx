@@ -6,7 +6,7 @@ export function TreadWarning({ value, className = "" }: { value: number; classNa
   const m = treadMessage(value);
   if (!m) return null;
   return (
-    <p role={m.tone === "error" ? "alert" : "status"} className={`mt-1 text-xs font-medium ${m.tone === "error" ? "text-red-600" : "text-amber-700"} ${className}`}>
+    <p role={m.tone === "error" ? "alert" : "status"} className={`mt-1 text-xs font-medium ${m.tone === "error" ? "text-danger-ink" : "text-warn-ink"} ${className}`}>
       {m.text}
     </p>
   );

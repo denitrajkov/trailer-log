@@ -22,7 +22,8 @@ import { sumCharges } from "@/lib/charges";
 import { fmtDateTime, fmtDuration, money } from "@/lib/format";
 import { lpLabel } from "@/lib/states";
 import { FEATURES } from "@/lib/features";
-import { ArrowLeft, Download, Printer, Camera, CheckCircle2, TriangleAlert, Share2, PenLine, MessageSquare, History, FileText, FileArchive, X } from "lucide-react";
+import { SectionTitle } from "@/components/section-title";
+import { Info, Building2, Receipt, Gauge, ClipboardCheck, ArrowLeftRight, Video, ArrowLeft, Download, Printer, Camera, CheckCircle2, TriangleAlert, Share2, PenLine, MessageSquare, History, FileText, FileArchive, X } from "lucide-react";
 
 export default function HandoffDetailPage() {
   return (
@@ -57,7 +58,7 @@ function HandoffDetailPageBody() {
     return (
       <div className="rounded-xl border bg-white p-12 text-center">
         <p className="font-semibold">Handoff not found</p>
-        <button onClick={() => router.push("/reports")} className="mt-4 text-sm text-[#557087]">
+        <button onClick={() => router.push("/reports")} className="mt-4 text-sm text-link">
           Back to Reports
         </button>
       </div>
@@ -183,57 +184,57 @@ function HandoffDetailPageBody() {
     withCharges(lines, "Damage charges refreshed", `${linked.length} damage report(s)`);
   };
 
-  const card = "rounded-xl border bg-white p-5";
+  const card = "rounded-xl border bg-white p-6";
   const kv = (k: string, v: React.ReactNode) => (
     <div key={k}>
-      <p className="text-xs text-[#929da4]">{k}</p>
-      <div className="mt-1 break-words text-sm font-semibold">{v}</div>
+      <p className="label">{k}</p>
+      <div className="mt-1 break-words text-sm font-semibold text-ink">{v}</div>
     </div>
   );
-  const barBtn = "flex items-center gap-2 rounded-lg border bg-white px-3 py-2 text-sm hover:bg-[#f7f9fa]";
+  const barBtn = "flex items-center gap-2 rounded-lg border bg-white px-3 py-2 text-sm hover:bg-accent-soft";
 
   return (
     <>
-      <div className="mb-5 flex flex-wrap items-center justify-between gap-2 print:hidden">
-        <button onClick={() => router.back()} className="flex items-center gap-2 text-sm text-[#6e7d87]">
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-2 print:hidden">
+        <button onClick={() => router.back()} className="flex items-center gap-2 text-sm text-muted">
           <ArrowLeft size={16} />
           Back
         </button>
         <div className="flex flex-wrap gap-2">
           <button onClick={share} className={barBtn}><Share2 size={15} />Share</button>
-          <button onClick={download} className="flex items-center gap-2 rounded-lg bg-[#10243e] px-4 py-2 text-sm font-semibold text-white"><Download size={15} />Download PDF</button>
+          <button onClick={download} className="flex items-center gap-2 rounded-lg bg-navy px-4 py-2 text-sm font-semibold text-white"><Download size={15} />Download PDF</button>
           {handoff.type === "Check-in" && <button onClick={invoice} className={barBtn}><FileText size={15} />Invoice</button>}
           {manager && <button onClick={requestEsign} className={barBtn}><PenLine size={15} />eSign{handoff.esign && !handoff.esign.signedAt ? " (pending)" : handoff.esign?.signedAt ? " (signed)" : ""}</button>}
-          <button onClick={() => setPanel(panel === "comments" ? null : "comments")} className={`${barBtn} ${panel === "comments" ? "border-[#10243e]" : ""}`}><MessageSquare size={15} />Comments ({comments.length})</button>
-          <button onClick={() => setPanel(panel === "activity" ? null : "activity")} className={`${barBtn} ${panel === "activity" ? "border-[#10243e]" : ""}`}><History size={15} />Activity log</button>
+          <button onClick={() => setPanel(panel === "comments" ? null : "comments")} className={`${barBtn} ${panel === "comments" ? "border-navy" : ""}`}><MessageSquare size={15} />Comments ({comments.length})</button>
+          <button onClick={() => setPanel(panel === "activity" ? null : "activity")} className={`${barBtn} ${panel === "activity" ? "border-navy" : ""}`}><History size={15} />Activity log</button>
           <button onClick={() => window.print()} className={barBtn}><Printer size={15} />Print</button>
           {FEATURES.damageReports && handoff.type === "Check-in" && canReport && (
             handoff.damageReportId ? (
               <button onClick={() => router.push("/damages")} className={barBtn}>{handoff.damageReportId} · damage report</button>
             ) : (
-              <button onClick={makeDamage} className={`${barBtn} border-red-200 text-red-700`}><TriangleAlert size={15} />Create damage report</button>
+              <button onClick={makeDamage} className={`${barBtn} border-danger-line text-danger-ink`}><TriangleAlert size={15} />Create damage report</button>
             )
           )}
         </div>
       </div>
 
-      <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
+      <div className="mb-6 flex flex-wrap items-start justify-between gap-3">
         <div>
-          <p className="text-xs font-semibold text-[#87949d]">INSPECTION · {handoff.id}</p>
-          <h1 className="mt-1 text-[28px] font-semibold text-[#10243e]">{handoff.type} report · {trailer?.unit ?? handoff.trailerId}</h1>
+          <p className="text-xs font-semibold text-muted">INSPECTION · {handoff.id}</p>
+          <h1 className="mt-1 text-[28px] font-bold text-navy">{handoff.type} report · {trailer?.unit ?? handoff.trailerId}</h1>
         </div>
         <div className="flex flex-wrap gap-2">
-          <span className={`rounded-full px-3 py-1 text-xs font-semibold ${handoff.state === "Open" ? "bg-blue-50 text-blue-700" : "bg-[#edf0f2] text-[#52616b]"}`}>{handoff.state ?? "—"}</span>
-          <span className={`rounded-full px-3 py-1 text-xs font-semibold ${handoff.damageReported ? "bg-red-50 text-red-700" : "bg-green-50 text-green-700"}`}>{handoff.damageReported ? "Damage Reported" : "No Damage"}</span>
-          <span className={`rounded-full px-3 py-1 text-xs font-semibold ${handoff.status === "Completed" ? "bg-green-50 text-green-700" : "bg-amber-50 text-amber-700"}`}>{handoff.status}</span>
+          <span className={`rounded-full px-3 py-1 text-xs font-semibold ${handoff.state === "Open" ? "bg-info-soft text-info-ink" : "bg-tint text-secondary"}`}>{handoff.state ?? "—"}</span>
+          <span className={`rounded-full px-3 py-1 text-xs font-semibold ${handoff.damageReported ? "bg-danger-soft text-danger-ink" : "bg-ok-soft text-ok-ink"}`}>{handoff.damageReported ? "Damage Reported" : "No Damage"}</span>
+          <span className={`rounded-full px-3 py-1 text-xs font-semibold ${handoff.status === "Completed" ? "bg-ok-soft text-ok-ink" : "bg-warn-soft text-warn-ink"}`}>{handoff.status}</span>
         </div>
       </div>
 
-      <div className="grid gap-5 xl:grid-cols-[1.35fr_1fr]">
-        <div className="min-w-0 space-y-5">
+      <div className="grid gap-6 xl:grid-cols-[1.35fr_1fr]">
+        <div className="min-w-0 space-y-6">
           <section className={card}>
-            <h2 className="font-semibold">General info</h2>
-            <div className="mt-4 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+            <SectionTitle icon={Info} tone="info">General info</SectionTitle>
+            <div className="mt-4 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
               {kv("Department", handoff.department ?? "—")}
               {kv("Type · status", `${handoff.type === "Check-out" ? "Check-out" : "Check-in"} · ${handoff.state ?? "—"}`)}
               {kv("Location", handoff.location ?? "—")}
@@ -245,29 +246,29 @@ function HandoffDetailPageBody() {
               {kv("Driver", driver?.name || handoff.driverId)}
               {kv("Linked", handoff.linkedId ? <button onClick={() => router.push(`/handoffs/${handoff.linkedId}`)} className="underline">{handoff.linkedId}</button> : "—")}
             </div>
-            <div className="mt-5">
-              <p className="text-xs text-[#929da4]">Geographic location</p>
+            <div className="mt-6">
+              <p className="text-xs text-muted">Geographic location</p>
               {handoff.geo ? (
                 <>
                   <p className="mb-2 mt-1 text-sm font-semibold">{handoff.geo.lat.toFixed(5)}, {handoff.geo.lng.toFixed(5)}{handoff.geo.accuracy ? ` (±${Math.round(handoff.geo.accuracy)} m)` : ""}</p>
                   <GeoMap lat={handoff.geo.lat} lng={handoff.geo.lng} />
                 </>
               ) : (
-                <p className="mt-1 text-sm font-semibold text-[#87949d]">Location unavailable</p>
+                <p className="mt-1 text-sm font-semibold text-muted">Location unavailable</p>
               )}
             </div>
           </section>
 
           {handoff.rental && (
             <section className={card}>
-              <h2 className="font-semibold">Rental</h2>
-              <div className="mt-4 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+              <SectionTitle icon={Building2} tone="navy">Rental</SectionTitle>
+              <div className="mt-4 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
                 {kv("Date of rent", handoff.rental.dateOfRent)}
                 {kv("Customer", handoff.rental.customerName)}
                 {kv("Driver name", handoff.rental.driverName)}
                 {kv("Driver truck #", handoff.rental.driverTruck || "—")}
                 {kv("Unit #", handoff.rental.unit)}
-                {kv("VIN", handoff.rental.vin)}
+                {kv("VIN", <span className="font-mono text-[13px]">{handoff.rental.vin}</span>)}
                 {kv("Year", handoff.rental.year)}
                 {kv("Make", handoff.rental.make)}
                 {kv("LP #", lpLabel(handoff.rental.plate, handoff.rental.plateState))}
@@ -281,7 +282,7 @@ function HandoffDetailPageBody() {
           {handoff.type === "Check-in" && (
             <section className={card}>
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="font-semibold">Charges summary</h2>
+                <SectionTitle icon={Receipt} tone="warn">Charges summary</SectionTitle>
                 {manager && handoff.charges && (
                   <div className="flex gap-2 text-sm print:hidden">
                     <button onClick={refreshDamage} className="rounded-lg border px-3 py-1.5">Refresh damage charges</button>
@@ -292,24 +293,24 @@ function HandoffDetailPageBody() {
               {handoff.charges ? (
                 <div className="mt-3">
                   <ChargesSummary charges={handoff.charges} onEdit={manager ? startEdit : undefined} />
-                  {!manager && <p className="mt-2 text-xs text-[#87949d]">Only dispatchers and admins can adjust or waive charges.</p>}
+                  {!manager && <p className="mt-2 text-xs text-muted">Only dispatchers and admins can adjust or waive charges.</p>}
                 </div>
               ) : (
-                <p className="mt-3 text-sm text-[#87949d]">No charges were calculated because no open rental check-out was found.</p>
+                <p className="mt-3 text-sm text-muted">No charges were calculated because no open rental check-out was found.</p>
               )}
             </section>
           )}
 
           <section className={card}>
-            <h2 className="font-semibold">Tires & brakes</h2>
+            <SectionTitle icon={Gauge} tone="ok">Tires & brakes</SectionTitle>
             <div className="mt-3">
               <TrailerDiagram tires={handoff.tires ?? []} brakes={handoff.brakes} settings={settings} />
             </div>
             <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
               {(handoff.tires ?? []).map((t) => (
-                <div key={t.position} className={`rounded-lg border p-3 text-center ${t.replaced ? "border-sky-300 bg-sky-50 text-sky-900" : treadClasses[treadLevel(t.tread, settings)]}`}>
+                <div key={t.position} className={`rounded-lg border p-3 text-center ${t.replaced ? "border-rep-line bg-rep-soft text-rep-ink" : treadClasses[treadLevel(t.tread, settings)]}`}>
                   <p className="text-[10px] font-semibold">{t.position} · {t.brand}</p>
-                  {t.replaced && <span className="mt-0.5 inline-block rounded-full bg-sky-200 px-2 py-0.5 text-[9px] font-bold uppercase text-sky-900">Replaced</span>}
+                  {t.replaced && <span className="mt-0.5 inline-block rounded-full bg-rep-soft px-2 py-0.5 text-[9px] font-bold uppercase text-rep-ink">Replaced</span>}
                   {t.replaced && t.replacedFrom && <p className="mt-1 text-[10px] leading-tight">{replacementText(t.replacedFrom, t)}</p>}
                   <p className="mt-1 text-xl font-bold">{t.tread}<span className="text-[10px] font-normal">/32</span></p>
                   {t.gauge && (
@@ -320,14 +321,14 @@ function HandoffDetailPageBody() {
                   )}
                 </div>
               ))}
-              {!handoff.tires?.length && <p className="text-sm text-[#87949d]">No tire readings recorded</p>}
+              {!handoff.tires?.length && <p className="text-sm text-muted">No tire readings recorded</p>}
             </div>
             {!!handoff.brakes?.length && (
               <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
                 {handoff.brakes.map((b) => (
-                  <div key={b.position} className={`rounded-lg border p-3 text-center ${b.replaced ? "border-sky-300 bg-sky-50 text-sky-900" : treadClasses[brakeLevel(b.lining, settings)]}`}>
+                  <div key={b.position} className={`rounded-lg border p-3 text-center ${b.replaced ? "border-rep-line bg-rep-soft text-rep-ink" : treadClasses[brakeLevel(b.lining, settings)]}`}>
                     <p className="text-[10px] font-semibold">Brake {b.position}</p>
-                    {b.replaced && <span className="mt-0.5 inline-block rounded-full bg-sky-200 px-2 py-0.5 text-[9px] font-bold uppercase text-sky-900">Replaced</span>}
+                    {b.replaced && <span className="mt-0.5 inline-block rounded-full bg-rep-soft px-2 py-0.5 text-[9px] font-bold uppercase text-rep-ink">Replaced</span>}
                     <p className="mt-1 text-xl font-bold">{b.lining}<span className="text-[10px] font-normal">/8</span></p>
                   </div>
                 ))}
@@ -337,34 +338,34 @@ function HandoffDetailPageBody() {
 
           <section className={card}>
             <div className="flex items-center justify-between">
-              <h2 className="font-semibold">Checklist</h2>
-              <span className={`text-xs font-semibold ${issues ? "text-red-600" : "text-green-700"}`}>{issues} issue{issues === 1 ? "" : "s"}</span>
+              <SectionTitle icon={ClipboardCheck} tone="navy">Checklist</SectionTitle>
+              <span className={`text-xs font-semibold ${issues ? "text-danger-ink" : "text-ok-ink"}`}>{issues} issue{issues === 1 ? "" : "s"}</span>
             </div>
             <div className="mt-3 overflow-hidden rounded-lg border">
               {Object.entries(handoff.checklist || {}).map(([item, v]) => (
-                <div key={item} className={`grid gap-2 border-b px-4 py-3 last:border-0 sm:grid-cols-[170px_190px_1fr] ${v.ok ? "" : "bg-red-50/60"}`}>
+                <div key={item} className={`grid gap-2 border-b px-4 py-3 last:border-0 sm:grid-cols-[170px_190px_1fr] ${v.ok ? "" : "bg-danger-soft/60"}`}>
                   <span className="font-medium">{item}</span>
-                  <span className={`flex items-center gap-1 text-sm font-semibold ${v.ok ? "text-green-700" : "text-red-700"}`}>
+                  <span className={`flex items-center gap-1 text-sm font-semibold ${v.ok ? "text-ok-ink" : "text-danger-ink"}`}>
                     {v.ok ? <CheckCircle2 size={14} /> : <TriangleAlert size={14} />}
                     {v.value ?? (v.ok ? "OK" : "Issue")}
                   </span>
-                  <span className="text-sm text-[#74828b]">{v.note || "No note"}</span>
+                  <span className="text-sm text-muted">{v.note || "No note"}</span>
                 </div>
               ))}
-              {!Object.keys(handoff.checklist || {}).length && <p className="p-5 text-sm text-[#87949d]">No checklist items recorded</p>}
+              {!Object.keys(handoff.checklist || {}).length && <p className="p-6 text-sm text-muted">No checklist items recorded</p>}
             </div>
             {!!handoff.damageTags?.length && (
               <div className="mt-4 flex flex-wrap gap-2">
                 {handoff.damageTags.map((tag, i) => (
-                  <span key={i} className="rounded-full bg-red-50 px-3 py-1 text-xs font-semibold text-red-700">{tag}</span>
+                  <span key={i} className="rounded-full bg-danger-soft px-3 py-1 text-xs font-semibold text-danger-ink">{tag}</span>
                 ))}
               </div>
             )}
           </section>
 
           <section className={card}>
-            <h2 className="font-semibold">Agreement & signatures</h2>
-            <p className="mt-3 rounded-lg bg-[#fafbfc] p-3 text-xs leading-5">{handoff.agreementText ?? settings.agreementText}</p>
+            <SectionTitle icon={PenLine} tone="rep">Agreement & signatures</SectionTitle>
+            <p className="mt-3 rounded-lg bg-panel p-3 text-xs leading-5">{handoff.agreementText ?? settings.agreementText}</p>
             <p className="mt-2 text-sm">Agreed: <b>{handoff.agreed ? "Yes" : "No"}</b></p>
             <div className="mt-4 grid gap-4 sm:grid-cols-2">
               {(
@@ -374,18 +375,18 @@ function HandoffDetailPageBody() {
                 ] as const
               ).map(([label, src]) => (
                 <div key={label} className="rounded-lg border p-3">
-                  <p className="text-xs text-[#929da4]">{label}</p>
+                  <p className="text-xs text-muted">{label}</p>
                   {src ? (
                     // eslint-disable-next-line @next/next/no-img-element
                     <img src={src} alt={label} className="mt-1 h-24 w-full object-contain" />
                   ) : (
-                    <p className="mt-3 text-sm text-[#87949d]">{label === "Driver signature" && handoff.esign && !handoff.esign.signedAt ? "Pending eSign" : "Not signed"}</p>
+                    <p className="mt-3 text-sm text-muted">{label === "Driver signature" && handoff.esign && !handoff.esign.signedAt ? "Pending eSign" : "Not signed"}</p>
                   )}
                 </div>
               ))}
             </div>
             {handoff.esign && (
-              <p className="mt-3 text-xs text-[#87949d]">
+              <p className="mt-3 text-xs text-muted">
                 eSign requested by {handoff.esign.requestedBy} on {fmtDateTime(handoff.esign.requestedAt)} · {handoff.esign.signedAt ? `signed ${fmtDateTime(handoff.esign.signedAt)}` : "waiting for the driver"}
               </p>
             )}
@@ -393,44 +394,44 @@ function HandoffDetailPageBody() {
 
           {handoff.type === "Check-in" && (
             <section className={card}>
-              <h2 className="font-semibold">Check-in comparison</h2>
+              <SectionTitle icon={ArrowLeftRight} tone="info">Check-in comparison</SectionTitle>
               <HandoffComparison current={handoff} previous={previous} />
             </section>
           )}
         </div>
 
-        <div className="min-w-0 space-y-5">
+        <div className="min-w-0 space-y-6">
           {panel === "comments" && (
             <section className={card} aria-label="Comments">
               <div className="flex items-center justify-between">
-                <h2 className="font-semibold">Comments ({comments.length})</h2>
+                <h2 className="text-lg font-semibold text-navy">Comments ({comments.length})</h2>
                 <button aria-label="Close comments" onClick={() => setPanel(null)}><X size={16} /></button>
               </div>
               <div className="mt-3 space-y-3">
                 {comments.map((c) => (
-                  <div key={c.id} className="rounded-lg bg-[#f7f9fa] p-3">
-                    <p className="text-xs text-[#87949d]"><b className="text-[#172b3a]">{c.author}</b> · {fmtDateTime(c.at)}</p>
+                  <div key={c.id} className="rounded-lg bg-panel p-3">
+                    <p className="text-xs text-muted"><b className="text-ink">{c.author}</b> · {fmtDateTime(c.at)}</p>
                     <p className="mt-1 text-sm">{c.text}</p>
                   </div>
                 ))}
-                {!comments.length && <p className="text-sm text-[#87949d]">No comments yet.</p>}
+                {!comments.length && <p className="text-sm text-muted">No comments yet.</p>}
               </div>
               <textarea value={comment} onChange={(e) => setComment(e.target.value)} placeholder="Write a comment…" aria-label="New comment" className="mt-3 min-h-20 w-full rounded-lg border p-3 text-sm" />
-              <button onClick={addComment} className="mt-2 rounded-lg bg-[#10243e] px-4 py-2 text-sm font-semibold text-white">Add comment</button>
+              <button onClick={addComment} className="mt-2 rounded-lg bg-navy px-4 py-2 text-sm font-semibold text-white">Add comment</button>
             </section>
           )}
           {panel === "activity" && (
             <section className={card} aria-label="Activity log">
               <div className="flex items-center justify-between">
-                <h2 className="font-semibold">Activity log</h2>
+                <h2 className="text-lg font-semibold text-navy">Activity log</h2>
                 <button aria-label="Close activity log" onClick={() => setPanel(null)}><X size={16} /></button>
               </div>
               <div className="mt-3 space-y-2">
                 {activity.map((e) => (
                   <div key={e.id} className="border-b pb-2 text-sm last:border-0">
                     <p className="font-semibold">{e.action}</p>
-                    <p className="text-xs text-[#87949d]">{e.userName} · {e.timestamp}</p>
-                    <p className="text-xs text-[#74828b]">{e.detail}</p>
+                    <p className="text-xs text-muted">{e.userName} · {e.timestamp}</p>
+                    <p className="text-xs text-muted">{e.detail}</p>
                   </div>
                 ))}
               </div>
@@ -439,7 +440,7 @@ function HandoffDetailPageBody() {
 
           <section className={card}>
             <div className="flex items-center justify-between">
-              <h2 className="font-semibold">Media ({photoCount + gauges.length})</h2>
+              <SectionTitle icon={Camera} tone="info">Media ({photoCount + gauges.length})</SectionTitle>
               <button onClick={media} disabled={zipping || (!photoCount && !gauges.length && !handoff.videos?.length)} className="flex items-center gap-2 rounded-lg border px-3 py-1.5 text-sm disabled:opacity-40 print:hidden">
                 <FileArchive size={14} />
                 {zipping ? "Preparing…" : "Download media (ZIP)"}
@@ -449,7 +450,7 @@ function HandoffDetailPageBody() {
               <div className="mt-3 space-y-4">
                 {Object.entries(groups).map(([angle, srcs]) => (
                   <div key={angle}>
-                    <p className="mb-1 text-xs font-semibold text-[#74828b]">{angle}</p>
+                    <p className="mb-1 text-xs font-semibold text-muted">{angle}</p>
                     <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
                       {srcs.map((src, i) => (
                         <button key={i} onClick={() => setZoom({ src, label: angle })} aria-label={`Enlarge ${angle} photo`} className="overflow-hidden rounded-lg border">
@@ -462,7 +463,7 @@ function HandoffDetailPageBody() {
                 ))}
               </div>
             ) : (
-              <div className="mt-3 grid h-28 place-items-center rounded-lg border border-dashed bg-[#fafbfc] text-[#87949d]">
+              <div className="mt-3 grid h-28 place-items-center rounded-lg border border-dashed bg-panel text-muted">
                 <div className="text-center">
                   <Camera className="mx-auto" />
                   <p className="mt-2 text-sm">No photos recorded</p>
@@ -471,7 +472,7 @@ function HandoffDetailPageBody() {
             )}
             {!!gauges.length && (
               <div className="mt-4">
-                <p className="mb-1 text-xs font-semibold text-[#74828b]">Tire gauge photos</p>
+                <p className="mb-1 text-xs font-semibold text-muted">Tire gauge photos</p>
                 <div className="grid grid-cols-3 gap-2">
                   {gauges.map((t) => (
                     <button key={t.position} onClick={() => setZoom({ src: t.gauge!, label: `${t.position} gauge · ${t.tread}/32` })} className="relative overflow-hidden rounded-lg border">
@@ -486,7 +487,7 @@ function HandoffDetailPageBody() {
           </section>
 
           <section className={card}>
-            <h2 className="font-semibold">Videos ({handoff.videos?.length ?? 0})</h2>
+            <SectionTitle icon={Video} tone="rep">Videos ({handoff.videos?.length ?? 0})</SectionTitle>
             {handoff.videos?.length ? (
               <div className="mt-3 space-y-3">
                 {handoff.videos.map((v, i) => (
@@ -494,7 +495,7 @@ function HandoffDetailPageBody() {
                 ))}
               </div>
             ) : (
-              <p className="mt-3 text-sm text-[#87949d]">No videos recorded.</p>
+              <p className="mt-3 text-sm text-muted">No videos recorded.</p>
             )}
           </section>
         </div>
@@ -503,13 +504,13 @@ function HandoffDetailPageBody() {
       <Lightbox src={zoom?.src ?? null} label={zoom?.label} onClose={() => setZoom(null)} />
 
       {esignOpen && handoff.esign && (
-        <div className="fixed inset-0 z-[70] grid place-items-center bg-[#10243e]/30 p-4 print:hidden">
+        <div className="fixed inset-0 z-[70] grid place-items-center bg-navy/30 p-4 print:hidden">
           <div role="dialog" aria-label="eSign link" className="w-full max-w-lg rounded-xl bg-white p-6">
             <h2 className="text-lg font-semibold">eSign link for the driver</h2>
-            <p className="mt-1 text-sm text-[#74828b]">Send this link to the driver. It opens a mobile page where they review the report and sign. In this demo the link works in this browser.</p>
-            <input readOnly value={signLink} aria-label="Signing link" className="mt-4 h-11 w-full rounded-lg border bg-[#f7f9fa] px-3 text-xs" />
-            <p className="mt-2 text-xs text-[#87949d]">Status: {handoff.esign.signedAt ? `signed ${fmtDateTime(handoff.esign.signedAt)}` : "waiting for the driver"}</p>
-            <div className="mt-5 flex justify-end gap-3">
+            <p className="mt-1 text-sm text-muted">Send this link to the driver. It opens a mobile page where they review the report and sign. In this demo the link works in this browser.</p>
+            <input readOnly value={signLink} aria-label="Signing link" className="mt-4 h-11 w-full rounded-lg border bg-panel px-3 text-xs" />
+            <p className="mt-2 text-xs text-muted">Status: {handoff.esign.signedAt ? `signed ${fmtDateTime(handoff.esign.signedAt)}` : "waiting for the driver"}</p>
+            <div className="mt-6 flex justify-end gap-3">
               <button onClick={() => setEsignOpen(false)} className="rounded-lg border px-4 py-2 text-sm">Close</button>
               <button
                 onClick={async () => {
@@ -524,14 +525,14 @@ function HandoffDetailPageBody() {
               >
                 Copy link
               </button>
-              <a href={signLink} target="_blank" rel="noopener noreferrer" className="rounded-lg bg-[#10243e] px-4 py-2 text-sm font-semibold text-white">Open signing page</a>
+              <a href={signLink} target="_blank" rel="noopener noreferrer" className="rounded-lg bg-navy px-4 py-2 text-sm font-semibold text-white">Open signing page</a>
             </div>
           </div>
         </div>
       )}
 
       {edit && (
-        <div className="fixed inset-0 z-[70] grid place-items-center bg-[#10243e]/30 p-4 print:hidden">
+        <div className="fixed inset-0 z-[70] grid place-items-center bg-navy/30 p-4 print:hidden">
           <div role="dialog" aria-label="Edit charge" className="w-full max-w-md rounded-xl bg-white p-6">
             <h2 className="text-lg font-semibold">{"add" in edit ? "Add charge line" : edit.mode === "waive" ? "Waive charge" : "Adjust charge"}</h2>
             {"add" in edit ? (
@@ -540,7 +541,7 @@ function HandoffDetailPageBody() {
                 <input value={editLabel} onChange={(e) => setEditLabel(e.target.value)} className="mt-1 h-10 w-full rounded-lg border px-3" />
               </label>
             ) : (
-              <p className="mt-1 text-sm text-[#74828b]">{edit.line.label}</p>
+              <p className="mt-1 text-sm text-muted">{edit.line.label}</p>
             )}
             {(("add" in edit) || edit.mode === "adjust") && (
               <label className="mt-3 block text-sm font-medium">
@@ -552,9 +553,9 @@ function HandoffDetailPageBody() {
               Reason (required, saved in the audit log)
               <textarea value={editReason} onChange={(e) => setEditReason(e.target.value)} className="mt-1 min-h-20 w-full rounded-lg border p-3" />
             </label>
-            <div className="mt-5 flex justify-end gap-3">
+            <div className="mt-6 flex justify-end gap-3">
               <button onClick={() => setEdit(null)} className="rounded-lg border px-4 py-2 text-sm">Cancel</button>
-              <button onClick={applyEdit} className="rounded-lg bg-[#10243e] px-4 py-2 text-sm font-semibold text-white">Save</button>
+              <button onClick={applyEdit} className="rounded-lg bg-navy px-4 py-2 text-sm font-semibold text-white">Save</button>
             </div>
           </div>
         </div>

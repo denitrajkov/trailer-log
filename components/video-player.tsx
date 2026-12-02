@@ -20,12 +20,12 @@ export function VideoPlayer({ srcRef, label }: { srcRef: string; label: string }
       if (url) URL.revokeObjectURL(url);
     };
   }, [srcRef]);
-  if (!state.done) return <div className="grid h-40 place-items-center rounded-lg border bg-[#fafbfc] text-xs text-[#87949d]">Loading video…</div>;
-  if (!state.url) return <div className="grid h-40 place-items-center rounded-lg border bg-[#fafbfc] text-xs text-[#87949d]">Video not available on this device</div>;
+  if (!state.done) return <div className="grid h-40 place-items-center rounded-lg border bg-panel text-xs text-muted">Loading video…</div>;
+  if (!state.url) return <div className="grid h-40 place-items-center rounded-lg border bg-panel text-xs text-muted">Video not available on this device</div>;
   return (
     <figure>
       <video src={state.url} controls className="h-48 w-full rounded-lg bg-black" />
-      <figcaption className="mt-1 text-xs text-[#87949d]">{label}</figcaption>
+      <figcaption className="mt-1 text-xs text-muted">{label}</figcaption>
     </figure>
   );
 }

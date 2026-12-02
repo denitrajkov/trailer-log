@@ -1,11 +1,12 @@
 "use client";
 import type { Handoff } from "@/lib/data/types";
+import { Disc3, Gauge } from "lucide-react";
 import { checklistIssues, compareBrakes, compareTires, fmtDelta, groupPhotos, specLabel } from "@/lib/compare";
 import { getSettings, treadLevel, treadClasses, brakeLevel } from "@/lib/data/settings";
 
 type Side = Pick<Handoff, "tires" | "brakes" | "photos" | "checklist" | "damageTags">;
 
-const REPLACED_BADGE = "rounded-full bg-sky-100 px-2.5 py-0.5 text-xs font-semibold text-sky-800";
+const REPLACED_BADGE = "rounded-full bg-rep-soft px-2.5 py-0.5 text-xs font-semibold text-rep-ink";
 
 /**
  * Check-out vs Check-in comparison. The ONE component behind the wizard compare step and the report page;
@@ -14,7 +15,7 @@ const REPLACED_BADGE = "rounded-full bg-sky-100 px-2.5 py-0.5 text-xs font-semib
 export function HandoffComparison({ current, previous }: { current: Side; previous?: Handoff }) {
   const settings = getSettings();
   if (!previous) {
-    return <p className="mt-3 text-sm text-[#87949d]">No matching check-out found for this trailer, so there is nothing to compare against.</p>;
+    return <p className="mt-3 text-sm text-muted">No matching check-out found for this trailer, so there is nothing to compare against.</p>;
   }
   const tires = compareTires(previous.tires, current.tires);
   const brakes = compareBrakes(previous.brakes, current.brakes);
@@ -24,18 +25,21 @@ export function HandoffComparison({ current, previous }: { current: Side; previo
   const issues = checklistIssues(current.checklist);
   const oldIssues = new Set(checklistIssues(previous.checklist).map((i) => i.item));
   return (
-    <div className="mt-4 space-y-5">
-      <p className="text-sm text-[#87949d]">
+    <div className="mt-4 space-y-6">
+      <p className="text-sm text-muted">
         Compared with check-out <b>{previous.id}</b> · {new Date(previous.date).toLocaleString("en-US")}
       </p>
 
       <div>
-        <p data-testid="tire-summary" className="mb-2 text-sm font-semibold text-[#27465f]">
+        <p data-testid="tire-summary" className="mb-2 flex items-center gap-2 text-sm font-semibold text-navy">
+          <span className="grid h-6 w-6 place-items-center rounded-full bg-ok-soft text-ok-solid" aria-hidden>
+            <Gauge size={13} />
+          </span>
           {tires.summary.label}
         </p>
         <div className="overflow-x-auto rounded-lg border">
           <table className="w-full min-w-[560px] text-left text-sm" aria-label="Tire comparison">
-            <thead className="border-b bg-[#fafbfc] text-xs text-[#87949d]">
+            <thead className="border-b bg-panel text-xs text-muted">
               <tr>
                 <th className="px-4 py-2">Tire</th>
                 <th>Check-out</th>
@@ -45,16 +49,16 @@ export function HandoffComparison({ current, previous }: { current: Side; previo
             </thead>
             <tbody>
               {tires.rows.map((r) => (
-                <tr key={r.position} data-replaced={r.replaced} className={`border-b last:border-0 ${r.replaced ? "bg-sky-50" : ""}`}>
+                <tr key={r.position} data-replaced={r.replaced} className={`border-b last:border-0 ${r.replaced ? "bg-rep-soft" : ""}`}>
                   <td className="px-4 py-2 font-medium">{r.position}</td>
                   <td className="py-2 pr-3">{r.out ? `${specLabel(r.out)} · ${r.out.tread}/32` : "—"}</td>
                   <td className="py-2 pr-3">
-                    <span className={r.replaced ? "font-bold text-sky-900" : ""}>
+                    <span className={r.replaced ? "font-bold text-rep-ink" : ""}>
                       {specLabel(r.inn)} ·{" "}
                       <span className={`rounded border px-1.5 py-0.5 text-xs font-semibold ${treadClasses[treadLevel(r.inn.tread, settings)]}`}>{r.inn.tread}/32</span>
                     </span>
                   </td>
-                  <td className={`px-4 font-semibold ${r.delta !== undefined && r.delta < 0 ? "text-red-600" : "text-[#74828b]"}`}>
+                  <td className={`px-4 font-semibold ${r.delta !== undefined && r.delta < 0 ? "text-danger-ink" : "text-muted"}`}>
                     {r.replaced ? <span className={REPLACED_BADGE}>Replaced</span> : r.delta === undefined ? "—" : r.delta === 0 ? "No change" : fmtDelta(r.delta, "32")}
                   </td>
                 </tr>
@@ -66,12 +70,15 @@ export function HandoffComparison({ current, previous }: { current: Side; previo
 
       {brakes.rows.length > 0 && (
         <div>
-          <p data-testid="brake-summary" className="mb-2 text-sm font-semibold text-[#27465f]">
+          <p data-testid="brake-summary" className="mb-2 flex items-center gap-2 text-sm font-semibold text-navy">
+            <span className="grid h-6 w-6 place-items-center rounded-full bg-warn-soft text-warn-solid" aria-hidden>
+              <Disc3 size={13} />
+            </span>
             {brakes.summary.label}
           </p>
           <div className="overflow-x-auto rounded-lg border">
             <table className="w-full min-w-[420px] text-left text-sm" aria-label="Brake comparison">
-              <thead className="border-b bg-[#fafbfc] text-xs text-[#87949d]">
+              <thead className="border-b bg-panel text-xs text-muted">
                 <tr>
                   <th className="px-4 py-2">Brake</th>
                   <th>Check-out</th>
@@ -81,13 +88,13 @@ export function HandoffComparison({ current, previous }: { current: Side; previo
               </thead>
               <tbody>
                 {brakes.rows.map((r) => (
-                  <tr key={r.position} data-replaced={r.replaced} className={`border-b last:border-0 ${r.replaced ? "bg-sky-50" : ""}`}>
+                  <tr key={r.position} data-replaced={r.replaced} className={`border-b last:border-0 ${r.replaced ? "bg-rep-soft" : ""}`}>
                     <td className="px-4 py-2 font-medium">{r.position}</td>
                     <td>{r.out !== undefined ? `${r.out}/8` : "—"}</td>
                     <td>
                       <span className={`rounded border px-1.5 py-0.5 text-xs font-semibold ${treadClasses[brakeLevel(r.inn, settings)]} ${r.replaced ? "font-bold" : ""}`}>{r.inn}/8</span>
                     </td>
-                    <td className={`px-4 font-semibold ${r.delta !== undefined && r.delta < 0 ? "text-red-600" : "text-[#74828b]"}`}>
+                    <td className={`px-4 font-semibold ${r.delta !== undefined && r.delta < 0 ? "text-danger-ink" : "text-muted"}`}>
                       {r.replaced ? <span className={REPLACED_BADGE}>Replaced</span> : r.delta === undefined ? "—" : r.delta === 0 ? "No change" : fmtDelta(r.delta, "8")}
                     </td>
                   </tr>
@@ -104,20 +111,20 @@ export function HandoffComparison({ current, previous }: { current: Side; previo
           <div className="space-y-3">
             {angles.map((a) => (
               <div key={a}>
-                <p className="mb-1 text-xs font-semibold text-[#74828b]">{a}</p>
+                <p className="mb-1 text-xs font-semibold text-muted">{a}</p>
                 <div className="grid grid-cols-2 gap-3">
                   {[before[a]?.[0], after[a]?.[0]].map((src, i) =>
                     src ? (
                       // eslint-disable-next-line @next/next/no-img-element
                       <img key={i} src={src} alt={`${a} ${i ? "check-in" : "check-out"}`} className="h-36 w-full rounded-lg border object-cover" />
                     ) : (
-                      <div key={i} className="grid h-36 place-items-center rounded-lg border border-dashed bg-[#fafbfc] text-xs text-[#98a3aa]">
+                      <div key={i} className="grid h-36 place-items-center rounded-lg border border-dashed bg-panel text-xs text-muted">
                         No {i ? "check-in" : "check-out"} photo
                       </div>
                     ),
                   )}
                 </div>
-                <div className="mt-1 grid grid-cols-2 gap-3 text-center text-[10px] text-[#98a3aa]">
+                <div className="mt-1 grid grid-cols-2 gap-3 text-center text-[10px] text-muted">
                   <span>Check-out</span>
                   <span>Check-in</span>
                 </div>
@@ -132,7 +139,7 @@ export function HandoffComparison({ current, previous }: { current: Side; previo
           {issues.length ? (
             issues.map((i) => (
               <p key={i.item} className="text-sm">
-                <span className={oldIssues.has(i.item) ? "text-amber-700" : "font-semibold text-red-600"}>
+                <span className={oldIssues.has(i.item) ? "text-warn-ink" : "font-semibold text-danger-ink"}>
                   {oldIssues.has(i.item) ? "Existing" : "New"}
                 </span>{" "}
                 · {i.item}
@@ -140,7 +147,7 @@ export function HandoffComparison({ current, previous }: { current: Side; previo
               </p>
             ))
           ) : (
-            <p className="text-sm text-green-700">No issues</p>
+            <p className="text-sm text-ok-ink">No issues</p>
           )}
         </div>
         <div className="rounded-lg border p-4">
@@ -148,13 +155,13 @@ export function HandoffComparison({ current, previous }: { current: Side; previo
           {current.damageTags?.length ? (
             <div className="flex flex-wrap gap-2">
               {current.damageTags.map((t) => (
-                <span key={t} className="rounded-full bg-red-50 px-3 py-1 text-xs font-semibold text-red-700">
+                <span key={t} className="rounded-full bg-danger-soft px-3 py-1 text-xs font-semibold text-danger-ink">
                   {t}
                 </span>
               ))}
             </div>
           ) : (
-            <p className="text-sm text-green-700">No damage tagged</p>
+            <p className="text-sm text-ok-ink">No damage tagged</p>
           )}
         </div>
       </div>

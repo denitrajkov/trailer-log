@@ -1,27 +1,151 @@
 @import "tailwindcss";
 
-:root {
+/*
+ * TrailerLog design tokens. Use these utilities everywhere (bg-navy, text-muted, bg-ok-soft, ...)
+ * instead of raw hex values. Every text/background pair below was checked against WCAG AA (4.5:1);
+ * the check lives in scripts/contrast-check.mjs.
+ *
+ *   Brand        navy = primary (sidebar, headings, primary buttons); accent = TrailerLog orange (CTA, active nav, focus, logo)
+ *   Status       ONLY for meaning: ok = In Yard / OK, info = Checked Out, warn = amber, danger = red, rep = Replaced (violet)
+ *                  <status>        brand colour for dots, bars, borders, icons (non-text)
+ *                  <status>-soft   tinted background for pills and rows
+ *                  <status>-ink    dark readable text on the soft background
+ *                  <status>-solid  solid fill that carries white text
+ */
+@theme static {
   --font-sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+
+  /* brand */
+  --color-navy: #0f1e3d;
+  --color-navy-800: #17294d;
+  --color-navy-700: #22386a;
+  --color-accent: #f59e0b;
+  --color-accent-strong: #ea580c;
+  --color-accent-soft: #fff4db;
+  --color-link: #c2410c;
+
+  /* text on the navy surfaces (sidebar, login panel) */
+  --color-on-navy: #c9d3e6;
+  --color-on-navy-muted: #9fb0cf;
+
+  /* text + surfaces */
+  --color-ink: #1e293b;
+  --color-secondary: #475569;
+  --color-muted: #5b6b7f;
+  --color-canvas: #f4f6fa;
+  --color-panel: #f8fafc;
+  --color-tint: #e9eef6;
+  --color-line: #dde3ec;
+
+  /* status */
+  --color-ok: #16a34a;
+  --color-ok-soft: #e7f6ec;
+  --color-ok-line: #a7ddb8;
+  --color-ok-ink: #166534;
+  --color-ok-solid: #15803d;
+
+  --color-info: #2563eb;
+  --color-info-soft: #e8f0fe;
+  --color-info-line: #afc8fa;
+  --color-info-ink: #1d4ed8;
+  --color-info-solid: #2563eb;
+
+  --color-warn: #d97706;
+  --color-warn-soft: #fef3c7;
+  --color-warn-line: #f5cf85;
+  --color-warn-ink: #92400e;
+  --color-warn-solid: #b45309;
+
+  --color-danger: #dc2626;
+  --color-danger-soft: #fdecec;
+  --color-danger-line: #f5b5b5;
+  --color-danger-ink: #b91c1c;
+  --color-danger-solid: #dc2626;
+
+  --color-rep: #7c3aed;
+  --color-rep-soft: #f1eafe;
+  --color-rep-line: #cdb8f7;
+  --color-rep-ink: #5b21b6;
+  --color-rep-solid: #7c3aed;
 }
 
 * {
   box-sizing: border-box;
 }
+@layer base {
+  *,
+  ::before,
+  ::after {
+    border-color: var(--color-line);
+  }
+}
 html {
-  background: #f6f7f9;
+  background: var(--color-canvas);
 }
 body {
   margin: 0;
   font-family: var(--font-sans);
+  color: var(--color-ink);
+  background: var(--color-canvas);
+  -webkit-font-smoothing: antialiased;
 }
-button,
-a,
-input,
-select,
-textarea {
-  font: inherit;
+@layer base {
+  button,
+  a,
+  input,
+  select,
+  textarea {
+    font: inherit;
+  }
 }
 button,
 a {
   cursor: pointer;
+}
+
+/* keyboard focus: orange ring everywhere */
+:where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+input:focus,
+select:focus,
+textarea:focus {
+  border-color: var(--color-accent);
+}
+
+/* shared table look: tinted header, zebra rows, hover highlight (utilities on a row still win) */
+@layer components {
+  thead {
+    background: var(--color-tint);
+  }
+  thead th {
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--color-secondary);
+    white-space: nowrap;
+  }
+  tbody tr:nth-child(even) {
+    background: var(--color-panel);
+  }
+  tbody tr:hover {
+    background: var(--color-accent-soft);
+  }
+  /* small uppercase label used above values */
+  .label {
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: var(--color-muted);
+  }
+}
+
+@media print {
+  tbody tr:hover {
+    background: transparent;
+  }
 }

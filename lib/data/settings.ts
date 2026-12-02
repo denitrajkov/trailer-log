@@ -21,8 +21,15 @@ export function brakeLevel(lining: number, s: DemoSettings): Level {
   return lining >= s.brakeGreen ? "good" : lining >= s.brakeAmber ? "warn" : "low";
 }
 export const treadClasses: Record<Level, string> = {
-  good: "bg-green-50 border-green-200 text-green-700",
-  warn: "bg-amber-50 border-amber-200 text-amber-700",
-  low: "bg-red-50 border-red-200 text-red-700",
+  good: "bg-ok-soft border-ok-line text-ok-ink",
+  warn: "bg-warn-soft border-warn-line text-warn-ink",
+  low: "bg-danger-soft border-danger-line text-danger-ink",
 };
-export const levelColor: Record<Level, string> = { good: "#2d8062", warn: "#c27b18", low: "#c94e4e" };
+/** status colours for fills/strokes/bars (non-text) */
+export const levelColor: Record<Level, string> = { good: "#16a34a", warn: "#d97706", low: "#dc2626" };
+/** the dark variants of the same colours, safe for text on a white/soft background (WCAG AA) */
+export const levelInk: Record<Level, string> = { good: "#166534", warn: "#92400e", low: "#b91c1c" };
+/** solid fills that carry white text (WCAG AA) */
+export const levelSolid: Record<Level, string> = { good: "#15803d", warn: "#b45309", low: "#dc2626" };
+export const REPLACED_COLOR = "#7c3aed";
+export const REPLACED_INK = "#5b21b6";

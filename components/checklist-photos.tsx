@@ -39,7 +39,7 @@ export function checklistStatus(items: ChecklistItem[], checklist: Record<string
 }
 
 const optionStyle = (o: ChecklistOption, on: boolean) =>
-  on ? (o.issue ? "bg-red-600 text-white" : o.label === "N/A" ? "bg-[#6b7a85] text-white" : "bg-green-600 text-white") : "bg-white text-[#52616b] hover:bg-[#f3f5f6]";
+  on ? (o.issue ? "bg-danger-solid text-white" : o.label === "N/A" ? "bg-muted text-white" : "bg-ok-solid text-white") : "bg-white text-secondary hover:bg-accent-soft";
 
 /**
  * Compact checklist + required-photo grid. The one component behind step 4 of both Check-out and Check-in.
@@ -75,9 +75,9 @@ export function ChecklistPhotosStep({
   const groupSummary = (g: { items: ChecklistItem[] }) => {
     const answered = g.items.filter((i) => checklist[i.label]);
     const issues = answered.filter((i) => !checklist[i.label].ok).length;
-    if (issues) return { text: `${issues} issue${issues === 1 ? "" : "s"}`, tone: "text-red-600" };
-    if (answered.length === g.items.length) return { text: `${g.items.length}/${g.items.length} OK`, tone: "text-green-700" };
-    return { text: `${answered.length}/${g.items.length} answered`, tone: "text-[#87949d]" };
+    if (issues) return { text: `${issues} issue${issues === 1 ? "" : "s"}`, tone: "text-danger-ink" };
+    if (answered.length === g.items.length) return { text: `${g.items.length}/${g.items.length} OK`, tone: "text-ok-ink" };
+    return { text: `${answered.length}/${g.items.length} answered`, tone: "text-muted" };
   };
 
   const choose = (item: ChecklistItem, o: ChecklistOption) => onChecklist({ ...checklist, [item.label]: { ok: !o.issue, value: o.label, note: checklist[item.label]?.note ?? "" } });
@@ -131,7 +131,7 @@ export function ChecklistPhotosStep({
       {/* ---------- checklist ---------- */}
       <div className="flex items-center justify-between gap-2">
         <h2 className="text-xl font-semibold">Checklist</h2>
-        <button onClick={markAllOk} className="h-9 rounded-lg bg-green-600 px-3 text-sm font-semibold text-white" title="Sets every item to OK; items already marked Issue stay as they are">
+        <button onClick={markAllOk} className="h-9 rounded-lg bg-ok-solid px-3 text-sm font-semibold text-white" title="Sets every item to OK; items already marked Issue stay as they are">
           <Check size={14} className="mr-1 inline" />
           Mark all OK
         </button>
@@ -142,7 +142,7 @@ export function ChecklistPhotosStep({
           const isClosed = !!closed[g.name];
           return (
             <section key={g.name} aria-label={g.name} className="border-b last:border-0">
-              <button onClick={() => setClosed({ ...closed, [g.name]: !isClosed })} aria-expanded={!isClosed} className="flex h-10 w-full items-center justify-between bg-[#f6f8f9] px-3 text-left text-sm font-semibold">
+              <button onClick={() => setClosed({ ...closed, [g.name]: !isClosed })} aria-expanded={!isClosed} className="flex h-10 w-full items-center justify-between bg-tint px-3 text-left text-sm font-semibold">
                 <span className="flex items-center gap-1.5" data-testid={`group-${g.name}`}>
                   {isClosed ? <ChevronRight size={15} /> : <ChevronDown size={15} />}
                   <span>
@@ -181,7 +181,7 @@ export function ChecklistPhotosStep({
                               const o = it.options.find((x) => x.label === e.target.value);
                               if (o) choose(it, o);
                             }}
-                            className={`h-9 max-w-[55%] shrink-0 rounded-lg border px-2 text-xs font-semibold ${issue ? "border-red-300 bg-red-50 text-red-700" : a ? "border-green-300 bg-green-50 text-green-800" : "bg-white text-[#52616b]"}`}
+                            className={`h-9 max-w-[55%] shrink-0 rounded-lg border px-2 text-xs font-semibold ${issue ? "border-danger-line bg-danger-soft text-danger-ink" : a ? "border-ok-line bg-ok-soft text-ok-ink" : "bg-white text-secondary"}`}
                           >
                             <option value="">Select…</option>
                             {it.options.map((o) => (
@@ -191,13 +191,13 @@ export function ChecklistPhotosStep({
                         )}
                       </div>
                       {issue && (
-                        <div className="mb-2 rounded-lg bg-red-50/70 p-2.5" data-testid={`issue-${it.label}`}>
+                        <div className="mb-2 rounded-lg bg-danger-soft/70 p-2.5" data-testid={`issue-${it.label}`}>
                           <input
                             aria-label={`${it.label} note`}
                             placeholder="What is wrong? (required)"
                             value={a.note}
                             onChange={(e) => setNote(it, e.target.value)}
-                            className={`h-10 w-full rounded border bg-white px-2 text-sm ${a.note.trim() ? "" : "border-red-400"}`}
+                            className={`h-10 w-full rounded border bg-white px-2 text-sm ${a.note.trim() ? "" : "border-danger-solid"}`}
                           />
                           <div className="mt-2 flex flex-wrap items-center gap-2">
                             <label className="flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border bg-white px-3 text-xs font-medium">
@@ -228,7 +228,7 @@ export function ChecklistPhotosStep({
       {/* ---------- required photos ---------- */}
       <div className="mt-6 flex items-center justify-between">
         <h2 className="text-xl font-semibold">Photos</h2>
-        <span data-testid="photo-progress" className={`text-sm font-semibold ${status.missingPhotos.length ? "text-[#52616b]" : "text-green-700"}`}>
+        <span data-testid="photo-progress" className={`text-sm font-semibold ${status.missingPhotos.length ? "text-secondary" : "text-ok-ink"}`}>
           {status.photosDone} of {status.photosTotal} required photos
         </span>
       </div>
@@ -237,16 +237,16 @@ export function ChecklistPhotosStep({
           const idx = photos.findIndex((p) => p.angle === a);
           const p = idx >= 0 ? photos[idx] : undefined;
           return p ? (
-            <button key={a} onClick={() => setView(idx)} aria-label={`View ${a} photo`} className="relative aspect-square overflow-hidden rounded-lg border border-green-300">
+            <button key={a} onClick={() => setView(idx)} aria-label={`View ${a} photo`} className="relative aspect-square overflow-hidden rounded-lg border border-ok-line">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={p.src} alt={`${a} photo`} className="h-full w-full object-cover" />
-              <span className="absolute right-1 top-1 grid h-5 w-5 place-items-center rounded-full bg-green-600 text-white">
+              <span className="absolute right-1 top-1 grid h-5 w-5 place-items-center rounded-full bg-ok-solid text-white">
                 <Check size={12} />
               </span>
               <span className="absolute inset-x-0 bottom-0 truncate bg-white/90 px-1 py-0.5 text-center text-[10px] font-medium">{a}</span>
             </button>
           ) : (
-            <label key={a} className="flex aspect-square cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border-2 border-dashed bg-[#fafbfc] p-1 text-center text-[#6b7a85] hover:bg-[#f3f5f6]">
+            <label key={a} className="flex aspect-square cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border-2 border-dashed bg-panel p-1 text-center text-muted hover:bg-accent-soft">
               <Camera size={20} />
               <span className="text-[11px] font-medium leading-tight">{a}</span>
               <input type="file" accept="image/*" capture="environment" aria-label={`Photo ${a}`} onChange={(e) => addPhoto(a, e)} className="hidden" />
@@ -260,7 +260,7 @@ export function ChecklistPhotosStep({
             <span className="absolute inset-x-0 bottom-0 truncate bg-white/90 px-1 py-0.5 text-center text-[10px] font-medium">{p.angle.replace(/^Extra:?\s*/, "") || "Extra"}</span>
           </button>
         ))}
-        <label className="flex aspect-square cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border-2 border-dashed border-[#9db7cb] bg-[#f3f7fa] p-1 text-center text-[#27465f] hover:bg-[#e9f1f7]">
+        <label className="flex aspect-square cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border-2 border-dashed border-info-line bg-panel p-1 text-center text-navy hover:bg-info-soft">
           <Plus size={20} />
           <span className="text-[11px] font-semibold leading-tight">Extra photo</span>
           <input type="file" accept="image/*" capture="environment" aria-label="Extra photo" onChange={addExtra} className="hidden" />
@@ -285,12 +285,12 @@ export function ChecklistPhotosStep({
                   onPhotos(photos.filter((_, j) => j !== view));
                   setView(null);
                 }}
-                className="flex h-10 items-center gap-1.5 rounded-lg border border-red-200 px-4 text-sm font-semibold text-red-700"
+                className="flex h-10 items-center gap-1.5 rounded-lg border border-danger-line px-4 text-sm font-semibold text-danger-ink"
               >
                 <Trash2 size={14} />
                 Delete
               </button>
-              <button onClick={() => setView(null)} className="h-10 rounded-lg bg-[#10243e] px-4 text-sm font-semibold text-white">
+              <button onClick={() => setView(null)} className="h-10 rounded-lg bg-navy px-4 text-sm font-semibold text-white">
                 Close
               </button>
             </div>

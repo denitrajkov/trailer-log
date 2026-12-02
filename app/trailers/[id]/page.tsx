@@ -11,6 +11,7 @@ import { canManage, getSession } from "@/lib/data/session";
 import { brakeLevel, getSettings, treadClasses, treadLevel } from "@/lib/data/settings";
 import { TrailerDiagram } from "@/components/trailer-diagram";
 import { lpLabel } from "@/lib/states";
+import { trailerStatusClass } from "@/lib/status";
 import { specLabel } from "@/lib/compare";
 import { withEditReplacements } from "@/lib/tires";
 import { FEATURES } from "@/lib/features";
@@ -44,7 +45,7 @@ function TrailerDetailBody() {
       <>
         <div className="rounded-xl border bg-white p-12 text-center">
           <p className="font-semibold">Trailer not found</p>
-          <button onClick={() => router.push("/trailers")} className="mt-4 text-sm text-[#557087]">
+          <button onClick={() => router.push("/trailers")} className="mt-4 text-sm text-link">
             Back to trailers
           </button>
         </div>
@@ -94,30 +95,30 @@ function TrailerDetailBody() {
 
   return (
     <>
-      <button onClick={() => router.push("/trailers")} className="mb-5 flex items-center gap-2 text-sm text-[#6e7d87]">
+      <button onClick={() => router.push("/trailers")} className="mb-6 flex items-center gap-2 text-sm text-muted">
         <ArrowLeft size={16} />
         Trailers
       </button>
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <div className="flex items-center gap-3">
-            <h1 className="text-[28px] font-semibold text-[#10243e]">{trailer.unit}</h1>
-            <span className="rounded-full bg-[#edf3f8] px-3 py-1 text-xs font-semibold text-[#557087]">{trailer.status}</span>
+            <h1 className="text-[28px] font-bold text-navy">{trailer.unit}</h1>
+            <span className={`rounded-full px-3 py-1 text-xs font-semibold ${trailerStatusClass[trailer.status]}`}>{trailer.status}</span>
           </div>
-          <p className="mt-1 text-sm text-[#87949d]">
+          <p className="mt-1 text-sm text-muted">
             {trailer.make} {trailer.model} · {trailer.year}
             {driver && ` · with ${driver.name}`}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
           {trailer.status === "In Yard" && (
-            <button onClick={() => router.push(`/check-out?trailer=${trailer.id}`)} className="flex items-center gap-2 rounded-lg bg-[#10243e] px-3 py-2 text-sm font-semibold text-white">
+            <button onClick={() => router.push(`/check-out?trailer=${trailer.id}`)} className="flex items-center gap-2 rounded-lg bg-navy px-3 py-2 text-sm font-semibold text-white">
               <ClipboardCheck size={15} />
               Check-out
             </button>
           )}
           {trailer.status === "Checked Out" && (
-            <button onClick={() => router.push(`/check-in?trailer=${trailer.id}`)} className="flex items-center gap-2 rounded-lg bg-[#10243e] px-3 py-2 text-sm font-semibold text-white">
+            <button onClick={() => router.push(`/check-in?trailer=${trailer.id}`)} className="flex items-center gap-2 rounded-lg bg-navy px-3 py-2 text-sm font-semibold text-white">
               <PackageCheck size={15} />
               Check in
             </button>
@@ -128,7 +129,7 @@ function TrailerDetailBody() {
                 <Pencil size={15} />
                 Edit
               </button>
-              <button onClick={() => setRemove(true)} className="flex items-center gap-2 rounded-lg border border-red-100 bg-white px-3 py-2 text-sm text-red-600">
+              <button onClick={() => setRemove(true)} className="flex items-center gap-2 rounded-lg border border-danger-line bg-white px-3 py-2 text-sm text-danger-ink">
                 <Trash2 size={15} />
                 Delete
               </button>
@@ -136,11 +137,11 @@ function TrailerDetailBody() {
           )}
         </div>
       </div>
-      <div className="mt-6 grid gap-5 xl:grid-cols-[1fr_300px]">
-        <div className="space-y-5">
-          <section className="rounded-xl border bg-white p-5">
-            <h2 className="font-semibold">Specifications</h2>
-            <div className="mt-4 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="mt-6 grid gap-6 xl:grid-cols-[1fr_300px]">
+        <div className="space-y-6">
+          <section className="rounded-xl border bg-white p-6">
+            <h2 className="text-lg font-semibold text-navy">Specifications</h2>
+            <div className="mt-4 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
               {[
                 ["Make", trailer.make],
                 ["Model", trailer.model],
@@ -152,24 +153,24 @@ function TrailerDetailBody() {
                 ["Registration", trailer.registrationExpiry || "—"],
               ].map(([k, v]) => (
                 <div key={String(k)}>
-                  <p className="text-xs text-[#929da4]">{k}</p>
-                  <p className="mt-1 break-all text-sm font-semibold">{v}</p>
+                  <p className="label">{k}</p>
+                  <p className={`mt-1 break-all text-sm font-semibold ${k === "VIN" ? "font-mono text-[13px]" : ""}`}>{v}</p>
                 </div>
               ))}
             </div>
-            <p className="mt-5 border-t pt-4 text-sm text-[#71808a]">
-              <b className="text-[#172b3a]">Notes:</b> {trailer.notes || "No special notes"}
+            <p className="mt-6 border-t pt-4 text-sm text-muted">
+              <b className="text-ink">Notes:</b> {trailer.notes || "No special notes"}
             </p>
           </section>
-          <section className="rounded-xl border bg-white p-5">
+          <section className="rounded-xl border bg-white p-6">
             <div className="flex items-center justify-between">
-              <h2 className="font-semibold">Tire readings</h2>
-              <Gauge size={18} className="text-[#87949d]" />
+              <h2 className="text-lg font-semibold text-navy">Tire readings</h2>
+              <Gauge size={18} className="text-muted" />
             </div>
             <div className="mt-4">
               <TrailerDiagram tires={trailer.tires} brakes={trailer.brakes} settings={settings} />
             </div>
-            <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-8">
+            <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-8">
               {trailer.tires.map((t) => {
                 const prev = t.history.length > 1 ? t.history[t.history.length - 2] : undefined;
                 return (
@@ -192,12 +193,12 @@ function TrailerDetailBody() {
                 ))}
               </div>
             )}
-            <p className="mt-3 text-xs text-[#929da4]">
+            <p className="mt-3 text-xs text-muted">
               Green ≥ {settings.greenThreshold}/32 · amber ≥ {settings.amberThreshold}/32 · red below. Brand {trailer.tires[0]?.brand}, size {trailer.tires[0]?.size}.
             </p>
           </section>
-          <section className="rounded-xl border bg-white p-5">
-            <h2 className="font-semibold">Photo gallery</h2>
+          <section className="rounded-xl border bg-white p-6">
+            <h2 className="text-lg font-semibold text-navy">Photo gallery</h2>
             {gallery.length ? (
               <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
                 {gallery.map((p, i) => (
@@ -209,7 +210,7 @@ function TrailerDetailBody() {
                 ))}
               </div>
             ) : (
-              <div className="mt-4 grid h-36 place-items-center rounded-lg border border-dashed bg-[#fafbfc] text-[#929da4]">
+              <div className="mt-4 grid h-36 place-items-center rounded-lg border border-dashed bg-panel text-muted">
                 <div className="text-center">
                   <Camera className="mx-auto" />
                   <p className="mt-2 text-sm">No photos yet. They appear after a check-out or check-in.</p>
@@ -218,52 +219,52 @@ function TrailerDetailBody() {
             )}
           </section>
           {FEATURES.damageReports && damages.length > 0 && (
-            <section className="rounded-xl border bg-white p-5">
+            <section className="rounded-xl border bg-white p-6">
               <h2 className="flex items-center gap-2 font-semibold">
-                <TriangleAlert size={16} className="text-red-600" />
+                <TriangleAlert size={16} className="text-danger-ink" />
                 Damage reports
               </h2>
               <div className="mt-3 space-y-2">
                 {damages.map((d) => (
-                  <button key={d.id} onClick={() => router.push("/damages")} className="flex w-full items-center justify-between rounded-lg border p-3 text-left text-sm hover:bg-[#f7f9fa]">
+                  <button key={d.id} onClick={() => router.push("/damages")} className="flex w-full items-center justify-between rounded-lg border p-3 text-left text-sm hover:bg-accent-soft">
                     <span>
                       <b>{d.id}</b> · {d.title}
                     </span>
-                    <span className="text-xs text-[#87949d]">{d.status}</span>
+                    <span className="text-xs text-muted">{d.status}</span>
                   </button>
                 ))}
               </div>
             </section>
           )}
         </div>
-        <aside className="space-y-5">
-          <section className="rounded-xl border bg-white p-5 text-center">
+        <aside className="space-y-6">
+          <section className="rounded-xl border bg-white p-6 text-center">
             <h2 className="text-left font-semibold">Trailer QR</h2>
             <div className="mx-auto mt-4 w-fit rounded-lg border p-3">
               <QRCodeSVG value={trailerQrValue(trailer.id)} size={150} />
             </div>
             <p className="mt-3 text-sm font-semibold">{trailer.unit}</p>
-            <p className="text-xs text-[#929da4]">Scan at check-out / check-in</p>
+            <p className="text-xs text-muted">Scan at check-out / check-in</p>
             {canEdit && (
-              <button onClick={() => router.push("/qr-labels")} className="mt-3 text-sm text-[#557087] underline">
+              <button onClick={() => router.push("/qr-labels")} className="mt-3 text-sm text-link underline">
                 Print labels
               </button>
             )}
           </section>
-          <section className="rounded-xl border bg-white p-5">
-            <h2 className="font-semibold">Timeline</h2>
+          <section className="rounded-xl border bg-white p-6">
+            <h2 className="text-lg font-semibold text-navy">Timeline</h2>
             <div className="mt-4 max-h-96 space-y-2 overflow-y-auto">
               {timeline.map((e) => (
-                <button key={e.key} onClick={() => e.href && router.push(e.href)} className="flex w-full gap-3 rounded-lg p-2 text-left hover:bg-[#f7f9fa]">
-                  {e.kind === "damage" ? <TriangleAlert size={16} className="mt-0.5 text-red-500" /> : e.kind === "tire" ? <RefreshCw size={16} className="mt-0.5 text-sky-600" /> : <Clock size={16} className="mt-0.5 text-[#8aa0b2]" />}
+                <button key={e.key} onClick={() => e.href && router.push(e.href)} className="flex w-full gap-3 rounded-lg p-2 text-left hover:bg-accent-soft">
+                  {e.kind === "damage" ? <TriangleAlert size={16} className="mt-0.5 text-danger-ink0" /> : e.kind === "tire" ? <RefreshCw size={16} className="mt-0.5 text-rep-ink" /> : <Clock size={16} className="mt-0.5 text-muted" />}
                   <div>
                     <p className="text-sm font-medium">{e.title}</p>
-                    {"detail" in e && e.detail && <p className="text-xs text-sky-800">{e.detail}</p>}
-                    <p className="text-xs text-[#929da4]">{new Date(e.at).toLocaleString("en-US")}</p>
+                    {"detail" in e && e.detail && <p className="text-xs text-rep-ink">{e.detail}</p>}
+                    <p className="text-xs text-muted">{new Date(e.at).toLocaleString("en-US")}</p>
                   </div>
                 </button>
               ))}
-              {!timeline.length && <p className="text-sm text-[#87949d]">No history yet</p>}
+              {!timeline.length && <p className="text-sm text-muted">No history yet</p>}
             </div>
           </section>
         </aside>

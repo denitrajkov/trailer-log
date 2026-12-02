@@ -24,15 +24,15 @@ export function ToastHost() {
         ? Info
         : CheckCircle2;
   return (
-    <div className="fixed bottom-5 right-5 z-[100] flex max-w-sm items-start gap-3 rounded-xl border border-[#dde3e7] bg-white p-4 shadow-xl">
+    <div className="fixed bottom-5 right-5 z-[100] flex max-w-sm items-start gap-3 rounded-xl border border-line bg-white p-4 shadow-xl">
       <Icon
         size={20}
         className={
           toast.tone === "error"
-            ? "text-red-600"
+            ? "text-danger-ink"
             : toast.tone === "info"
-              ? "text-blue-600"
-              : "text-green-600"
+              ? "text-info-ink"
+              : "text-ok-ink"
         }
       />
       <p className="flex-1 text-sm font-medium">{toast.message}</p>

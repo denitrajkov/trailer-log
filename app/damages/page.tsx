@@ -12,9 +12,9 @@ import { Camera, Plus, Search, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 
 const statusClass: Record<DamageReport["status"], string> = {
-  Open: "bg-red-50 text-red-700",
-  "Under review": "bg-amber-50 text-amber-700",
-  Resolved: "bg-green-50 text-green-700",
+  Open: "bg-danger-soft text-danger-ink",
+  "Under review": "bg-warn-soft text-warn-ink",
+  Resolved: "bg-ok-soft text-ok-ink",
 };
 
 export default function DamagesPage() {
@@ -88,19 +88,19 @@ export default function DamagesPage() {
     <Shell>
       <div className="flex items-end justify-between">
         <div>
-          <p className="text-sm text-[#87949d]">Fleet incidents</p>
-          <h1 className="mt-1 text-[28px] font-semibold text-[#10243e]">Damage reports</h1>
+          <p className="text-sm text-muted">Fleet incidents</p>
+          <h1 className="mt-1 text-[28px] font-bold text-navy">Damage reports</h1>
         </div>
-        <button onClick={() => setCreate(true)} className="flex items-center gap-2 rounded-lg bg-[#10243e] px-4 py-2.5 text-sm font-semibold text-white">
+        <button onClick={() => setCreate(true)} className="flex items-center gap-2 rounded-lg bg-navy px-4 py-2.5 text-sm font-semibold text-white">
           <Plus size={16} />
           New report
         </button>
       </div>
-      <div className="mt-6 grid gap-5 lg:grid-cols-[1fr_380px]">
+      <div className="mt-6 grid gap-6 lg:grid-cols-[1fr_380px]">
         <section className="overflow-hidden rounded-xl border bg-white">
           <div className="flex flex-wrap gap-3 border-b p-3">
             <div className="flex h-10 min-w-48 flex-1 items-center gap-2 rounded-lg border px-3">
-              <Search size={16} className="text-[#9aa4aa]" />
+              <Search size={16} className="text-muted" />
               <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search report, trailer or reporter" className="w-full text-sm outline-none" />
             </div>
             <select aria-label="Status filter" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="h-10 rounded-lg border px-3 text-sm">
@@ -118,59 +118,59 @@ export default function DamagesPage() {
                   setSelectedId(r.id);
                   setCost(null);
                 }}
-                className={`flex w-full items-center gap-4 border-b p-4 text-left last:border-0 ${selectedId === r.id ? "bg-[#f4f7fa]" : "hover:bg-[#fafbfc]"}`}
+                className={`flex w-full items-center gap-4 border-b p-4 text-left last:border-0 ${selectedId === r.id ? "bg-panel" : "hover:bg-accent-soft"}`}
               >
-                <div className="grid h-10 w-10 place-items-center rounded-lg bg-[#edf3f8] text-[#557087]">
+                <div className="grid h-10 w-10 place-items-center rounded-lg bg-tint text-link">
                   <Camera size={18} />
                 </div>
                 <div className="flex-1">
                   <p className="font-semibold">{r.title}</p>
-                  <p className="mt-1 text-xs text-[#87949d]">
+                  <p className="mt-1 text-xs text-muted">
                     {unitOf(r.trailerId)} · {r.id} · {r.date}
                   </p>
                 </div>
                 <div className="text-right">
                   <span className={`rounded-full px-2 py-1 text-xs font-semibold ${statusClass[r.status]}`}>{r.status}</span>
-                  <p className="mt-2 text-xs text-[#87949d]">${r.cost.toLocaleString()}</p>
+                  <p className="mt-2 text-xs text-muted">${r.cost.toLocaleString()}</p>
                 </div>
               </button>
             ))
           ) : (
-            <div className="p-12 text-center text-sm text-[#87949d]">No damage reports</div>
+            <div className="p-12 text-center text-sm text-muted">No damage reports</div>
           )}
         </section>
-        <aside className="rounded-xl border bg-white p-5">
+        <aside className="rounded-xl border bg-white p-6">
           {selected ? (
             <>
               <div className="flex items-start justify-between">
                 <div>
-                  <p className="text-xs text-[#87949d]">
+                  <p className="text-xs text-muted">
                     {selected.id} · reported by {selected.reportedBy} · {selected.date}
                   </p>
                   <h2 className="mt-1 text-lg font-semibold">{selected.title}</h2>
                 </div>
                 {manager && (
-                  <button aria-label="Delete report" onClick={() => setRemove(selected)} className="text-red-600">
+                  <button aria-label="Delete report" onClick={() => setRemove(selected)} className="text-danger-ink">
                     <Trash2 size={16} />
                   </button>
                 )}
               </div>
-              <p className="mt-4 text-sm text-[#667680]">{selected.description}</p>
-              <div className="mt-5 grid grid-cols-2 gap-3">
-                <label className="rounded-lg bg-[#f7f9fa] p-3 text-xs text-[#87949d]">
+              <p className="mt-4 text-sm text-secondary">{selected.description}</p>
+              <div className="mt-6 grid grid-cols-2 gap-3">
+                <label className="rounded-lg bg-panel p-3 text-xs text-muted">
                   Severity
                   <select
                     disabled={!manager}
                     value={selected.severity}
                     onChange={(e) => patch(selected, { severity: e.target.value as DamageReport["severity"] }, "Damage severity changed", `${selected.id} → ${e.target.value}`)}
-                    className="mt-1 w-full bg-transparent text-base font-semibold text-[#172b3a]"
+                    className="mt-1 w-full bg-transparent text-base font-semibold text-ink"
                   >
                     <option>Low</option>
                     <option>Medium</option>
                     <option>High</option>
                   </select>
                 </label>
-                <label className="rounded-lg bg-[#f7f9fa] p-3 text-xs text-[#87949d]">
+                <label className="rounded-lg bg-panel p-3 text-xs text-muted">
                   Cost estimate ($)
                   <input
                     disabled={!manager}
@@ -182,11 +182,11 @@ export default function DamagesPage() {
                       if (cost !== null && Number(cost) !== selected.cost) patch(selected, { cost: Math.max(0, Number(cost) || 0) }, "Damage estimate changed", `${selected.id} → $${Number(cost) || 0}`);
                       setCost(null);
                     }}
-                    className="mt-1 w-full bg-transparent text-base font-semibold text-[#172b3a]"
+                    className="mt-1 w-full bg-transparent text-base font-semibold text-ink"
                   />
                 </label>
               </div>
-              <label className="mt-5 block text-sm font-medium">
+              <label className="mt-6 block text-sm font-medium">
                 Status
                 <select
                   disabled={!manager}
@@ -199,10 +199,10 @@ export default function DamagesPage() {
                   <option>Resolved</option>
                 </select>
               </label>
-              {!manager && <p className="mt-2 text-xs text-[#87949d]">Only dispatchers and admins can change status or estimates.</p>}
+              {!manager && <p className="mt-2 text-xs text-muted">Only dispatchers and admins can change status or estimates.</p>}
               {linked && (
-                <div className="mt-5">
-                  <button onClick={() => router.push(`/handoffs/${linked.id}`)} className="text-sm font-semibold text-[#557087] underline">
+                <div className="mt-6">
+                  <button onClick={() => router.push(`/handoffs/${linked.id}`)} className="text-sm font-semibold text-link underline">
                     From {linked.type} {linked.id}
                   </button>
                   {!!linkedPhotos.length && (
@@ -215,12 +215,12 @@ export default function DamagesPage() {
                   )}
                 </div>
               )}
-              <button onClick={() => router.push(`/trailers/${selected.trailerId}`)} className="mt-5 w-full rounded-lg border py-2 text-sm">
+              <button onClick={() => router.push(`/trailers/${selected.trailerId}`)} className="mt-6 w-full rounded-lg border py-2 text-sm">
                 Open trailer {unitOf(selected.trailerId)}
               </button>
             </>
           ) : (
-            <div className="grid h-full min-h-60 place-items-center text-center text-sm text-[#87949d]">
+            <div className="grid h-full min-h-60 place-items-center text-center text-sm text-muted">
               <div>
                 <Camera className="mx-auto" />
                 <p className="mt-2">Select a report to review</p>
@@ -230,7 +230,7 @@ export default function DamagesPage() {
         </aside>
       </div>
       {create && (
-        <div className="fixed inset-0 z-[70] grid place-items-center overflow-y-auto bg-[#10243e]/30 p-4">
+        <div className="fixed inset-0 z-[70] grid place-items-center overflow-y-auto bg-navy/30 p-4">
           <div className="w-full max-w-md rounded-xl bg-white p-6">
             <h2 className="text-lg font-semibold">New damage report</h2>
             <label className="mt-4 block text-sm font-medium">
@@ -271,7 +271,7 @@ export default function DamagesPage() {
               <button onClick={() => setCreate(false)} className="rounded-lg border px-4 py-2 text-sm">
                 Cancel
               </button>
-              <button onClick={add} className="rounded-lg bg-[#10243e] px-4 py-2 text-sm font-semibold text-white">
+              <button onClick={add} className="rounded-lg bg-navy px-4 py-2 text-sm font-semibold text-white">
                 Create
               </button>
             </div>

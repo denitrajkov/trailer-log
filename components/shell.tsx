@@ -40,7 +40,7 @@ const noop = () => () => {};
  */
 export function Shell({ children }: { children: React.ReactNode }) {
   const mounted = useSyncExternalStore(noop, () => true, () => false);
-  if (!mounted) return <div className="min-h-screen bg-[#f6f7f9]" />;
+  if (!mounted) return <div className="min-h-screen bg-canvas" />;
   return <ShellInner>{children}</ShellInner>;
 }
 
@@ -62,7 +62,7 @@ function ShellInner({ children }: { children: React.ReactNode }) {
     }
   }, [session, allowed, router]);
 
-  if (!session || !allowed) return <div className="min-h-screen bg-[#f6f7f9]" />;
+  if (!session || !allowed) return <div className="min-h-screen bg-canvas" />;
 
   const q = query.trim().toLowerCase();
   const results = q
@@ -82,21 +82,21 @@ function ShellInner({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <div className="min-h-screen bg-[#f6f7f9] text-[#172b3a]">
+    <div className="min-h-screen bg-canvas text-ink">
       {open && <div className="fixed inset-0 z-40 bg-black/30 lg:hidden" onClick={() => setOpen(false)} />}
       <aside
-        className={`fixed inset-y-0 left-0 z-50 w-[248px] border-r border-[#e7e9ec] bg-white transition-transform lg:translate-x-0 print:hidden ${open ? "translate-x-0" : "-translate-x-full"}`}
+        className={`fixed inset-y-0 left-0 z-50 w-[248px] bg-navy text-on-navy transition-transform lg:translate-x-0 print:hidden ${open ? "translate-x-0" : "-translate-x-full"}`}
       >
         <div className="flex h-[72px] items-center justify-between px-6">
-          <Brand />
-          <button className="lg:hidden" aria-label="Close menu" onClick={() => setOpen(false)}>
+          <Brand tone="dark" />
+          <button className="text-on-navy lg:hidden" aria-label="Close menu" onClick={() => setOpen(false)}>
             <X size={20} />
           </button>
         </div>
         <nav className="h-[calc(100vh-160px)] overflow-y-auto px-3 py-1">
           {visibleGroups.map((g) => (
             <div key={g.label} className="mb-3">
-              <p className="px-3 pb-1 pt-2 text-[10px] font-semibold uppercase tracking-wider text-[#9aa5ad]">{g.label}</p>
+              <p className="px-3 pb-1 pt-3 text-[10px] font-semibold uppercase tracking-[0.14em] text-on-navy-muted">{g.label}</p>
               {g.items.map(([label, href, Icon]) => {
                 const active = pathname === href || pathname.startsWith(`${href}/`);
                 return (
@@ -104,9 +104,10 @@ function ShellInner({ children }: { children: React.ReactNode }) {
                     key={href}
                     href={href}
                     onClick={() => setOpen(false)}
-                    className={`mb-1 flex h-10 items-center gap-3 rounded-lg px-3 text-[14px] font-medium transition hover:bg-[#edf3f8] hover:text-[#15324d] ${active ? "bg-[#edf3f8] text-[#15324d]" : "text-[#667580]"}`}
+                    aria-current={active ? "page" : undefined}
+                    className={`relative mb-1 flex h-10 items-center gap-3 rounded-lg px-3 text-[14px] font-medium transition hover:bg-navy-800 hover:text-white ${active ? "bg-navy-700 text-white before:absolute before:inset-y-1.5 before:left-0 before:w-1 before:rounded-full before:bg-accent" : "text-on-navy"}`}
                   >
-                    <Icon size={18} />
+                    <Icon size={18} className={active ? "text-accent" : ""} />
                     {label}
                   </Link>
                 );
@@ -114,26 +115,26 @@ function ShellInner({ children }: { children: React.ReactNode }) {
             </div>
           ))}
         </nav>
-        <div className="absolute bottom-0 left-0 right-0 border-t p-4">
+        <div className="absolute bottom-0 left-0 right-0 border-t border-white/10 p-4">
           <div className="flex items-center gap-3 p-2">
-            <div className="grid h-9 w-9 place-items-center rounded-full bg-[#dfe8ef] text-xs font-bold">{session.initials}</div>
+            <div className="grid h-9 w-9 place-items-center rounded-full bg-accent text-xs font-bold text-navy">{session.initials}</div>
             <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-semibold">{session.name}</p>
-              <p className="text-xs text-[#86929b]">{session.role}</p>
+              <p className="truncate text-sm font-semibold text-white">{session.name}</p>
+              <p className="text-xs text-on-navy-muted">{session.role}</p>
             </div>
-            <button onClick={logout} aria-label="Log out" title="Log out" className="rounded-lg p-2 text-[#b44b4b] hover:bg-[#fff4f4]">
+            <button onClick={logout} aria-label="Log out" title="Log out" className="rounded-lg p-2 text-on-navy hover:bg-navy-800 hover:text-white">
               <LogOut size={16} />
             </button>
           </div>
         </div>
       </aside>
       <div className="lg:pl-[248px] print:pl-0">
-        <header className="sticky top-0 z-30 flex h-[72px] items-center justify-between gap-3 border-b border-[#e7e9ec] bg-white/95 px-5 backdrop-blur lg:px-8 print:hidden">
+        <header className="sticky top-0 z-30 flex h-[72px] items-center justify-between gap-3 border-b border-line bg-white/95 px-6 backdrop-blur lg:px-8 print:hidden">
           <button className="lg:hidden" aria-label="Open menu" onClick={() => setOpen(true)}>
             <Menu size={22} />
           </button>
           <div className="relative hidden w-[360px] md:block">
-            <div className="flex items-center gap-2 rounded-lg border border-[#e3e7ea] bg-[#fafbfc] px-3 py-2 text-sm">
+            <div className="flex items-center gap-2 rounded-lg border border-line bg-panel px-3 py-2 text-sm">
               <Search size={16} />
               <input
                 value={query}
@@ -152,19 +153,19 @@ function ShellInner({ children }: { children: React.ReactNode }) {
                         router.push(`/trailers/${t.id}`);
                         setQuery("");
                       }}
-                      className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left hover:bg-[#f5f7f8]"
+                      className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left hover:bg-accent-soft"
                     >
                       <div>
                         <p className="text-sm font-semibold">{t.unit}</p>
-                        <p className="text-xs text-[#8a969f]">
+                        <p className="text-xs text-muted">
                           {t.make} · {t.plate}
                         </p>
                       </div>
-                      <span className="text-xs text-[#8a969f]">{t.status}</span>
+                      <span className="text-xs text-muted">{t.status}</span>
                     </button>
                   ))
                 ) : (
-                  <p className="p-3 text-sm text-[#8a969f]">No matching trailers</p>
+                  <p className="p-3 text-sm text-muted">No matching trailers</p>
                 )}
               </div>
             )}
@@ -172,14 +173,14 @@ function ShellInner({ children }: { children: React.ReactNode }) {
           <div className="relative ml-auto flex items-center gap-3">
             <div className="hidden text-right sm:block">
               <p className="text-sm font-semibold">{session.name}</p>
-              <p className="text-xs text-[#87939c]">
+              <p className="text-xs text-muted">
                 {settings.companyName} · {session.role}
               </p>
             </div>
             <button
               onClick={() => setProfileOpen(!profileOpen)}
               aria-label="Account menu"
-              className="grid h-9 w-9 place-items-center rounded-full bg-[#10243e] text-xs font-bold text-white"
+              className="grid h-9 w-9 place-items-center rounded-full bg-navy text-xs font-bold text-white ring-2 ring-accent"
             >
               {session.initials}
             </button>
@@ -187,11 +188,11 @@ function ShellInner({ children }: { children: React.ReactNode }) {
               <div className="absolute right-0 top-12 w-60 rounded-lg border bg-white p-2 shadow-xl">
                 <div className="px-3 py-2">
                   <p className="text-xs font-semibold">{session.email}</p>
-                  <p className="mt-1 text-xs text-[#8a969f]">
+                  <p className="mt-1 text-xs text-muted">
                     {settings.companyName} · {settings.location}
                   </p>
                 </div>
-                <button onClick={logout} className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-sm text-[#b44b4b] hover:bg-[#fff4f4]">
+                <button onClick={logout} className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-sm text-danger-ink hover:bg-danger-soft">
                   <LogOut size={15} />
                   Logout
                 </button>
@@ -199,7 +200,7 @@ function ShellInner({ children }: { children: React.ReactNode }) {
             )}
           </div>
         </header>
-        <main className="p-5 lg:p-8 print:p-0">{children}</main>
+        <main className="p-6 lg:p-8 print:p-0">{children}</main>
       </div>
     </div>
   );

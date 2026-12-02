@@ -67,20 +67,20 @@ export default function DriversPage() {
     <Shell>
       <div className="flex items-end justify-between">
         <div>
-          <p className="text-sm text-[#87949d]">People</p>
-          <h1 className="mt-1 text-[28px] font-semibold text-[#10243e]">
-            Drivers <span className="text-base font-normal text-[#96a1a8]">({drivers.length})</span>
+          <p className="text-sm text-muted">People</p>
+          <h1 className="mt-1 text-[28px] font-bold text-navy">
+            Drivers <span className="text-base font-normal text-muted">({drivers.length})</span>
           </h1>
         </div>
-        <button onClick={() => openForm(null)} className="flex items-center gap-2 rounded-lg bg-[#10243e] px-4 py-2.5 text-sm font-semibold text-white">
+        <button onClick={() => openForm(null)} className="flex items-center gap-2 rounded-lg bg-navy px-4 py-2.5 text-sm font-semibold text-white">
           <Plus size={16} />
           Add driver
         </button>
       </div>
-      <div className="mt-6 grid gap-5 lg:grid-cols-[1fr_360px]">
+      <div className="mt-6 grid gap-6 lg:grid-cols-[1fr_360px]">
         <section className="overflow-hidden rounded-xl border bg-white">
           <div className="flex h-14 items-center gap-2 border-b px-4">
-            <Search size={16} className="text-[#9aa4aa]" />
+            <Search size={16} className="text-muted" />
             <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name or phone" className="w-full text-sm outline-none" />
           </div>
           <div className="max-h-[640px] overflow-y-auto">
@@ -92,47 +92,47 @@ export default function DriversPage() {
                     setSelectedId(d.id);
                     setShowAll(false);
                   }}
-                  className={`flex w-full items-center gap-3 border-b p-4 text-left last:border-0 ${selectedId === d.id ? "bg-[#f4f7fa]" : "hover:bg-[#fafbfc]"}`}
+                  className={`flex w-full items-center gap-3 border-b p-4 text-left last:border-0 ${selectedId === d.id ? "bg-panel" : "hover:bg-accent-soft"}`}
                 >
-                  <div className="grid h-10 w-10 place-items-center rounded-full bg-[#dfe8ef] text-xs font-bold">{d.initials}</div>
+                  <div className="grid h-10 w-10 place-items-center rounded-full bg-tint text-xs font-bold">{d.initials}</div>
                   <div className="flex-1">
                     <p className="font-semibold">{d.name}</p>
-                    <p className="mt-1 flex items-center gap-1 text-xs text-[#87949d]">
+                    <p className="mt-1 flex items-center gap-1 text-xs text-muted">
                       <Phone size={12} />
                       {d.phone}
                       {d.currentTrailerId && <span className="ml-2">· {unitOf(d.currentTrailerId)}</span>}
                     </p>
                   </div>
-                  <span className={`rounded-full px-2 py-1 text-xs ${d.status === "Active" ? "bg-green-50 text-green-700" : "bg-[#edf0f2] text-[#6f7b82]"}`}>{d.status}</span>
+                  <span className={`rounded-full px-2 py-1 text-xs ${d.status === "Active" ? "bg-ok-soft text-ok-ink" : "bg-tint text-secondary"}`}>{d.status}</span>
                 </button>
               ))
             ) : (
-              <div className="p-12 text-center text-sm text-[#87949d]">No drivers found</div>
+              <div className="p-12 text-center text-sm text-muted">No drivers found</div>
             )}
           </div>
         </section>
-        <aside className="rounded-xl border bg-white p-5">
+        <aside className="rounded-xl border bg-white p-6">
           {selected ? (
             <>
               <div className="flex items-start justify-between">
                 <div className="flex gap-3">
-                  <div className="grid h-12 w-12 place-items-center rounded-full bg-[#dfe8ef] font-bold">{selected.initials}</div>
+                  <div className="grid h-12 w-12 place-items-center rounded-full bg-tint font-bold">{selected.initials}</div>
                   <div>
                     <h2 className="text-lg font-semibold">{selected.name}</h2>
-                    <p className="text-xs text-[#87949d]">{selected.status}</p>
+                    <p className="text-xs text-muted">{selected.status}</p>
                   </div>
                 </div>
                 <div className="flex gap-1">
-                  <button aria-label="Edit driver" onClick={() => openForm(selected)} className="rounded p-2 hover:bg-[#edf3f8]">
+                  <button aria-label="Edit driver" onClick={() => openForm(selected)} className="rounded p-2 hover:bg-tint">
                     <Pencil size={15} />
                   </button>
-                  <button aria-label="Delete driver" onClick={() => setRemove(selected)} className="rounded p-2 text-red-600 hover:bg-red-50">
+                  <button aria-label="Delete driver" onClick={() => setRemove(selected)} className="rounded p-2 text-danger-ink hover:bg-danger-soft">
                     <Trash2 size={15} />
                   </button>
                 </div>
               </div>
-              <div className="mt-5 rounded-lg bg-[#f7f9fa] p-4">
-                <p className="text-xs text-[#87949d]">Current trailer</p>
+              <div className="mt-6 rounded-lg bg-panel p-4">
+                <p className="text-xs text-muted">Current trailer</p>
                 {selected.currentTrailerId ? (
                   <button onClick={() => router.push(`/trailers/${selected.currentTrailerId}`)} className="mt-1 flex items-center gap-2 font-semibold underline">
                     <Truck size={16} />
@@ -145,23 +145,23 @@ export default function DriversPage() {
                   </p>
                 )}
               </div>
-              <p className="mt-5 text-sm">
+              <p className="mt-6 text-sm">
                 <b>Phone:</b> {selected.phone}
               </p>
-              <div className="mt-5">
-                <p className="text-xs font-semibold text-[#87949d]">Handoff history ({history.length})</p>
+              <div className="mt-6">
+                <p className="text-xs font-semibold text-muted">Handoff history ({history.length})</p>
                 <div className="mt-2 space-y-2">
                   {(showAll ? history : history.slice(0, 8)).map((h) => (
-                    <button key={h.id} onClick={() => router.push(`/handoffs/${h.id}`)} className="flex w-full justify-between rounded-lg border p-3 text-left text-sm hover:bg-[#f7f9fa]">
+                    <button key={h.id} onClick={() => router.push(`/handoffs/${h.id}`)} className="flex w-full justify-between rounded-lg border p-3 text-left text-sm hover:bg-accent-soft">
                       <span>
                         <b>{h.type}</b> · {unitOf(h.trailerId) || h.trailerId}
                       </span>
-                      <span className="text-xs text-[#87949d]">{new Date(h.date).toLocaleDateString("en-US")}</span>
+                      <span className="text-xs text-muted">{new Date(h.date).toLocaleDateString("en-US")}</span>
                     </button>
                   ))}
-                  {!history.length && <p className="text-sm text-[#87949d]">No handoffs yet</p>}
+                  {!history.length && <p className="text-sm text-muted">No handoffs yet</p>}
                   {history.length > 8 && (
-                    <button onClick={() => setShowAll(!showAll)} className="text-sm text-[#557087] underline">
+                    <button onClick={() => setShowAll(!showAll)} className="text-sm text-link underline">
                       {showAll ? "Show fewer" : `Show all ${history.length}`}
                     </button>
                   )}
@@ -169,12 +169,12 @@ export default function DriversPage() {
               </div>
             </>
           ) : (
-            <div className="grid h-64 place-items-center text-sm text-[#87949d]">Select a driver</div>
+            <div className="grid h-64 place-items-center text-sm text-muted">Select a driver</div>
           )}
         </aside>
       </div>
       {form !== false && (
-        <div className="fixed inset-0 z-[70] grid place-items-center bg-[#10243e]/30 p-4">
+        <div className="fixed inset-0 z-[70] grid place-items-center bg-navy/30 p-4">
           <div className="w-full max-w-md rounded-xl bg-white p-6">
             <h2 className="text-lg font-semibold">{form ? "Edit driver" : "Add driver"}</h2>
             <label className="mt-4 block text-sm font-medium">
@@ -196,7 +196,7 @@ export default function DriversPage() {
               <button onClick={() => setForm(false)} className="rounded-lg border px-4 py-2 text-sm">
                 Cancel
               </button>
-              <button onClick={save} className="rounded-lg bg-[#10243e] px-4 py-2 text-sm font-semibold text-white">
+              <button onClick={save} className="rounded-lg bg-navy px-4 py-2 text-sm font-semibold text-white">
                 Save driver
               </button>
             </div>

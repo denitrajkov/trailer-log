@@ -13,7 +13,7 @@ export function GeoMap({ lat, lng }: { lat: number; lng: number }) {
       if (cancelled || !ref.current) return;
       map = L.map(ref.current, { scrollWheelZoom: false }).setView([lat, lng], 15);
       L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap contributors" }).addTo(map);
-      L.circleMarker([lat, lng], { radius: 9, color: "#10243e", weight: 3, fillColor: "#f59e0b", fillOpacity: 0.9 }).addTo(map);
+      L.circleMarker([lat, lng], { radius: 9, color: "#0f1e3d", weight: 3, fillColor: "#f59e0b", fillOpacity: 0.9 }).addTo(map);
     });
     return () => {
       cancelled = true;

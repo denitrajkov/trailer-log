@@ -29,7 +29,7 @@ export function SignaturePad({ label, value, onChange }: { label: string; value:
     const { x, y } = pos(e);
     ctx.lineWidth = 3;
     ctx.lineCap = "round";
-    ctx.strokeStyle = "#10243e";
+    ctx.strokeStyle = "#0f1e3d";
     ctx.beginPath();
     ctx.moveTo(x, y);
     ctx.lineTo(x + 0.1, y + 0.1);
@@ -57,7 +57,7 @@ export function SignaturePad({ label, value, onChange }: { label: string; value:
     <div>
       <div className="mb-2 flex justify-between">
         <p className="text-sm font-semibold">{label}</p>
-        <button type="button" onClick={clear} className="text-xs text-[#557087]">
+        <button type="button" onClick={clear} className="text-xs text-link">
           Clear
         </button>
       </div>

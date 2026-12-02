@@ -30,13 +30,13 @@ export default function AuditPage() {
   return (
     <Shell>
       <div>
-        <p className="text-sm text-[#87949d]">Security</p>
-        <h1 className="mt-1 text-[28px] font-semibold text-[#10243e]">Audit log</h1>
+        <p className="text-sm text-muted">Security</p>
+        <h1 className="mt-1 text-[28px] font-bold text-navy">Audit log</h1>
       </div>
       <div className="mt-6 rounded-xl border bg-white">
         <div className="flex flex-wrap items-center gap-3 border-b p-3">
           <div className="flex h-10 min-w-56 flex-1 items-center gap-2 rounded-lg border px-3">
-            <Search size={16} className="text-[#87949d]" />
+            <Search size={16} className="text-muted" />
             <input
               value={q}
               onChange={(e) => {
@@ -79,30 +79,30 @@ export default function AuditPage() {
         {rows.length ? (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
-              <thead className="border-b bg-[#fafbfc] text-xs text-[#87949d]">
+              <thead className="border-b bg-panel text-xs text-muted">
                 <tr>
-                  <th className="px-5 py-3">Time</th>
+                  <th className="px-6 py-3">Time</th>
                   <th>User</th>
                   <th>Action</th>
-                  <th className="px-5">Details</th>
+                  <th className="px-6">Details</th>
                 </tr>
               </thead>
               <tbody>
                 {rows.map((e) => (
-                  <tr key={e.id} onClick={() => e.href && router.push(e.href)} className={`border-b last:border-0 ${e.href ? "cursor-pointer hover:bg-[#f7f9fa]" : ""}`}>
-                    <td className="whitespace-nowrap px-5 py-4 text-[#87949d]">{e.timestamp}</td>
+                  <tr key={e.id} onClick={() => e.href && router.push(e.href)} className={`border-b last:border-0 ${e.href ? "cursor-pointer hover:bg-accent-soft" : ""}`}>
+                    <td className="whitespace-nowrap px-6 py-4 text-muted">{e.timestamp}</td>
                     <td className="font-semibold">{e.userName}</td>
                     <td>{e.action}</td>
-                    <td className="px-5 text-[#87949d]">{e.detail}</td>
+                    <td className="px-6 text-muted">{e.detail}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
         ) : (
-          <div className="p-12 text-center text-sm text-[#87949d]">No audit events found</div>
+          <div className="p-12 text-center text-sm text-muted">No audit events found</div>
         )}
-        <div className="flex items-center justify-between border-t px-5 py-3 text-sm text-[#87949d]">
+        <div className="flex items-center justify-between border-t px-6 py-3 text-sm text-muted">
           <span>
             {filtered.length} event{filtered.length === 1 ? "" : "s"} · page {current} / {pages}
           </span>

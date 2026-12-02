@@ -2,11 +2,11 @@
 import { useCallback, useEffect, useState } from "react";
 import { data, write } from "@/lib/data/storage";
 import type { BrakeReading, ChecklistAnswer, Customer, Handoff, RentalInfo, TireEvent, TireReading, Trailer } from "@/lib/data/types";
-import { Camera, Check, ChevronLeft, ChevronRight, Download, QrCode, Search, TriangleAlert, Video, X } from "lucide-react";
+import { ClipboardCheck, PackageCheck, Camera, Check, ChevronLeft, ChevronRight, Download, QrCode, Search, TriangleAlert, Video, X } from "lucide-react";
 import { getSession } from "@/lib/data/session";
 import { useRouter, useSearchParams } from "next/navigation";
 import { audit, toast } from "@/lib/data/actions";
-import { brakeLevel, getSettings, levelColor, treadClasses, treadLevel } from "@/lib/data/settings";
+import { brakeLevel, getSettings, levelColor, levelInk, levelSolid, treadClasses, treadLevel } from "@/lib/data/settings";
 import { BRAKE_POSITIONS } from "@/lib/data/defaults";
 import { localDateTimeInput, newId, nowMs } from "@/lib/data/ids";
 import { parseTrailerQr } from "@/lib/data/qr";
@@ -414,9 +414,9 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
     4: "Mark anything that is not OK and take the required photos.",
     5: "Review the summary, then collect the driver's and staff signatures and save.",
   };
-  const btn = "flex h-12 items-center justify-center gap-2 rounded-lg px-5 text-sm font-semibold";
+  const btn = "flex h-12 items-center justify-center gap-2 rounded-lg px-6 text-sm font-semibold";
   const input = "mt-1 h-12 w-full rounded-lg border px-3 font-normal sm:h-11";
-  const readonly = "mt-1 flex min-h-11 w-full items-center rounded-lg border bg-[#f7f9fa] px-3 py-2 text-sm text-[#52616b]";
+  const readonly = "mt-1 flex min-h-11 w-full items-center rounded-lg border bg-panel px-3 py-2 text-sm text-secondary";
   const trailerList = trailers
     .filter((t) => eligible(t) && `${t.unit} ${t.vin} ${t.plate}`.toLowerCase().includes(query.trim().toLowerCase()))
     .sort((a, b) => a.unit.localeCompare(b.unit))
@@ -428,27 +428,44 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
 
   return (
     <div className="mx-auto max-w-4xl pb-24">
-      <div className="mb-6 flex items-center gap-2">
-        {stepNames.map((l, i) => (
-          <div key={l} className="flex flex-1 items-center">
-            <div className="flex flex-col items-center gap-1">
-              <div className={`grid h-8 w-8 place-items-center rounded-full text-xs font-bold ${step >= i + 1 ? "bg-[#10243e] text-white" : "bg-[#e7eaed] text-[#87949d]"}`}>
-                {step > i + 1 ? <Check size={14} /> : i + 1}
-              </div>
-              <span className="hidden text-[10px] text-[#87949d] sm:block">{l}</span>
-            </div>
-            {i < stepNames.length - 1 && <div className={`mx-1 h-px flex-1 ${step > i + 1 ? "bg-[#10243e]" : "bg-[#e7eaed]"}`} />}
+      <div data-testid="flow-strip" data-flow={isIn ? "check-in" : "check-out"} className={`mb-6 flex items-center justify-between gap-3 rounded-xl px-5 py-3 text-white shadow-sm ${isIn ? "bg-ok-solid" : "bg-info-solid"}`}>
+        <div className="flex items-center gap-3">
+          <span className="grid h-8 w-8 place-items-center rounded-full bg-white/20">{isIn ? <PackageCheck size={17} /> : <ClipboardCheck size={17} />}</span>
+          <div>
+            <p className="text-sm font-bold tracking-wide">{isIn ? "CHECK-IN" : "CHECK-OUT"}</p>
+            <p className="text-xs text-white">{isIn ? "Receiving a rented trailer back" : "Renting a trailer out"}</p>
           </div>
-        ))}
+        </div>
+        {trailer && <span className={`rounded-full bg-white px-3 py-1 text-sm font-bold ${isIn ? "text-ok-ink" : "text-info-ink"}`}>{trailer.unit}</span>}
       </div>
-      <p className="mb-3 rounded-lg bg-[#edf3f8] px-4 py-2.5 text-sm text-[#27465f]" data-testid="helper">
+      <ol className="mb-6 flex items-center gap-2" aria-label="Progress">
+        {stepNames.map((l, i) => {
+          const done = step > i + 1;
+          const current = step === i + 1;
+          return (
+            <li key={l} className="flex flex-1 items-center" aria-current={current ? "step" : undefined}>
+              <div className="flex flex-col items-center gap-1">
+                <div
+                  data-state={done ? "done" : current ? "current" : "upcoming"}
+                  className={`grid h-8 w-8 place-items-center rounded-full text-xs font-bold ${done ? "bg-ok-solid text-white" : current ? "bg-accent text-navy ring-4 ring-accent/25" : "bg-line text-secondary"}`}
+                >
+                  {done ? <Check size={15} strokeWidth={3} /> : i + 1}
+                </div>
+                <span className={`hidden text-[11px] font-medium sm:block ${current ? "text-navy" : done ? "text-ok-ink" : "text-muted"}`}>{l}</span>
+              </div>
+              {i < stepNames.length - 1 && <div className={`mx-1 h-0.5 flex-1 rounded ${done ? "bg-ok" : "bg-line"}`} />}
+            </li>
+          );
+        })}
+      </ol>
+      <p className="mb-3 rounded-lg border border-info-line bg-info-soft px-4 py-2.5 text-sm text-navy" data-testid="helper">
         <b>Step {step} of 5:</b> {helper[step]}
       </p>
-      <div className="rounded-xl border bg-white p-5 sm:p-7">
+      <div className="rounded-xl border bg-white p-6 sm:p-8">
         {step === 1 && (
           <div>
             <h2 className="text-xl font-semibold">Select or scan trailer</h2>
-            <div className="mt-5 flex flex-col gap-2 sm:flex-row">
+            <div className="mt-6 flex flex-col gap-2 sm:flex-row">
               <button onClick={() => setScanning(!scanning)} className={`${btn} border sm:flex-1`}>
                 <QrCode size={18} />
                 {scanning ? "Stop scanning" : "Scan QR label"}
@@ -464,17 +481,17 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
                 <button
                   key={t.id}
                   onClick={() => selectTrailer(t)}
-                  className={`mb-2 flex w-full items-center justify-between rounded-lg border p-3 text-left ${trailerId === t.id ? "border-[#769bb7] bg-[#f3f7fa]" : "hover:bg-[#fafbfc]"}`}
+                  className={`mb-2 flex w-full items-center justify-between rounded-lg border p-3 text-left ${trailerId === t.id ? "border-info bg-panel" : "hover:bg-accent-soft"}`}
                 >
                   <div>
                     <p className="font-semibold">{t.unit}</p>
-                    <p className="text-xs text-[#87949d]">{t.make} · {lpLabel(t.plate, t.plateState)}</p>
+                    <p className="text-xs text-muted">{t.make} · {lpLabel(t.plate, t.plateState)}</p>
                   </div>
                   <span className="text-xs">{t.status}</span>
                 </button>
               ))}
               {!trailerList.length && (
-                <p className="py-6 text-center text-sm text-[#87949d]">{isIn ? "No trailers are currently checked out." : "No trailers in the yard match."}</p>
+                <p className="py-6 text-center text-sm text-muted">{isIn ? "No trailers are currently checked out." : "No trailers in the yard match."}</p>
               )}
             </div>
           </div>
@@ -484,8 +501,8 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
             <h2 className="text-xl font-semibold">{isIn ? "Return details" : "General info"} · {trailer.unit}</h2>
             {isIn && previous ? (
               <>
-                <div className="mt-4 rounded-lg border border-[#c9dcea] bg-[#f3f7fa] p-4 text-sm" data-testid="rental-summary">
-                  <p className="font-semibold text-[#10243e]">
+                <div className="mt-4 rounded-lg border border-info-line bg-panel p-4 text-sm" data-testid="rental-summary">
+                  <p className="font-semibold text-navy">
                     Rented to {previous.rental?.driverName ?? driverName(previous.driverId)} ({previous.rental?.customerName ?? "—"}) since {outDateLabel} — {daysOut} day{daysOut === 1 ? "" : "s"}
                   </p>
                   <div className="mt-3 grid gap-3 sm:grid-cols-3">
@@ -499,16 +516,16 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
                       ] as const
                     ).map(([k, v]) => (
                       <div key={k}>
-                        <p className="text-xs text-[#6b7f8f]">{k}</p>
+                        <p className="text-xs text-muted">{k}</p>
                         <p className="font-medium">{v}</p>
                       </div>
                     ))}
                   </div>
-                  <p className="mt-3 text-xs text-[#6b7f8f]">
+                  <p className="mt-3 text-xs text-muted">
                     {money(previous.rental?.weeklyRent ?? 0)}/week{FEATURES.wearCharges ? ` · ${money(previous.rental?.tireRate ?? 0)} per 1/32 tire · ${money(previous.rental?.brakeRate ?? 0)} per 1/8 brake` : ""} (from {previous.id})
                   </p>
                 </div>
-                <div className="mt-5 grid gap-4 sm:grid-cols-2">
+                <div className="mt-6 grid gap-4 sm:grid-cols-2">
                   <label className="text-sm font-medium">
                     Return date & time
                     <input type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} className={input} />
@@ -517,7 +534,7 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
               </>
             ) : (
               <>
-                {isIn && <p className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">No open Check-out was found for this trailer, so no wear charges can be calculated. Enter the details below.</p>}
+                {isIn && <p className="mt-4 rounded-lg border border-warn-line bg-warn-soft p-3 text-sm text-warn-ink">No open Check-out was found for this trailer, so no wear charges can be calculated. Enter the details below.</p>}
                 <div className="mt-4 grid gap-4 sm:grid-cols-2">
                   <label className="text-sm font-medium">
                     Department
@@ -553,7 +570,7 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
                 </div>
                 {!isIn && (
                   <>
-                    <h3 className="mt-7 font-semibold">Rental</h3>
+                    <h3 className="mt-8 font-semibold">Rental</h3>
                     <div className="mt-3 grid gap-4 sm:grid-cols-2">
                       <label className="text-sm font-medium">
                         Date of rent
@@ -573,7 +590,7 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
                           <input value={newCustomer} onChange={(e) => setNewCustomer(e.target.value)} placeholder="Company name (add contact details later in Customers)" className={input} />
                         </label>
                       )}
-                      {chosenCustomer && <p className="text-xs text-[#87949d] sm:col-span-2">{chosenCustomer.contact} · {chosenCustomer.phone}</p>}
+                      {chosenCustomer && <p className="text-xs text-muted sm:col-span-2">{chosenCustomer.contact} · {chosenCustomer.phone}</p>}
                       <div className="text-sm font-medium">
                         Driver name
                         <div className={readonly}>{driverName(driverId) || "Select the driver above"}</div>
@@ -622,7 +639,7 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
         {step === 3 && (
           <div>
             <h2 className="text-xl font-semibold">Tires & brakes</h2>
-            <p className="mt-1 text-sm text-[#87949d]">
+            <p className="mt-1 text-sm text-muted">
               Tires: green ≥ {settings.greenThreshold}/32 · amber ≥ {settings.amberThreshold}/32. Brakes (8/8 = new): green ≥ {settings.brakeGreen}/8 · amber ≥ {settings.brakeAmber}/8.
             </p>
             <div className="mt-4">
@@ -634,15 +651,15 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
                 const base = isIn ? baseTire(t.position) : undefined;
                 const swapped = !!t.replaced;
                 return (
-                  <div key={t.position} className={`rounded-lg border p-3 ${swapped ? "border-sky-300 bg-sky-50/50" : ""}`}>
+                  <div key={t.position} className={`rounded-lg border p-3 ${swapped ? "border-rep-line bg-rep-soft/50" : ""}`}>
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
                         <p className="flex items-center gap-2 font-semibold">
                           {t.position}
-                          {swapped && <span className="rounded-full bg-sky-100 px-2 py-0.5 text-[10px] font-semibold text-sky-800">Replaced</span>}
+                          {swapped && <span className="rounded-full bg-rep-soft px-2 py-0.5 text-[10px] font-semibold text-rep-ink">Replaced</span>}
                         </p>
                         {base && (
-                          <p className="text-xs font-medium text-[#557087]">
+                          <p className="text-xs font-medium text-info-ink">
                             Out: {base.tread}/32 · {specLabel(base)}
                           </p>
                         )}
@@ -674,22 +691,22 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
                             <input value={t.size} aria-label={`${t.position} new size`} placeholder="Size, e.g. 295/75R22.5" onChange={(e) => setTires((ts) => ts.map((x, j) => (j === i ? { ...x, size: e.target.value } : x)))} className="h-9 rounded border px-2 text-xs" />
                           </div>
                         ) : (
-                          <p className="mt-1 text-xs text-[#6b7f8f]">{specLabel(t)}</p>
+                          <p className="mt-1 text-xs text-muted">{specLabel(t)}</p>
                         )}
                         {needsAsk(t) && (
-                          <div role="group" aria-label={`${t.position} replaced?`} className="mt-2 rounded-lg border border-amber-300 bg-amber-50 p-2.5 text-xs text-amber-900">
+                          <div role="group" aria-label={`${t.position} replaced?`} className="mt-2 rounded-lg border border-warn-line bg-warn-soft p-2.5 text-xs text-warn-ink">
                             <p className="font-semibold">Was this tire replaced?</p>
                             <p className="mt-0.5">
                               {base && t.tread > base.tread ? `The tread is higher than at check-out (${base.tread}/32 → ${t.tread}/32).` : "The brand or size differs from check-out."}
                             </p>
                             <div className="mt-2 flex gap-2">
-                              <button onClick={() => setReplaced(t.position, true)} className="rounded-md bg-[#10243e] px-3 py-1.5 font-semibold text-white">Yes, replaced</button>
+                              <button onClick={() => setReplaced(t.position, true)} className="rounded-md bg-navy px-3 py-1.5 font-semibold text-white">Yes, replaced</button>
                               <button onClick={() => answerNo(t.position)} className="rounded-md border bg-white px-3 py-1.5 font-semibold">No, keep it</button>
                             </div>
                           </div>
                         )}
                         {!swapped && dismissed.includes(t.position) && base && t.tread > base.tread && (
-                          <p className="mt-1 text-xs text-amber-700">Tread is higher than at check-out ({base.tread}/32). Please correct the value if it was a mistake.</p>
+                          <p className="mt-1 text-xs text-warn-ink">Tread is higher than at check-out ({base.tread}/32). Please correct the value if it was a mistake.</p>
                         )}
                       </>
                     ) : (
@@ -700,10 +717,10 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
                         <>
                           {/* eslint-disable-next-line @next/next/no-img-element */}
                           <img src={t.gauge} alt={`${t.position} gauge`} className="h-12 w-16 rounded object-cover" />
-                          <button onClick={() => setTires((ts) => ts.map((x, j) => (j === i ? { ...x, gauge: undefined } : x)))} className="text-xs text-red-600 underline">Remove photo</button>
+                          <button onClick={() => setTires((ts) => ts.map((x, j) => (j === i ? { ...x, gauge: undefined } : x)))} className="text-xs text-danger-ink underline">Remove photo</button>
                         </>
                       ) : (
-                        <label className="flex cursor-pointer items-center gap-1 text-xs text-[#557087] underline">
+                        <label className="flex cursor-pointer items-center gap-1 text-xs text-link underline">
                           <Camera size={13} /> Gauge photo
                           <input type="file" accept="image/*" capture="environment" aria-label={`${t.position} gauge photo`} onChange={(e) => uploadGauge(i, e)} className="hidden" />
                         </label>
@@ -713,14 +730,14 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
                 );
               })}
             </div>
-            <h3 className="mt-7 font-semibold">Brakes · lining in 8ths</h3>
+            <h3 className="mt-8 font-semibold">Brakes · lining in 8ths</h3>
             <div className="mt-3 space-y-3">
               {brakes.map((b, i) => (
                 <div key={b.position} className="rounded-lg border p-3">
                   <p className="font-semibold">
-                    Brake {b.position} <span className="text-xs font-normal text-[#87949d]">(axle {b.position[0]}, {b.position[2] === "R" ? "right" : "left"})</span>
-                    {outBrake(b.position) !== undefined && <span className="ml-2 text-xs font-medium text-[#557087]">Out: {outBrake(b.position)}/8</span>}
-                    {b.replaced && <span className="ml-2 rounded-full bg-sky-100 px-2 py-0.5 text-[10px] font-semibold text-sky-800">Replaced</span>}
+                    Brake {b.position} <span className="text-xs font-normal text-muted">(axle {b.position[0]}, {b.position[2] === "R" ? "right" : "left"})</span>
+                    {outBrake(b.position) !== undefined && <span className="ml-2 text-xs font-medium text-info-ink">Out: {outBrake(b.position)}/8</span>}
+                    {b.replaced && <span className="ml-2 rounded-full bg-rep-soft px-2 py-0.5 text-[10px] font-semibold text-rep-ink">Replaced</span>}
                   </p>
                   {isIn && (
                     <label className="mt-2 flex cursor-pointer items-center gap-2 text-xs font-medium">
@@ -729,11 +746,11 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
                     </label>
                   )}
                   {isIn && brakeNeedsAsk(b) && (
-                    <div role="group" aria-label={`${b.position} brake replaced?`} className="mt-2 rounded-lg border border-amber-300 bg-amber-50 p-2.5 text-xs text-amber-900">
+                    <div role="group" aria-label={`${b.position} brake replaced?`} className="mt-2 rounded-lg border border-warn-line bg-warn-soft p-2.5 text-xs text-warn-ink">
                       <p className="font-semibold">Was this brake replaced?</p>
                       <p className="mt-0.5">The lining is higher than at check-out ({baseBrake(b.position)?.lining}/8 → {b.lining}/8).</p>
                       <div className="mt-2 flex gap-2">
-                        <button onClick={() => setBrakeReplaced(b.position, true)} className="rounded-md bg-[#10243e] px-3 py-1.5 font-semibold text-white">Yes, replaced</button>
+                        <button onClick={() => setBrakeReplaced(b.position, true)} className="rounded-md bg-navy px-3 py-1.5 font-semibold text-white">Yes, replaced</button>
                         <button onClick={() => setDismissed((d) => [...d, `brake:${b.position}`])} className="rounded-md border bg-white px-3 py-1.5 font-semibold">No, keep it</button>
                       </div>
                     </div>
@@ -741,13 +758,14 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
                   <div className="mt-2 grid grid-cols-9 gap-1.5">
                     {Array.from({ length: 9 }, (_, n) => {
                       const on = b.lining === n;
-                      const c = levelColor[brakeLevel(n, settings)];
+                      const lv = brakeLevel(n, settings);
+                      const c = levelColor[lv];
                       return (
                         <button
                           key={n}
                           aria-label={`${b.position} ${n} of 8`}
                           onClick={() => setBrakes((bs) => bs.map((x, j) => (j === i ? { ...x, lining: n } : x)))}
-                          style={on ? { background: c, borderColor: c, color: "#fff" } : { borderColor: c, color: c }}
+                          style={on ? { background: levelSolid[lv], borderColor: levelSolid[lv], color: "#fff" } : { borderColor: c, color: levelInk[lv] }}
                           className="h-12 rounded-lg border-2 text-sm font-bold"
                         >
                           {n}
@@ -768,7 +786,7 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
               <summary className="cursor-pointer px-4 py-3 text-sm font-semibold">Video & damage tags (optional)</summary>
               <div className="space-y-4 px-4 pb-4">
             <div className="rounded-lg border p-4">
-              <p className="flex items-center gap-2 text-sm font-semibold"><Video size={16} /> Walk-around video <span className="font-normal text-[#87949d]">(optional · up to 3 clips · {MAX_VIDEO_MB} MB each)</span></p>
+              <p className="flex items-center gap-2 text-sm font-semibold"><Video size={16} /> Walk-around video <span className="font-normal text-muted">(optional · up to 3 clips · {MAX_VIDEO_MB} MB each)</span></p>
               <div className="mt-3 flex flex-wrap gap-2">
                 <label className={`${btn} cursor-pointer border`}>
                   <Video size={16} /> Record video
@@ -784,14 +802,14 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
                   <div key={c.url} className="relative">
                     <video src={c.url} controls className="h-40 w-full rounded-lg bg-black" />
                     <button aria-label="Remove video" onClick={() => setClips((cs) => cs.filter((_, j) => j !== i))} className="absolute right-1 top-1 rounded-full bg-white/90 p-1"><X size={12} /></button>
-                    <p className="mt-1 truncate text-xs text-[#87949d]">{c.name}</p>
+                    <p className="mt-1 truncate text-xs text-muted">{c.name}</p>
                   </div>
                 ))}
               </div>
             </div>
 
             <div className="rounded-lg border p-4">
-              <p className="flex items-center gap-2 text-sm font-semibold"><TriangleAlert size={16} className="text-red-600" /> Damage tags</p>
+              <p className="flex items-center gap-2 text-sm font-semibold"><TriangleAlert size={16} className="text-danger-ink" /> Damage tags</p>
               <div className="mt-3 grid gap-2 sm:grid-cols-[1fr_1fr_1.4fr_auto]">
                 <select aria-label="Damage angle" value={tagAngle} onChange={(e) => setTagAngle(e.target.value)} className="h-11 rounded-lg border px-2 text-sm">
                   {allAngles.map((a) => <option key={a}>{a}</option>)}
@@ -800,16 +818,16 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
                   {damageTypes.map((a) => <option key={a}>{a}</option>)}
                 </select>
                 <input value={tagNote} onChange={(e) => setTagNote(e.target.value)} placeholder="Note (optional)" className="h-11 rounded-lg border px-2 text-sm" />
-                <button onClick={addTag} className="h-11 rounded-lg bg-[#10243e] px-4 text-sm font-semibold text-white">Add tag</button>
+                <button onClick={addTag} className="h-11 rounded-lg bg-navy px-4 text-sm font-semibold text-white">Add tag</button>
               </div>
               <div className="mt-3 flex flex-wrap gap-2">
                 {damageTags.map((t, i) => (
-                  <span key={i} className="flex items-center gap-1 rounded-full bg-red-50 px-3 py-1 text-xs font-semibold text-red-700">
+                  <span key={i} className="flex items-center gap-1 rounded-full bg-danger-soft px-3 py-1 text-xs font-semibold text-danger-ink">
                     {t}
                     <button aria-label="Remove tag" onClick={() => setDamageTags((d) => d.filter((_, j) => j !== i))}><X size={12} /></button>
                   </span>
                 ))}
-                {!damageTags.length && <span className="text-xs text-[#87949d]">No damage tagged.</span>}
+                {!damageTags.length && <span className="text-xs text-muted">No damage tagged.</span>}
               </div>
             </div>
 
@@ -823,8 +841,8 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
               </div>
             )}
 
-            <div className="mt-6 rounded-lg border bg-[#fafbfc] p-4">
-              <p className="text-xs font-semibold tracking-wide text-[#87949d]">AGREEMENT</p>
+            <div className="mt-6 rounded-lg border bg-panel p-4">
+              <p className="text-xs font-semibold tracking-wide text-muted">AGREEMENT</p>
               <p className="mt-2 text-sm leading-6">{settings.agreementText}</p>
               <label className="mt-3 flex cursor-pointer items-center gap-3 text-sm font-semibold">
                 <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} className="h-5 w-5" />
@@ -837,21 +855,21 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
           <div>
             <h2 className="text-xl font-semibold">Review & sign</h2>
             <div className="mt-4 grid gap-4 sm:grid-cols-2">
-              <div className="rounded-lg bg-[#f7f9fa] p-4 text-sm">
-                <p className="text-xs text-[#87949d]">Trailer · driver</p>
+              <div className="rounded-lg bg-panel p-4 text-sm">
+                <p className="text-xs text-muted">Trailer · driver</p>
                 <p className="mt-1 font-semibold">{trailer.unit} · {driverName(effDriverId)}</p>
-                <p className="mt-3 text-xs text-[#87949d]">Department · location</p>
+                <p className="mt-3 text-xs text-muted">Department · location</p>
                 <p className="mt-1 font-semibold">{effDepartment} · {effLocation}</p>
-                <p className="mt-3 text-xs text-[#87949d]">{isIn ? "Return time" : "Date & time"}</p>
+                <p className="mt-3 text-xs text-muted">{isIn ? "Return time" : "Date & time"}</p>
                 <p className="mt-1 font-semibold">{new Date(when).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })}</p>
               </div>
-              <div className="rounded-lg bg-[#f7f9fa] p-4 text-sm">
-                <p className="text-xs text-[#87949d]">Handoff</p>
+              <div className="rounded-lg bg-panel p-4 text-sm">
+                <p className="text-xs text-muted">Handoff</p>
                 <p className="mt-1 font-semibold">{mode} → {isIn ? "In Yard (Closed)" : "Checked Out (Open)"}</p>
-                <p className="mt-3 text-xs text-[#87949d]">Photos · videos · damage tags · checklist issues</p>
+                <p className="mt-3 text-xs text-muted">Photos · videos · damage tags · checklist issues</p>
                 <p className="mt-1 font-semibold">{photos.length} · {clips.length} · {damageTags.length} · {issues.length}</p>
-                <p className="mt-3 text-xs text-[#87949d]">Damage</p>
-                <p className={`mt-1 font-semibold ${damageReported ? "text-red-600" : "text-green-700"}`}>{damageReported ? "Damage Reported" : "No Damage"}</p>
+                <p className="mt-3 text-xs text-muted">Damage</p>
+                <p className={`mt-1 font-semibold ${damageReported ? "text-danger-ink" : "text-ok-ink"}`}>{damageReported ? "Damage Reported" : "No Damage"}</p>
               </div>
             </div>
             {!isIn && (
@@ -863,11 +881,11 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
               <div className="mt-6">
                 <h3 className="mb-2 font-semibold">Charges summary (preview)</h3>
                 <ChargesSummary charges={chargesPreview} />
-                <p className="mt-2 text-xs text-[#87949d]">Staff can adjust or waive lines on the report page after saving.</p>
+                <p className="mt-2 text-xs text-muted">Staff can adjust or waive lines on the report page after saving.</p>
               </div>
             )}
             {!saved && (
-              <div className="mt-6 space-y-5">
+              <div className="mt-6 space-y-6">
                 <SignaturePad label="Driver signature" value={driverSig} onChange={setDriverSig} />
                 <label className="flex cursor-pointer items-start gap-3 rounded-lg border p-3 text-sm">
                   <input type="checkbox" checked={esign} onChange={(e) => setEsign(e.target.checked)} className="mt-0.5 h-5 w-5" />
@@ -879,10 +897,10 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
               </div>
             )}
             {saved && (
-              <div className="mt-6 space-y-2 rounded-lg border border-green-200 bg-green-50 p-4">
-                <p className="font-semibold text-green-800">{saved.id} saved · {trailer.unit} is now {isIn ? "In Yard" : "Checked Out"} · duration {fmtDuration(saved.durationSec)}</p>
-                <p className="text-sm text-green-900">{saved.geo ? `GPS captured: ${saved.geo.lat.toFixed(4)}, ${saved.geo.lng.toFixed(4)}` : "Location unavailable (permission denied or not supported)."}</p>
-                {saved.status === "Pending review" && <p className="text-sm text-amber-800">Issues were reported, so this handoff is marked Pending review.</p>}
+              <div className="mt-6 space-y-2 rounded-lg border border-ok-line bg-ok-soft p-4">
+                <p className="font-semibold text-ok-ink">{saved.id} saved · {trailer.unit} is now {isIn ? "In Yard" : "Checked Out"} · duration {fmtDuration(saved.durationSec)}</p>
+                <p className="text-sm text-ok-ink">{saved.geo ? `GPS captured: ${saved.geo.lat.toFixed(4)}, ${saved.geo.lng.toFixed(4)}` : "Location unavailable (permission denied or not supported)."}</p>
+                {saved.status === "Pending review" && <p className="text-sm text-warn-ink">Issues were reported, so this handoff is marked Pending review.</p>}
                 {saved.esign && <p className="text-sm">eSign requested. Open the report and use the <b>eSign</b> button to copy the signing link.</p>}
               </div>
             )}
@@ -901,8 +919,8 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
           setStep(4);
         }}
       />
-      {error && <p role="alert" className="mt-3 rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
-      <div className="fixed inset-x-0 bottom-0 z-30 border-t bg-white/95 px-5 py-3 backdrop-blur lg:left-[248px]">
+      {error && <p role="alert" className="mt-3 rounded-lg bg-danger-soft px-4 py-3 text-sm text-danger-ink">{error}</p>}
+      <div className="fixed inset-x-0 bottom-0 z-30 border-t bg-white/95 px-6 py-3 backdrop-blur lg:left-[248px]">
         <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-2">
           {step > 1 && !saved ? (
             <button onClick={() => { setError(""); setStep(step - 1); }} className={`${btn} border bg-white`}>
@@ -913,12 +931,12 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
             <span />
           )}
           {step === 4 && (
-            <span data-testid="step-summary" className="min-w-0 flex-1 text-center text-xs font-semibold text-[#52616b]">
+            <span data-testid="step-summary" className="min-w-0 flex-1 text-center text-xs font-semibold text-secondary">
               {ck.issues} issue{ck.issues === 1 ? "" : "s"} · {ck.photosDone}/{ck.photosTotal} photos
             </span>
           )}
           {step < 5 ? (
-            <button onClick={next} aria-disabled={step === 4 && (!ck.complete || !agreed)} className={`${btn} bg-[#10243e] text-white ${step === 4 && (!ck.complete || !agreed) ? "opacity-50" : ""}`}>
+            <button onClick={next} aria-disabled={step === 4 && (!ck.complete || !agreed)} className={`${btn} bg-navy text-white ${step === 4 && (!ck.complete || !agreed) ? "opacity-50" : ""}`}>
               Next
               <ChevronRight size={16} />
             </button>
@@ -932,17 +950,17 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
                     (damageId ? (
                       <button onClick={() => router.push("/damages")} className={`${btn} border bg-white`}>{damageId} created · open</button>
                     ) : (
-                      <button onClick={makeDamage} className={`${btn} border border-red-200 bg-white text-red-700`}>Create damage report</button>
+                      <button onClick={makeDamage} className={`${btn} border border-danger-line bg-white text-danger-ink`}>Create damage report</button>
                     ))}
                 </>
               )}
-              <button onClick={download} className={`${btn} bg-[#10243e] text-white`}>
+              <button onClick={download} className={`${btn} bg-navy text-white`}>
                 <Download size={16} />
                 Download PDF
               </button>
             </div>
           ) : (
-            <button onClick={save} disabled={saving} className={`${btn} bg-[#10243e] text-white disabled:opacity-60`}>{saving ? "Saving…" : isIn ? "Save Check-in" : "Save Check-out"}</button>
+            <button onClick={save} disabled={saving} className={`${btn} bg-navy text-white disabled:opacity-60`}>{saving ? "Saving…" : isIn ? "Save Check-in" : "Save Check-out"}</button>
           )}
         </div>
       </div>

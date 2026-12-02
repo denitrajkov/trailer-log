@@ -24,55 +24,55 @@ export default function LoginPage() {
       name: "Morgan Blake",
       desc: "Full fleet and account access",
       icon: ShieldCheck,
-      tone: "bg-[#10243e] text-white",
+      tone: "bg-navy text-white",
     },
     {
       title: "Dispatcher / Safety",
       name: "Alex Rivera",
       desc: "Manage inspections and reports",
       icon: ClipboardList,
-      tone: "bg-[#edf3f8] text-[#173954]",
+      tone: "bg-tint text-navy",
     },
     {
       title: "Driver",
       name: "Jordan Smith",
       desc: "Scan, inspect, and sign",
       icon: Smartphone,
-      tone: "bg-[#fff4df] text-[#a85f06]",
+      tone: "bg-warn-soft text-warn-ink",
     },
   ];
   return (
     <main className="grid min-h-screen lg:grid-cols-[1.1fr_.9fr]">
-      <section className="hidden overflow-hidden bg-[#10243e] p-12 text-white lg:flex lg:flex-col">
-        <Brand />
+      <section className="hidden overflow-hidden bg-navy p-12 text-white lg:flex lg:flex-col">
+        <Brand tone="dark" />
         <div className="my-auto max-w-xl">
-          <div className="mb-6 h-px w-12 bg-[#f59e0b]" />
+          <div className="mb-6 h-px w-12 bg-accent" />
           <h1 className="text-5xl leading-[1.08] font-semibold tracking-tight">
             Every trailer.
             <br />
             Every handoff.
             <br />
-            <span className="text-[#f59e0b]">Fully accounted for.</span>
+            <span className="text-accent">Fully accounted for.</span>
           </h1>
-          <p className="mt-6 max-w-md text-lg leading-8 text-[#bac6d1]">
+          <p className="mt-6 max-w-md text-lg leading-8 text-on-navy">
             The fleet inspection platform built for fast, accountable trailer
             operations.
           </p>
         </div>
-        <p className="text-xs text-[#7f94a7]">© 2026 TrailerLog, Inc.</p>
+        <p className="text-xs text-on-navy-muted">© 2026 TrailerLog, Inc.</p>
       </section>
-      <section className="flex min-h-screen flex-col bg-[#fafafa] p-6 sm:p-12">
+      <section className="flex min-h-screen flex-col bg-canvas p-6 sm:p-12">
         <div className="lg:hidden">
           <Brand />
         </div>
         <div className="m-auto w-full max-w-[440px]">
-          <p className="mb-2 text-sm font-semibold text-[#e58a13]">
+          <p className="mb-2 text-sm font-semibold text-link">
             DEMO WORKSPACE
           </p>
-          <h2 className="text-3xl font-semibold tracking-tight text-[#10243e]">
+          <h2 className="text-3xl font-semibold tracking-tight text-navy">
             Welcome back
           </h2>
-          <p className="mt-2 text-[#75838d]">
+          <p className="mt-2 text-muted">
             Choose a role to enter the demo workspace.
           </p>
           <div className="mt-8 space-y-3">
@@ -88,7 +88,7 @@ export default function LoginPage() {
                     audit("Logged in", `${user.name} · ${user.role}`);
                     router.push("/dashboard");
                   }}
-                  className="group flex w-full items-center gap-4 rounded-xl border border-[#e3e7ea] bg-white p-4 text-left shadow-sm transition hover:border-[#cbd5dc] hover:shadow-md"
+                  className="group flex w-full items-center gap-4 rounded-xl border border-line bg-white p-4 text-left shadow-sm transition hover:border-line hover:shadow-md"
                 >
                   <div
                     className={`grid h-11 w-11 shrink-0 place-items-center rounded-lg ${role.tone}`}
@@ -97,19 +97,19 @@ export default function LoginPage() {
                   </div>
                   <div className="flex-1">
                     <p className="font-semibold">Log in as {role.title}</p>
-                    <p className="mt-0.5 text-sm text-[#84909a]">
+                    <p className="mt-0.5 text-sm text-muted">
                       {role.name} · {role.desc}
                     </p>
                   </div>
                   <ArrowRight
                     size={18}
-                    className="text-[#a4adb4] transition group-hover:translate-x-1 group-hover:text-[#10243e]"
+                    className="text-muted transition group-hover:translate-x-1 group-hover:text-navy"
                   />
                 </button>
               );
             })}
           </div>
-          <p className="mt-8 text-center text-xs text-[#9aa3aa]">
+          <p className="mt-8 text-center text-xs text-muted">
             Demo data is stored locally in this browser.
           </p>
         </div>

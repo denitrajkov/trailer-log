@@ -64,32 +64,32 @@ export default function CustomersPage() {
     <Shell>
       <div className="flex items-end justify-between">
         <div>
-          <p className="text-sm text-[#87949d]">Rentals</p>
-          <h1 className="mt-1 text-[28px] font-semibold text-[#10243e]">
-            Customers <span className="text-base font-normal text-[#96a1a8]">({customers.length})</span>
+          <p className="text-sm text-muted">Rentals</p>
+          <h1 className="mt-1 text-[28px] font-bold text-navy">
+            Customers <span className="text-base font-normal text-muted">({customers.length})</span>
           </h1>
         </div>
-        <button onClick={() => openForm(null)} className="flex items-center gap-2 rounded-lg bg-[#10243e] px-4 py-2.5 text-sm font-semibold text-white">
+        <button onClick={() => openForm(null)} className="flex items-center gap-2 rounded-lg bg-navy px-4 py-2.5 text-sm font-semibold text-white">
           <Plus size={16} />
           Add customer
         </button>
       </div>
       <div className="mt-6 overflow-hidden rounded-xl border bg-white">
         <div className="flex h-14 items-center gap-2 border-b px-4">
-          <Search size={16} className="text-[#9aa4aa]" />
+          <Search size={16} className="text-muted" />
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name, contact or email" className="w-full text-sm outline-none" />
         </div>
         {list.length ? (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
-              <thead className="border-b bg-[#fafbfc] text-xs text-[#87949d]">
+              <thead className="border-b bg-panel text-xs text-muted">
                 <tr>
-                  <th className="px-5 py-3">Customer</th>
+                  <th className="px-6 py-3">Customer</th>
                   <th>Contact</th>
                   <th>Phone / email</th>
                   <th>Open rentals</th>
                   <th>Billed</th>
-                  <th className="px-5 text-right">Actions</th>
+                  <th className="px-6 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody>
@@ -97,22 +97,22 @@ export default function CustomersPage() {
                   const s = stats(c.id);
                   return (
                     <tr key={c.id} className="border-b last:border-0">
-                      <td className="px-5 py-4">
+                      <td className="px-6 py-4">
                         <p className="font-semibold">{c.name}</p>
-                        <p className="text-xs text-[#87949d]">{c.address}</p>
+                        <p className="text-xs text-muted">{c.address}</p>
                       </td>
                       <td>{c.contact}</td>
                       <td>
                         {c.phone}
-                        <span className="block text-xs text-[#87949d]">{c.email}</span>
+                        <span className="block text-xs text-muted">{c.email}</span>
                       </td>
                       <td>{s.open}</td>
                       <td>{money(s.billed)}</td>
-                      <td className="px-5 text-right">
-                        <button aria-label={`Edit ${c.name}`} onClick={() => openForm(c)} className="mr-2 rounded p-2 hover:bg-[#edf3f8]">
+                      <td className="px-6 text-right">
+                        <button aria-label={`Edit ${c.name}`} onClick={() => openForm(c)} className="mr-2 rounded p-2 hover:bg-tint">
                           <Pencil size={15} />
                         </button>
-                        <button aria-label={`Delete ${c.name}`} onClick={() => setRemove(c)} className="rounded p-2 text-red-600 hover:bg-red-50">
+                        <button aria-label={`Delete ${c.name}`} onClick={() => setRemove(c)} className="rounded p-2 text-danger-ink hover:bg-danger-soft">
                           <Trash2 size={15} />
                         </button>
                       </td>
@@ -123,11 +123,11 @@ export default function CustomersPage() {
             </table>
           </div>
         ) : (
-          <div className="p-12 text-center text-sm text-[#87949d]">No customers found</div>
+          <div className="p-12 text-center text-sm text-muted">No customers found</div>
         )}
       </div>
       {form !== false && (
-        <div className="fixed inset-0 z-[70] grid place-items-center overflow-y-auto bg-[#10243e]/30 p-4">
+        <div className="fixed inset-0 z-[70] grid place-items-center overflow-y-auto bg-navy/30 p-4">
           <div className="w-full max-w-md rounded-xl bg-white p-6">
             <h2 className="text-lg font-semibold">{form ? "Edit customer" : "Add customer"}</h2>
             {(
@@ -148,7 +148,7 @@ export default function CustomersPage() {
               <button onClick={() => setForm(false)} className="rounded-lg border px-4 py-2 text-sm">
                 Cancel
               </button>
-              <button onClick={save} className="rounded-lg bg-[#10243e] px-4 py-2 text-sm font-semibold text-white">
+              <button onClick={save} className="rounded-lg bg-navy px-4 py-2 text-sm font-semibold text-white">
                 Save customer
               </button>
             </div>

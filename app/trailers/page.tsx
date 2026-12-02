@@ -10,17 +10,12 @@ import { audit, toast } from "@/lib/data/actions";
 import { getSession, canManage } from "@/lib/data/session";
 import { getSettings } from "@/lib/data/settings";
 import { lpLabel } from "@/lib/states";
+import { trailerStatusClass } from "@/lib/status";
 import { withEditReplacements } from "@/lib/tires";
 import { Search, SlidersHorizontal, ChevronLeft, ChevronRight, Pencil, Trash2, ArrowUpDown } from "lucide-react";
 
 const PAGE_SIZE = 15;
 type SortKey = "unit" | "type" | "make" | "plate" | "status";
-const statusClass: Record<string, string> = {
-  "In Yard": "bg-green-50 text-green-700",
-  "Checked Out": "bg-blue-50 text-blue-700",
-  "In Maintenance": "bg-amber-50 text-amber-700",
-  "Out of Service": "bg-red-50 text-red-700",
-};
 
 export default function TrailersPage() {
   return (
@@ -111,7 +106,7 @@ function TrailersList({ initialStatus, initialLow }: { initialStatus: string; in
     </select>
   );
   const columns: [SortKey, string, string][] = [
-    ["unit", "Unit", "px-5 py-3"],
+    ["unit", "Unit", "px-6 py-3"],
     ["type", "Type", ""],
     ["make", "Make / model", ""],
     ["plate", "Plate", ""],
@@ -122,21 +117,21 @@ function TrailersList({ initialStatus, initialLow }: { initialStatus: string; in
     <>
       <div className="flex items-end justify-between">
         <div>
-          <p className="text-sm text-[#87949d]">Fleet</p>
-          <h1 className="mt-1 text-[28px] font-semibold text-[#10243e]">
-            Trailers <span className="text-base font-normal text-[#96a1a8]">({filtered.length})</span>
+          <p className="text-sm text-muted">Fleet</p>
+          <h1 className="mt-1 text-[28px] font-bold text-navy">
+            Trailers <span className="text-base font-normal text-muted">({filtered.length})</span>
           </h1>
         </div>
         {canEdit && (
-          <button onClick={() => setForm(null)} className="rounded-lg bg-[#10243e] px-4 py-2.5 text-sm font-semibold text-white">
+          <button onClick={() => setForm(null)} className="rounded-lg bg-navy px-4 py-2.5 text-sm font-semibold text-white">
             + Add trailer
           </button>
         )}
       </div>
-      <div className="mt-6 rounded-xl border border-[#e7eaed] bg-white">
+      <div className="mt-6 rounded-xl border border-line bg-white">
         <div className="grid gap-3 border-b p-4 lg:grid-cols-[1fr_170px_150px_170px]">
           <div className="flex h-10 items-center gap-2 rounded-lg border px-3">
-            <Search size={16} className="text-[#9aa4aa]" />
+            <Search size={16} className="text-muted" />
             <input
               value={query}
               onChange={(e) => {
@@ -152,7 +147,7 @@ function TrailersList({ initialStatus, initialLow }: { initialStatus: string; in
           {filterSelect(make, setMake, makes, "Make")}
         </div>
         {lowOnly && (
-          <div className="flex items-center justify-between border-b bg-amber-50 px-5 py-2 text-sm text-amber-800">
+          <div className="flex items-center justify-between border-b bg-warn-soft px-6 py-2 text-sm text-warn-ink">
             Showing trailers with a tire below {settings.amberThreshold}/32
             <button onClick={() => setLowOnly(false)} className="font-semibold underline">
               Clear
@@ -162,7 +157,7 @@ function TrailersList({ initialStatus, initialLow }: { initialStatus: string; in
         {rows.length ? (
           <div className="overflow-x-auto">
             <table className="w-full text-left">
-              <thead className="border-b bg-[#fafbfc] text-xs uppercase text-[#87949d]">
+              <thead className="border-b bg-panel text-xs uppercase text-muted">
                 <tr>
                   {columns.map(([k, label, cls]) => (
                     <th key={k} className={cls}>
@@ -171,39 +166,41 @@ function TrailersList({ initialStatus, initialLow }: { initialStatus: string; in
                         className="inline-flex items-center gap-1 uppercase"
                       >
                         {label}
-                        <ArrowUpDown size={12} className={sort.key === k ? "text-[#10243e]" : "opacity-40"} />
+                        <ArrowUpDown size={12} className={sort.key === k ? "text-navy" : "opacity-40"} />
                       </button>
                     </th>
                   ))}
+                  <th>VIN</th>
                   <th>Tire alert</th>
-                  {canEdit && <th className="px-5 text-right">Actions</th>}
+                  {canEdit && <th className="px-6 text-right">Actions</th>}
                 </tr>
               </thead>
               <tbody>
                 {rows.map((t) => (
-                  <tr key={t.id} onClick={() => router.push(`/trailers/${t.id}`)} className="cursor-pointer border-b text-sm last:border-0 hover:bg-[#f8fafb]">
-                    <td className="px-5 py-4 font-semibold">{t.unit}</td>
+                  <tr key={t.id} onClick={() => router.push(`/trailers/${t.id}`)} className="cursor-pointer border-b text-sm last:border-0 hover:bg-accent-soft">
+                    <td className="px-6 py-4 font-bold text-navy">{t.unit}</td>
                     <td>{t.type}</td>
                     <td>
                       {t.make}
-                      <span className="block text-xs text-[#929da4]">
+                      <span className="block text-xs text-muted">
                         {t.model} · {t.year}
                       </span>
                     </td>
                     <td>{lpLabel(t.plate, t.plateState)}</td>
                     <td>
-                      <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${statusClass[t.status]}`}>{t.status}</span>
+                      <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${trailerStatusClass[t.status]}`}>{t.status}</span>
                     </td>
-                    <td>{isLow(t) ? <span className="text-xs font-semibold text-red-600">Low tread</span> : <span className="text-xs text-[#87949d]">Clear</span>}</td>
+                    <td className="font-mono text-xs text-secondary">{t.vin}</td>
+                    <td>{isLow(t) ? <span className="text-xs font-semibold text-danger-ink">Low tread</span> : <span className="text-xs text-muted">Clear</span>}</td>
                     {canEdit && (
-                      <td className="px-5 text-right">
+                      <td className="px-6 text-right">
                         <button
                           aria-label={`Edit ${t.unit}`}
                           onClick={(e) => {
                             e.stopPropagation();
                             setForm(t);
                           }}
-                          className="mr-2 rounded p-2 hover:bg-[#edf3f8]"
+                          className="mr-2 rounded p-2 hover:bg-tint"
                         >
                           <Pencil size={15} />
                         </button>
@@ -213,7 +210,7 @@ function TrailersList({ initialStatus, initialLow }: { initialStatus: string; in
                             e.stopPropagation();
                             setRemove(t);
                           }}
-                          className="rounded p-2 text-red-600 hover:bg-red-50"
+                          className="rounded p-2 text-danger-ink hover:bg-danger-soft"
                         >
                           <Trash2 size={15} />
                         </button>
@@ -226,12 +223,12 @@ function TrailersList({ initialStatus, initialLow }: { initialStatus: string; in
           </div>
         ) : (
           <div className="p-12 text-center">
-            <SlidersHorizontal className="mx-auto text-[#a3adb4]" />
+            <SlidersHorizontal className="mx-auto text-muted" />
             <p className="mt-3 font-semibold">No trailers found</p>
-            <p className="mt-1 text-sm text-[#87949d]">Try clearing filters{canEdit ? " or add a trailer" : ""}.</p>
+            <p className="mt-1 text-sm text-muted">Try clearing filters{canEdit ? " or add a trailer" : ""}.</p>
           </div>
         )}
-        <div className="flex items-center justify-between border-t px-5 py-3 text-sm text-[#87949d]">
+        <div className="flex items-center justify-between border-t px-6 py-3 text-sm text-muted">
           <span>{filtered.length ? `${(current - 1) * PAGE_SIZE + 1}–${Math.min(current * PAGE_SIZE, filtered.length)} of ${filtered.length}` : "0 trailers"}</span>
           <div className="flex items-center gap-1">
             <span className="mr-2">

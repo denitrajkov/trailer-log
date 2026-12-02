@@ -91,8 +91,8 @@ export default function ReportsPage() {
     <Shell>
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <p className="text-sm text-[#87949d]">Operations</p>
-          <h1 className="mt-1 text-[28px] font-semibold text-[#10243e]">Reports</h1>
+          <p className="text-sm text-muted">Operations</p>
+          <h1 className="mt-1 text-[28px] font-bold text-navy">Reports</h1>
         </div>
         <div className="flex gap-2">
           {FEATURES.damageReports && (
@@ -101,7 +101,7 @@ export default function ReportsPage() {
               Damage CSV
             </button>
           )}
-          <button onClick={exportCsv} className="flex items-center gap-2 rounded-lg bg-[#10243e] px-4 py-2.5 text-sm font-semibold text-white">
+          <button onClick={exportCsv} className="flex items-center gap-2 rounded-lg bg-navy px-4 py-2.5 text-sm font-semibold text-white">
             <Download size={16} />
             Export handoffs CSV
           </button>
@@ -156,50 +156,50 @@ export default function ReportsPage() {
         <input aria-label="Date from" type="date" value={dateFrom} onChange={(e) => reset(setDateFrom)(e.target.value)} className={sel} />
         <input aria-label="Date to" type="date" value={dateTo} onChange={(e) => reset(setDateTo)(e.target.value)} className={sel} />
       </div>
-      <h2 className="mt-6 text-lg font-semibold text-[#10243e]">Handoffs</h2>
-      <p className="mt-1 text-sm text-[#74828b]">
+      <h2 className="mt-6 text-lg font-semibold text-navy">Handoffs</h2>
+      <p className="mt-1 text-sm text-muted">
         {filtered.length} handoff{filtered.length === 1 ? "" : "s"} · {withIssues} with issues or damage · {money(billed)} billed on check-ins
       </p>
       <div className="mt-3 overflow-hidden rounded-xl border bg-white">
         {rows.length ? (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
-              <thead className="border-b bg-[#fafbfc] text-xs text-[#87949d]">
+              <thead className="border-b bg-panel text-xs text-muted">
                 <tr>
-                  <th className="px-5 py-3">Type</th>
+                  <th className="px-6 py-3">Type</th>
                   <th>Trailer</th>
                   <th>Customer</th>
                   <th>Driver</th>
                   <th>Date</th>
-                  <th className="px-5">Status</th>
+                  <th className="px-6">Status</th>
                   <th>Created by</th>
-                  <th className="px-5">Issues</th>
+                  <th className="px-6">Issues</th>
                   <th>Open/Closed</th>
-                  <th className="px-5 text-right">Charges</th>
+                  <th className="px-6 text-right">Charges</th>
                 </tr>
               </thead>
               <tbody>
                 {rows.map((h) => (
-                  <tr key={h.id} className="cursor-pointer border-b last:border-0 hover:bg-[#f8fafb]" onClick={() => router.push(`/handoffs/${h.id}`)}>
-                    <td className="px-5 py-4 font-semibold">{h.type}</td>
+                  <tr key={h.id} className="cursor-pointer border-b last:border-0 hover:bg-accent-soft" onClick={() => router.push(`/handoffs/${h.id}`)}>
+                    <td className="px-6 py-4 font-semibold">{h.type}</td>
                     <td>{unit(h.trailerId)}</td>
                     <td>{h.rental?.customerName ?? "—"}</td>
                     <td>{driverName(h.driverId)}</td>
                     <td>{new Date(h.date).toLocaleDateString("en-US")}</td>
-                    <td className="px-5">{h.status}</td>
+                    <td className="px-6">{h.status}</td>
                     <td>{h.createdBy || "—"}</td>
-                    <td className="px-5">{checklistIssues(h.checklist).length + (h.damageTags?.length ?? 0)}</td>
+                    <td className="px-6">{checklistIssues(h.checklist).length + (h.damageTags?.length ?? 0)}</td>
                     <td>{h.state ?? "—"}</td>
-                    <td className="px-5 text-right">{h.charges ? money(h.charges.total) : "—"}</td>
+                    <td className="px-6 text-right">{h.charges ? money(h.charges.total) : "—"}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
         ) : (
-          <div className="p-12 text-center text-sm text-[#87949d]">No matching reports</div>
+          <div className="p-12 text-center text-sm text-muted">No matching reports</div>
         )}
-        <div className="flex items-center justify-between border-t px-5 py-3 text-sm text-[#87949d]">
+        <div className="flex items-center justify-between border-t px-6 py-3 text-sm text-muted">
           <span>
             Page {current} / {pages}
           </span>

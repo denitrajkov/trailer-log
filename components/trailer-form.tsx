@@ -81,17 +81,17 @@ export function TrailerForm({
     }
   };
   return (
-    <div className="fixed inset-0 z-[70] overflow-y-auto bg-[#10243e]/35 p-4 sm:p-8">
+    <div className="fixed inset-0 z-[70] overflow-y-auto bg-navy/35 p-4 sm:p-8">
       <form
         onSubmit={save}
         className="mx-auto max-w-3xl rounded-xl bg-white shadow-2xl"
       >
-        <div className="flex items-center justify-between border-b px-6 py-5">
+        <div className="flex items-center justify-between border-b px-6 py-6">
           <div>
-            <h2 className="text-lg font-semibold text-[#10243e]">
+            <h2 className="text-lg font-semibold text-navy">
               {trailer ? "Edit trailer" : "Add trailer"}
             </h2>
-            <p className="text-sm text-[#87949d]">
+            <p className="text-sm text-muted">
               Trailer specifications and tire data
             </p>
           </div>
@@ -125,7 +125,7 @@ export function TrailerForm({
                       : e.target.value,
                   )
                 }
-                className="mt-1 h-10 w-full rounded-lg border px-3 font-normal outline-none focus:border-[#769bb7]"
+                className="mt-1 h-10 w-full rounded-lg border px-3 font-normal outline-none focus:border-info"
               />
             </label>
           ))}
@@ -174,9 +174,9 @@ export function TrailerForm({
             />
           </label>
         </div>
-        <div className="border-t px-6 py-5">
+        <div className="border-t px-6 py-6">
           <h3 className="mb-1 font-semibold">Tire readings</h3>
-          <p className="mb-3 text-xs text-[#87949d]">Changing the brand or size is recorded as a replacement in the trailer history. Tread is in 32nds (0–{TREAD.max}).</p>
+          <p className="mb-3 text-xs text-muted">Changing the brand or size is recorded as a replacement in the trailer history. Tread is in 32nds (0–{TREAD.max}).</p>
           <div className="space-y-2">
             {v.tires.map((t, i) => {
               const was = trailer?.tires.find((x) => x.position === t.position);
@@ -219,14 +219,14 @@ export function TrailerForm({
                       className="h-9 rounded border px-2 text-xs"
                     />
                   </div>
-                  {swapped && <p className="ml-[52px] mt-0.5 text-[11px] font-semibold text-sky-700">Will be recorded as a tire replacement at {t.position}.</p>}
+                  {swapped && <p className="ml-[52px] mt-0.5 text-[11px] font-semibold text-rep-ink">Will be recorded as a tire replacement at {t.position}.</p>}
                   <TreadWarning value={t.tread} className="ml-[52px]" />
                 </div>
               );
             })}
           </div>
         </div>
-        <div className="border-t px-6 py-5">
+        <div className="border-t px-6 py-6">
           <h3 className="mb-3 font-semibold">Brake lining (8ths, 8 = new)</h3>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             {(v.brakes ?? []).map((b, i) => (
@@ -249,7 +249,7 @@ export function TrailerForm({
             ))}
           </div>
         </div>
-        <div className="border-t px-6 py-5">
+        <div className="border-t px-6 py-6">
           <label className="text-sm font-medium">
             Photos
             <input
@@ -276,7 +276,7 @@ export function TrailerForm({
           )}
         </div>
         {error && (
-          <p className="mx-6 mb-2 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
+          <p className="mx-6 mb-2 rounded-lg bg-danger-soft px-3 py-2 text-sm text-danger-ink">
             {error}
           </p>
         )}
@@ -288,7 +288,7 @@ export function TrailerForm({
           >
             Cancel
           </button>
-          <button className="rounded-lg bg-[#10243e] px-5 py-2 text-sm font-semibold text-white">
+          <button className="rounded-lg bg-navy px-6 py-2 text-sm font-semibold text-white">
             Save trailer
           </button>
         </div>

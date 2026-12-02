@@ -16,7 +16,7 @@ import { FEATURES } from "@/lib/features";
 
 const field = "mt-1 h-10 w-full rounded-lg border px-3";
 const TIME_ZONES = ["America/Chicago", "America/New_York", "America/Denver", "America/Phoenix", "America/Los_Angeles", "America/Anchorage", "Pacific/Honolulu", "UTC"];
-const card = "rounded-xl border bg-white p-5";
+const card = "rounded-xl border bg-white p-6";
 
 /** A list of strings with add / remove (departments, yards, photo angles). */
 function StringList({ title, items, onChange, placeholder, min = 1 }: { title: string; items: string[]; onChange: (v: string[]) => void; placeholder: string; min?: number }) {
@@ -31,14 +31,14 @@ function StringList({ title, items, onChange, placeholder, min = 1 }: { title: s
   return (
     <section className={card}>
       <div className="flex justify-between">
-        <h2 className="font-semibold">{title}</h2>
-        <span className="text-xs text-[#87949d]">{items.length}</span>
+        <h2 className="text-lg font-semibold text-navy">{title}</h2>
+        <span className="text-xs text-muted">{items.length}</span>
       </div>
       <div className="mt-4 space-y-2">
         {items.map((a, i) => (
           <div key={a} className="flex h-10 items-center justify-between rounded-lg border px-3 text-sm">
             <span>{a}</span>
-            <button aria-label={`Remove ${a}`} disabled={items.length <= min} onClick={() => onChange(items.filter((_, j) => j !== i))} className="text-red-500 disabled:opacity-30">
+            <button aria-label={`Remove ${a}`} disabled={items.length <= min} onClick={() => onChange(items.filter((_, j) => j !== i))} className="text-danger-ink0 disabled:opacity-30">
               ×
             </button>
           </div>
@@ -150,14 +150,14 @@ export default function SettingsPage() {
   return (
     <Shell>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-[28px] font-semibold text-[#10243e]">Settings</h1>
-        <button onClick={save} className="rounded-lg bg-[#10243e] px-5 py-2.5 text-sm font-semibold text-white">
+        <h1 className="text-[28px] font-bold text-navy">Settings</h1>
+        <button onClick={save} className="rounded-lg bg-navy px-6 py-2.5 text-sm font-semibold text-white">
           Save settings
         </button>
       </div>
-      <div className="mt-6 grid gap-5 xl:grid-cols-2">
+      <div className="mt-6 grid gap-6 xl:grid-cols-2">
         <section className={card}>
-          <h2 className="font-semibold">Company profile (also used on invoices)</h2>
+          <h2 className="text-lg font-semibold text-navy">Company profile (also used on invoices)</h2>
           <div className="mt-4 grid gap-3 sm:grid-cols-2">
             <label className="text-sm font-medium">
               Company name
@@ -194,7 +194,7 @@ export default function SettingsPage() {
           </div>
         </section>
         <section className={card}>
-          <h2 className="font-semibold">Default rental rates</h2>
+          <h2 className="text-lg font-semibold text-navy">Default rental rates</h2>
           <div className="mt-4 grid gap-3 sm:grid-cols-2">
             <label className="text-sm font-medium">
               Weekly rent ($)
@@ -221,7 +221,7 @@ export default function SettingsPage() {
               </>
             )}
           </div>
-          <p className="mt-2 text-xs text-[#87949d]">Used as the default on every new check-out; staff can edit it per rental.</p>
+          <p className="mt-2 text-xs text-muted">Used as the default on every new check-out; staff can edit it per rental.</p>
           <h2 className="mt-6 font-semibold">Wear thresholds</h2>
           <div className="mt-3 grid gap-3 sm:grid-cols-2">
             <label className="text-sm font-medium">
@@ -244,7 +244,7 @@ export default function SettingsPage() {
         </section>
         <StringList title="Departments" items={settings.departments} onChange={(v) => set("departments", v)} placeholder="Add a department" />
         <section className={card}>
-          <h2 className="font-semibold">Default department</h2>
+          <h2 className="text-lg font-semibold text-navy">Default department</h2>
           <select value={settings.defaultDepartment} onChange={(e) => set("defaultDepartment", e.target.value)} className={field} aria-label="Default department">
             {settings.departments.map((d) => (
               <option key={d}>{d}</option>
@@ -257,8 +257,8 @@ export default function SettingsPage() {
         <StringList title="Required photo angles" items={settings.photoAngles} onChange={(v) => set("photoAngles", v)} placeholder="Add an angle, e.g. Landing gear" />
         <section className={card}>
           <div className="flex items-center justify-between">
-            <h2 className="font-semibold">Rental agreement text</h2>
-            <button onClick={() => set("agreementText", DEFAULT_AGREEMENT)} className="text-xs text-[#557087] underline">
+            <h2 className="text-lg font-semibold text-navy">Rental agreement text</h2>
+            <button onClick={() => set("agreementText", DEFAULT_AGREEMENT)} className="text-xs text-link underline">
               Restore default
             </button>
           </div>
@@ -271,13 +271,13 @@ export default function SettingsPage() {
           <option key={g} value={g} />
         ))}
       </datalist>
-      <section className={`${card} mt-5`}>
+      <section className={`${card} mt-6`}>
         <div className="flex items-center justify-between">
           <div>
-            <h2 className="font-semibold">Inspection checklist</h2>
-            <p className="mt-1 text-xs text-[#87949d]">Reorder, rename, add or remove items and their answer options. Tick “issue” on answers that count as a problem.</p>
+            <h2 className="text-lg font-semibold text-navy">Inspection checklist</h2>
+            <p className="mt-1 text-xs text-muted">Reorder, rename, add or remove items and their answer options. Tick “issue” on answers that count as a problem.</p>
           </div>
-          <button onClick={() => setItems(DEFAULT_CHECKLIST)} className="text-xs text-[#557087] underline">
+          <button onClick={() => setItems(DEFAULT_CHECKLIST)} className="text-xs text-link underline">
             Restore default
           </button>
         </div>
@@ -287,20 +287,20 @@ export default function SettingsPage() {
               <div className="flex items-center gap-2">
                 <input value={it.label} aria-label={`Item ${i + 1} name`} onChange={(e) => patchItem(i, { label: e.target.value })} className="h-9 flex-1 rounded border px-2 text-sm font-medium" />
                 <input value={it.group ?? ""} list="checklist-groups" placeholder="Section" aria-label={`${it.label} section`} onChange={(e) => patchItem(i, { group: e.target.value })} className="h-9 w-32 rounded border px-2 text-xs" />
-                <button aria-label={`Move ${it.label} up`} disabled={i === 0} onClick={() => move(i, -1)} className="rounded p-1.5 hover:bg-[#edf3f8] disabled:opacity-30"><ArrowUp size={15} /></button>
-                <button aria-label={`Move ${it.label} down`} disabled={i === items.length - 1} onClick={() => move(i, 1)} className="rounded p-1.5 hover:bg-[#edf3f8] disabled:opacity-30"><ArrowDown size={15} /></button>
-                <button aria-label={`Remove ${it.label}`} onClick={() => setItems(items.filter((_, j) => j !== i))} className="rounded p-1.5 text-red-600 hover:bg-red-50"><Trash2 size={15} /></button>
+                <button aria-label={`Move ${it.label} up`} disabled={i === 0} onClick={() => move(i, -1)} className="rounded p-1.5 hover:bg-tint disabled:opacity-30"><ArrowUp size={15} /></button>
+                <button aria-label={`Move ${it.label} down`} disabled={i === items.length - 1} onClick={() => move(i, 1)} className="rounded p-1.5 hover:bg-tint disabled:opacity-30"><ArrowDown size={15} /></button>
+                <button aria-label={`Remove ${it.label}`} onClick={() => setItems(items.filter((_, j) => j !== i))} className="rounded p-1.5 text-danger-ink hover:bg-danger-soft"><Trash2 size={15} /></button>
               </div>
               <div className="mt-2 flex flex-wrap gap-2">
                 {it.options.map((o, k) => (
-                  <span key={k} className="flex items-center gap-1 rounded-full border bg-[#fafbfc] py-1 pl-3 pr-2 text-xs">
+                  <span key={k} className="flex items-center gap-1 rounded-full border bg-panel py-1 pl-3 pr-2 text-xs">
                     <input
                       value={o.label}
                       aria-label={`${it.label} option ${k + 1}`}
                       onChange={(e) => patchItem(i, { options: it.options.map((x, j) => (j === k ? { ...x, label: e.target.value } : x)) })}
                       className="w-32 bg-transparent outline-none"
                     />
-                    <label className="flex items-center gap-1 text-[#b44b4b]">
+                    <label className="flex items-center gap-1 text-danger-ink">
                       <input type="checkbox" checked={o.issue} onChange={(e) => patchItem(i, { options: it.options.map((x, j) => (j === k ? { ...x, issue: e.target.checked } : x)) })} />
                       issue
                     </label>
@@ -309,7 +309,7 @@ export default function SettingsPage() {
                     </button>
                   </span>
                 ))}
-                <button onClick={() => patchItem(i, { options: [...it.options, { label: "New answer", issue: false }] })} className="rounded-full border border-dashed px-3 py-1 text-xs text-[#557087]">
+                <button onClick={() => patchItem(i, { options: [...it.options, { label: "New answer", issue: false }] })} className="rounded-full border border-dashed px-3 py-1 text-xs text-link">
                   + answer
                 </button>
               </div>
@@ -324,11 +324,11 @@ export default function SettingsPage() {
         </div>
       </section>
 
-      <section className="mt-5 rounded-xl border bg-white">
-        <div className="flex items-center justify-between border-b p-5">
+      <section className="mt-6 rounded-xl border bg-white">
+        <div className="flex items-center justify-between border-b p-6">
           <div>
-            <h2 className="font-semibold">Users & roles</h2>
-            <p className="mt-1 text-xs text-[#87949d]">Manage {settings.companyName} access</p>
+            <h2 className="text-lg font-semibold text-navy">Users & roles</h2>
+            <p className="mt-1 text-xs text-muted">Manage {settings.companyName} access</p>
           </div>
           <button onClick={() => openForm(null)} className="flex items-center gap-2 rounded-lg border px-3 py-2 text-sm">
             <Plus size={15} />
@@ -336,38 +336,38 @@ export default function SettingsPage() {
           </button>
         </div>
         {users.map((u) => (
-          <div key={u.id} className="flex items-center gap-3 border-b px-5 py-4 last:border-0">
-            <div className="grid h-9 w-9 place-items-center rounded-full bg-[#dfe8ef] text-xs font-bold">{u.initials}</div>
+          <div key={u.id} className="flex items-center gap-3 border-b px-6 py-4 last:border-0">
+            <div className="grid h-9 w-9 place-items-center rounded-full bg-tint text-xs font-bold">{u.initials}</div>
             <div className="flex-1">
               <p className="text-sm font-semibold">
                 {u.name}
-                {u.id === me.id && <span className="ml-2 text-xs font-normal text-[#87949d]">(you)</span>}
+                {u.id === me.id && <span className="ml-2 text-xs font-normal text-muted">(you)</span>}
               </p>
-              <p className="text-xs text-[#87949d]">{u.email}</p>
+              <p className="text-xs text-muted">{u.email}</p>
             </div>
-            <span className="rounded-full bg-[#edf3f8] px-2.5 py-1 text-xs">{u.role}</span>
-            <button aria-label={`Edit ${u.name}`} onClick={() => openForm(u)} className="rounded p-2 hover:bg-[#edf3f8]">
+            <span className="rounded-full bg-tint px-2.5 py-1 text-xs">{u.role}</span>
+            <button aria-label={`Edit ${u.name}`} onClick={() => openForm(u)} className="rounded p-2 hover:bg-tint">
               <Pencil size={15} />
             </button>
-            <button aria-label={`Delete ${u.name}`} onClick={() => setRemove(u)} className="rounded p-2 text-red-600 hover:bg-red-50">
+            <button aria-label={`Delete ${u.name}`} onClick={() => setRemove(u)} className="rounded p-2 text-danger-ink hover:bg-danger-soft">
               <Trash2 size={15} />
             </button>
           </div>
         ))}
       </section>
-      <section className="mt-5 rounded-xl border border-red-100 bg-white p-5">
+      <section className="mt-6 rounded-xl border border-danger-line bg-white p-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <h2 className="font-semibold text-[#8b3f3f]">Reset demo data</h2>
-            <p className="mt-1 text-sm text-[#87949d]">Restore all seeded trailers, rentals, customers, reports, users and settings, and sign out.</p>
+            <h2 className="font-semibold text-danger-ink">Reset demo data</h2>
+            <p className="mt-1 text-sm text-muted">Restore all seeded trailers, rentals, customers, reports, users and settings, and sign out.</p>
           </div>
-          <button onClick={() => setResetOpen(true)} className="rounded-lg border border-red-200 px-4 py-2 text-sm font-semibold text-red-700">
+          <button onClick={() => setResetOpen(true)} className="rounded-lg border border-danger-line px-4 py-2 text-sm font-semibold text-danger-ink">
             Reset demo data
           </button>
         </div>
       </section>
       {form !== false && (
-        <div className="fixed inset-0 z-[70] grid place-items-center bg-[#10243e]/30 p-4">
+        <div className="fixed inset-0 z-[70] grid place-items-center bg-navy/30 p-4">
           <div className="w-full max-w-md rounded-xl bg-white p-6">
             <h2 className="text-lg font-semibold">{form ? "Edit user" : "Add user"}</h2>
             <label className="mt-4 block text-sm">
@@ -390,7 +390,7 @@ export default function SettingsPage() {
               <button onClick={() => setForm(false)} className="rounded-lg border px-4 py-2 text-sm">
                 Cancel
               </button>
-              <button onClick={saveUser} className="rounded-lg bg-[#10243e] px-4 py-2 text-sm font-semibold text-white">
+              <button onClick={saveUser} className="rounded-lg bg-navy px-4 py-2 text-sm font-semibold text-white">
                 Save user
               </button>
             </div>
