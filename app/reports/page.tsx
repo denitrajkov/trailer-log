@@ -9,7 +9,7 @@ import { money } from "@/lib/format";
 import { FEATURES } from "@/lib/features";
 import { getSettings } from "@/lib/data/settings";
 import { Download, ChevronLeft, ChevronRight } from "lucide-react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 
 const PAGE_SIZE = 20;
 const csvCell = (v: string | number) => `"${String(v).replaceAll('"', '""')}"`;
@@ -25,6 +25,20 @@ function downloadCsv(name: string, rows: (string | number)[][]) {
 }
 
 export default function ReportsPage() {
+  return (
+    <Shell>
+      <ReportsFromUrl />
+    </Shell>
+  );
+}
+
+/** Reads ?from= / ?to= (e.g. from the dashboard chart); re-mounts when they change. */
+function ReportsFromUrl() {
+  const sp = useSearchParams();
+  return <ReportsBody key={sp.toString()} initialFrom={sp.get("from") || ""} initialTo={sp.get("to") || ""} />;
+}
+
+function ReportsBody({ initialFrom, initialTo }: { initialFrom: string; initialTo: string }) {
   const router = useRouter();
   const [handoffs] = useState<Handoff[]>(() => data.handoffs());
   const [trailers] = useState(() => data.trailers());
@@ -38,8 +52,8 @@ export default function ReportsPage() {
   const [customer, setCustomer] = useState("All");
   const [customers] = useState(() => data.customers());
   const departments = getSettings().departments;
-  const [dateFrom, setDateFrom] = useState("");
-  const [dateTo, setDateTo] = useState("");
+  const [dateFrom, setDateFrom] = useState(initialFrom);
+  const [dateTo, setDateTo] = useState(initialTo);
   const [page, setPage] = useState(1);
   const unit = (id: string) => trailers.find((t) => t.id === id)?.unit || id;
   const driverName = (id: string) => drivers.find((d) => d.id === id)?.name || id;
@@ -88,7 +102,7 @@ export default function ReportsPage() {
   };
 
   return (
-    <Shell>
+    <>
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <p className="text-sm text-muted">Operations</p>
@@ -213,6 +227,6 @@ export default function ReportsPage() {
           </div>
         </div>
       </div>
-    </Shell>
+    </>
   );
 }

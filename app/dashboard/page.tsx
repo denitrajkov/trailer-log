@@ -2,12 +2,13 @@
 import { Shell } from "@/components/shell";
 import { data } from "@/lib/data/storage";
 import { useState } from "react";
-import { Truck, LogOut, Circle, ArrowRightLeft, BarChart3, PieChart, TriangleAlert, History } from "lucide-react";
+import { Truck, LogOut, Circle, ArrowRightLeft, PieChart, TriangleAlert, History } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { getSession } from "@/lib/data/session";
 import { getSettings } from "@/lib/data/settings";
 import { FEATURES } from "@/lib/features";
 import { rentalDays } from "@/lib/charges";
+import { FleetActivity } from "@/components/fleet-activity";
 import { fmtDateTime } from "@/lib/format";
 
 const DAY = 86_400_000;
@@ -52,19 +53,6 @@ function DashboardBody() {
   const openDamage = FEATURES.damageReports ? damages.filter((d) => d.status !== "Resolved") : [];
   const unit = (id: string) => trailers.find((t) => t.id === id)?.unit ?? id;
   const pct = (n: number) => (trailers.length ? Math.round((n / trailers.length) * 100) : 0);
-
-  // Check-outs per week, last 8 weeks (oldest → newest)
-  const weeks = Array.from({ length: 8 }, (_, i) => {
-    const start = now - (8 - i) * 7 * DAY;
-    return handoffs.filter((h) => h.type === "Check-out" && new Date(h.date).getTime() > start && new Date(h.date).getTime() <= start + 7 * DAY).length;
-  });
-  const weekLabel = (i: number) => {
-    const end = new Date(now - (7 - i) * 7 * DAY);
-    const start = new Date(end.getTime() - 6 * DAY);
-    const f = (d: Date) => d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
-    return `${f(start)} – ${f(end)}`;
-  };
-  const maxWeek = Math.max(1, ...weeks);
 
   const kpis = [
     { label: "Total trailers", value: trailers.length, sub: "All fleet units", Icon: Truck, tone: "navy", href: "/trailers", top: "border-t-navy", accent: "text-navy" },
@@ -229,37 +217,7 @@ function DashboardBody() {
       </section>
 
       <section className="mt-6 grid gap-6 xl:grid-cols-[1.45fr_.75fr]">
-        <div className={`${card} p-6`}>
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <IconCircle tone="info">
-                <BarChart3 size={17} />
-              </IconCircle>
-              <div>
-                <h2 className="text-lg font-semibold text-navy">Fleet activity</h2>
-                <p className="text-xs text-muted">Check-outs per week, last 8 weeks</p>
-              </div>
-            </div>
-            {session.role !== "Driver" && (
-              <button onClick={() => router.push("/reports")} className="text-sm font-semibold text-link hover:underline">
-                View report
-              </button>
-            )}
-          </div>
-          <div className="mt-10 flex h-[220px] items-end gap-3 border-b border-line bg-[linear-gradient(to_top,transparent_calc(25%-1px),var(--color-line)_25%,transparent_calc(25%+1px),transparent_calc(50%-1px),var(--color-line)_50%,transparent_calc(50%+1px),transparent_calc(75%-1px),var(--color-line)_75%,transparent_calc(75%+1px))] px-2">
-            {weeks.map((n, i) => (
-              <div key={i} className="group relative flex h-full flex-1 items-end">
-                <div className="w-full rounded-t-md bg-info transition group-hover:bg-info-ink" style={{ height: `${Math.max(2, (n / maxWeek) * 100)}%` }} />
-                <span className={`pointer-events-none absolute bottom-full z-10 mb-1 ${i >= 6 ? "right-0" : i <= 1 ? "left-0" : "left-1/2 -translate-x-1/2"} whitespace-nowrap rounded bg-navy px-2 py-1 text-xs font-semibold text-white opacity-0 shadow transition group-hover:opacity-100`}>
-                  {n} check-out{n === 1 ? "" : "s"} · {weekLabel(i)}
-                </span>
-                <span className="absolute -top-5 left-1/2 -translate-x-1/2 text-[10px] font-bold text-info-ink">{n}</span>
-                <span className="absolute -bottom-6 left-1/2 -translate-x-1/2 text-[10px] text-muted">{i === 7 ? "Now" : `-${7 - i}w`}</span>
-              </div>
-            ))}
-          </div>
-          <div className="h-6" />
-        </div>
+        <FleetActivity handoffs={handoffs} now={now} canOpenReport={session.role !== "Driver"} card={card} />
 
         <div className={`${card} p-6`}>
           <div className="flex items-center gap-3">
