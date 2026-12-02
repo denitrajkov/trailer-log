@@ -9,6 +9,7 @@ import { checklistIssues, compareBrakes, compareTires, fmtDelta, groupPhotos, sp
 import { fmtDuration, money } from "./format";
 import { lpLabel } from "./states";
 import { FEATURES } from "./features";
+import { decisionLabel } from "./review";
 
 Font.registerHyphenationCallback((w) => [w]);
 
@@ -377,6 +378,8 @@ export function ReportDocument({ d }: { d: ReportData }) {
           </View>
         )}
 
+        {h.review && <ReviewBlock h={h} tz={d.tz} />}
+
         {isIn && h.charges && <ChargesBlock charges={h.charges} />}
 
         {photoChunks.map((chunk, ci) => (
@@ -430,6 +433,36 @@ export function ReportDocument({ d }: { d: ReportData }) {
         </View>
       </Page>
     </Document>
+  );
+}
+
+const DECISION_STYLE: Record<string, { bg: string; ink: string }> = {
+  "no-damage": { bg: C.greenSoft, ink: C.greenInk },
+  "driver-charge": { bg: C.redSoft, ink: C.red },
+  "not-driver": { bg: "#dbeafe", ink: "#1e40af" },
+  maintenance: { bg: C.amberSoft, ink: C.amberInk },
+};
+
+function ReviewBlock({ h, tz }: { h: Handoff; tz: (iso: string) => string }) {
+  const r = h.review!;
+  const st = DECISION_STYLE[r.decision];
+  return (
+    <View style={s.section} wrap={false}>
+      <SectionTitle mark="R" color="#2563eb">
+        Review decision
+      </SectionTitle>
+      <View style={{ borderWidth: 0.75, borderColor: C.line }}>
+        <View style={{ backgroundColor: st.bg, paddingVertical: 6, paddingHorizontal: 8, borderBottomWidth: 0.5, borderBottomColor: C.hair, flexDirection: "row", justifyContent: "space-between" }}>
+          <Text style={{ fontFamily: "Helvetica-Bold", fontSize: 11, color: st.ink }}>{t(`DECISION: ${decisionLabel(r.decision).toUpperCase()}`)}</Text>
+          {r.decision === "driver-charge" && r.amount !== undefined ? <Text style={{ fontFamily: "Helvetica-Bold", fontSize: 11, color: st.ink }}>{money(r.amount)}</Text> : null}
+        </View>
+        <View style={{ padding: 8 }}>
+          {r.reason ? <Text style={{ marginBottom: 3 }}>Reason: <Text style={{ fontFamily: "Helvetica-Bold" }}>{t(r.reason)}</Text></Text> : null}
+          {r.note ? <Text style={{ marginBottom: 3 }}>Review note: <Text style={{ fontFamily: "Helvetica-Oblique" }}>{t(r.note)}</Text></Text> : null}
+          <Text style={{ color: C.body, fontSize: 8 }}>Reviewed by {t(r.by)} · {t(tz(r.at))}</Text>
+        </View>
+      </View>
+    </View>
   );
 }
 

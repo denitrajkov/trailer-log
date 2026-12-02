@@ -7,6 +7,8 @@ import { audit, toast } from "@/lib/data/actions";
 import { getSession } from "@/lib/data/session";
 import { initialsOf, newId } from "@/lib/data/ids";
 import { ConfirmDialog } from "@/components/confirm";
+import { driverCharges } from "@/lib/review";
+import { money } from "@/lib/format";
 import { Plus, Pencil, Trash2, Phone, Truck, Search } from "lucide-react";
 import { useRouter } from "next/navigation";
 
@@ -60,6 +62,7 @@ export default function DriversPage() {
   };
 
   const list = drivers.filter((d) => `${d.name} ${d.phone}`.toLowerCase().includes(q.toLowerCase()));
+  const charged = selected ? driverCharges(data.handoffs(), selected.id) : null;
   const history = selected ? data.handoffs().filter((h) => h.driverId === selected.id) : [];
   const field = "mt-1 h-10 w-full rounded-lg border px-3";
 
@@ -148,6 +151,20 @@ export default function DriversPage() {
               <p className="mt-6 text-sm">
                 <b>Phone:</b> {selected.phone}
               </p>
+              <div data-testid="driver-charges" className="mt-6 rounded-lg border border-danger-line bg-danger-soft/40 p-4">
+                <p className="text-xs font-semibold text-danger-ink">Driver charges</p>
+                <p className="mt-1 text-2xl font-bold text-navy">{money(charged?.total ?? 0)}</p>
+                <p className="text-xs text-muted">{charged?.list.length ? `from ${charged.list.length} reviewed check-in${charged.list.length === 1 ? "" : "s"}` : "No charges from reviews"}</p>
+                {charged?.list.map((h) => (
+                  <button key={h.id} onClick={() => router.push(`/handoffs/${h.id}`)} className="mt-2 flex w-full justify-between rounded-md bg-white px-3 py-2 text-left text-sm hover:bg-accent-soft">
+                    <span>
+                      <b>{unitOf(h.trailerId) || h.trailerId}</b> · {new Date(h.date).toLocaleDateString("en-US")}
+                      <span className="block text-xs text-muted">{h.review?.reason}</span>
+                    </span>
+                    <span className="font-semibold">{money(h.review?.amount ?? 0)}</span>
+                  </button>
+                ))}
+              </div>
               <div className="mt-6">
                 <p className="text-xs font-semibold text-muted">Handoff history ({history.length})</p>
                 <div className="mt-2 space-y-2">

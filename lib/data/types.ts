@@ -47,9 +47,14 @@ export interface Charges { lines: ChargeLine[]; days: number; weeks: number; tot
 export interface Comment { id: string; author: string; at: string; text: string; }
 export interface ESign { token: string; requestedAt: string; requestedBy: string; signedAt?: string; }
 
+export type ReviewDecision = "no-damage" | "driver-charge" | "not-driver" | "maintenance";
+export interface Review { decision: ReviewDecision; /** driver-charge: amount in $ */ amount?: number; /** reason (required for charge / not driver) */ reason?: string; note?: string; by: string; at: string; }
+
 export interface Handoff {
   company_id: string; id: string; trailerId: string; driverId: string; type: "Check-out" | "Check-in";
-  date: string; /** review status */ status: "Completed" | "Pending review"; createdBy?: string;
+  date: string; /** review status */ status: "Completed" | "Pending review" | "Reviewed"; createdBy?: string;
+  /** Outcome of the Admin / Dispatcher review of a "Pending review" check-in. */
+  review?: Review;
   /** Check-out stays Open until its matching Check-in closes it. */
   state?: "Open" | "Closed"; linkedId?: string;
   department?: string; location?: string; durationSec?: number; damageReported?: boolean;

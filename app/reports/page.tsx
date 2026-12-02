@@ -10,6 +10,7 @@ import { FEATURES } from "@/lib/features";
 import { getSettings } from "@/lib/data/settings";
 import { Download, ChevronLeft, ChevronRight } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { decisionClass, decisionLabel, reviewStatusClass } from "@/lib/review";
 
 const PAGE_SIZE = 20;
 const csvCell = (v: string | number) => `"${String(v).replaceAll('"', '""')}"`;
@@ -35,10 +36,10 @@ export default function ReportsPage() {
 /** Reads ?from= / ?to= (e.g. from the dashboard chart); re-mounts when they change. */
 function ReportsFromUrl() {
   const sp = useSearchParams();
-  return <ReportsBody key={sp.toString()} initialFrom={sp.get("from") || ""} initialTo={sp.get("to") || ""} />;
+  return <ReportsBody key={sp.toString()} initialFrom={sp.get("from") || ""} initialTo={sp.get("to") || ""} initialStatus={sp.get("status") || "All"} />;
 }
 
-function ReportsBody({ initialFrom, initialTo }: { initialFrom: string; initialTo: string }) {
+function ReportsBody({ initialFrom, initialTo, initialStatus }: { initialFrom: string; initialTo: string; initialStatus: string }) {
   const router = useRouter();
   const [handoffs] = useState<Handoff[]>(() => data.handoffs());
   const [trailers] = useState(() => data.trailers());
@@ -46,7 +47,7 @@ function ReportsBody({ initialFrom, initialTo }: { initialFrom: string; initialT
   const [trailer, setTrailer] = useState("All");
   const [driver, setDriver] = useState("All");
   const [type, setType] = useState("All");
-  const [status, setStatus] = useState("All");
+  const [status, setStatus] = useState(initialStatus);
   const [department, setDepartment] = useState("All");
   const [rentalState, setRentalState] = useState("All");
   const [customer, setCustomer] = useState("All");
@@ -80,8 +81,8 @@ function ReportsBody({ initialFrom, initialTo }: { initialFrom: string; initialT
 
   const exportCsv = () => {
     downloadCsv("trailerlog-handoffs.csv", [
-      ["Handoff", "Type", "Open/Closed", "Department", "Location", "Trailer", "Customer", "Driver", "Date", "Review status", "Duration (s)", "Created by", "Checklist issues", "Damage tags", "Charges total"],
-      ...filtered.map((h) => [h.id, h.type, h.state ?? "", h.department ?? "", h.location ?? "", unit(h.trailerId), h.rental?.customerName ?? "", driverName(h.driverId), new Date(h.date).toISOString(), h.status, h.durationSec ?? "", h.createdBy ?? "", checklistIssues(h.checklist).length, (h.damageTags ?? []).join("; "), h.charges ? h.charges.total : ""]),
+      ["Handoff", "Type", "Open/Closed", "Department", "Location", "Trailer", "Customer", "Driver", "Date", "Review status", "Decision", "Decision amount", "Reviewed by", "Duration (s)", "Created by", "Checklist issues", "Damage tags", "Charges total"],
+      ...filtered.map((h) => [h.id, h.type, h.state ?? "", h.department ?? "", h.location ?? "", unit(h.trailerId), h.rental?.customerName ?? "", driverName(h.driverId), new Date(h.date).toISOString(), h.status, h.review ? decisionLabel(h.review.decision) : "", h.review?.amount ?? "", h.review?.by ?? "", h.durationSec ?? "", h.createdBy ?? "", checklistIssues(h.checklist).length, (h.damageTags ?? []).join("; "), h.charges ? h.charges.total : ""]),
     ]);
     audit("CSV report exported", `${filtered.length} handoff records`);
     toast(`Exported ${filtered.length} handoffs`);
@@ -147,6 +148,7 @@ function ReportsBody({ initialFrom, initialTo }: { initialFrom: string; initialT
           <option value="All">Status: All</option>
           <option>Completed</option>
           <option>Pending review</option>
+          <option>Reviewed</option>
         </select>
         <select aria-label="Department" value={department} onChange={(e) => reset(setDepartment)(e.target.value)} className={sel}>
           <option value="All">Department: All</option>
@@ -186,6 +188,7 @@ function ReportsBody({ initialFrom, initialTo }: { initialFrom: string; initialT
                   <th>Driver</th>
                   <th>Date</th>
                   <th className="px-6">Status</th>
+                  <th>Decision</th>
                   <th>Created by</th>
                   <th className="px-6">Issues</th>
                   <th>Open/Closed</th>
@@ -200,7 +203,19 @@ function ReportsBody({ initialFrom, initialTo }: { initialFrom: string; initialT
                     <td>{h.rental?.customerName ?? "—"}</td>
                     <td>{driverName(h.driverId)}</td>
                     <td>{new Date(h.date).toLocaleDateString("en-US")}</td>
-                    <td className="px-6">{h.status}</td>
+                    <td className="px-6">
+                      <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${reviewStatusClass[h.status]}`}>{h.status}</span>
+                    </td>
+                    <td data-testid="decision-cell">
+                      {h.review ? (
+                        <span className={`whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold ${decisionClass[h.review.decision]}`}>
+                          {decisionLabel(h.review.decision)}
+                          {h.review.decision === "driver-charge" && h.review.amount !== undefined ? ` · ${money(h.review.amount)}` : ""}
+                        </span>
+                      ) : (
+                        "—"
+                      )}
+                    </td>
                     <td>{h.createdBy || "—"}</td>
                     <td className="px-6">{checklistIssues(h.checklist).length + (h.damageTags?.length ?? 0)}</td>
                     <td>{h.state ?? "—"}</td>

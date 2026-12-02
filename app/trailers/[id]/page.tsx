@@ -56,7 +56,7 @@ function TrailerDetailBody() {
   const damages = data.damages().filter((d) => d.trailerId === trailer.id);
   const driver = data.drivers().find((d) => d.id === trailer.currentDriverId);
   const timeline = [
-    ...handoffs.map((h) => ({ key: h.id, at: h.date, title: `${h.type} ${h.status === "Completed" ? "completed" : "pending review"}`, href: `/handoffs/${h.id}`, kind: "handoff" as const })),
+    ...handoffs.map((h) => ({ key: h.id, at: h.date, title: `${h.type} ${h.status === "Completed" ? "completed" : h.status === "Reviewed" ? "reviewed" : "pending review"}`, href: `/handoffs/${h.id}`, kind: "handoff" as const })),
     ...damages.map((d) => ({ key: d.id, at: new Date(d.date).toISOString(), title: `${d.id} · ${d.title}`, href: "/damages", kind: "damage" as const })),
     ...(trailer.tireEvents ?? []).map((e) => ({
       key: e.id,

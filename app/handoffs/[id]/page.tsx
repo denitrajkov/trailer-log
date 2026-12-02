@@ -9,7 +9,9 @@ import { TrailerDiagram } from "@/components/trailer-diagram";
 import { ChargesSummary } from "@/components/charges-summary";
 import { useParams, useRouter } from "next/navigation";
 import { data, write } from "@/lib/data/storage";
-import type { ChargeLine, Handoff } from "@/lib/data/types";
+import type { ChargeLine, Handoff, Review } from "@/lib/data/types";
+import { ReviewPanel, ReviewResult } from "@/components/review-panel";
+import { canReview, decisionClass, decisionLabel, reviewStatusClass, reviewSummary } from "@/lib/review";
 import { audit, toast } from "@/lib/data/actions";
 import { brakeLevel, getSettings, treadClasses, treadLevel } from "@/lib/data/settings";
 import { canManage, getSession } from "@/lib/data/session";
@@ -109,6 +111,24 @@ function HandoffDetailPageBody() {
     } catch {
       toast(link, "info");
     }
+  };
+  const completeReview = (r: Pick<Review, "decision" | "amount" | "reason" | "note">) => {
+    if (!canReview(session.role) || handoff.status !== "Pending review") return;
+    const review: Review = { ...r, by: session.name, at: new Date().toISOString() };
+    let charges = handoff.charges;
+    if (r.decision === "driver-charge" && r.amount && charges) {
+      const line: ChargeLine = { id: `review-${handoff.id}`, kind: "damage", label: `Driver damage charge (review)`, qty: 1, unit: "each", rate: r.amount, amount: r.amount, reason: r.reason };
+      const lines = [...charges.lines.filter((l) => l.id !== line.id), line];
+      charges = { ...charges, lines, total: sumCharges(lines) };
+    }
+    const next: Handoff = { ...handoff, status: "Reviewed", review, charges };
+    if (!save(next)) return;
+    if (r.decision === "maintenance" && trailer && trailer.status !== "In Maintenance") {
+      write("trailers", data.trailers().map((t) => (t.id === trailer.id ? { ...t, status: "In Maintenance" as const } : t)));
+      audit("Trailer sent to maintenance", `${trailer.unit} · from review of ${handoff.id}`, `/trailers/${trailer.id}`);
+    }
+    audit("Review completed", `${handoff.id} · ${trailer?.unit ?? handoff.trailerId} · ${reviewSummary(next, money)}${r.reason ? ` — ${r.reason}` : ""}${r.note ? ` (note: ${r.note.slice(0, 80)})` : ""}`, href);
+    toast(`Review completed: ${decisionLabel(r.decision)}`);
   };
   const makeDamage = () => {
     const r = createDamageFromHandoff(handoff);
@@ -226,9 +246,21 @@ function HandoffDetailPageBody() {
         <div className="flex flex-wrap gap-2">
           <span className={`rounded-full px-3 py-1 text-xs font-semibold ${handoff.state === "Open" ? "bg-info-soft text-info-ink" : "bg-tint text-secondary"}`}>{handoff.state ?? "—"}</span>
           <span className={`rounded-full px-3 py-1 text-xs font-semibold ${handoff.damageReported ? "bg-danger-soft text-danger-ink" : "bg-ok-soft text-ok-ink"}`}>{handoff.damageReported ? "Damage Reported" : "No Damage"}</span>
-          <span className={`rounded-full px-3 py-1 text-xs font-semibold ${handoff.status === "Completed" ? "bg-ok-soft text-ok-ink" : "bg-warn-soft text-warn-ink"}`}>{handoff.status}</span>
+          <span data-testid="review-status" className={`rounded-full px-3 py-1 text-xs font-semibold ${reviewStatusClass[handoff.status]}`}>{handoff.status}</span>
+          {handoff.review && (
+            <span data-testid="decision-badge" className={`rounded-full px-3 py-1 text-xs font-semibold ${decisionClass[handoff.review.decision]}`}>
+              {decisionLabel(handoff.review.decision)}
+              {handoff.review.decision === "driver-charge" && handoff.review.amount !== undefined ? ` · ${money(handoff.review.amount)}` : ""}
+            </span>
+          )}
         </div>
       </div>
+
+      {handoff.type === "Check-in" && handoff.status === "Pending review" && canReview(session.role) && <ReviewPanel handoff={handoff} previous={previous} onComplete={completeReview} />}
+      {handoff.type === "Check-in" && handoff.status === "Pending review" && !canReview(session.role) && (
+        <p className="mb-6 rounded-lg border border-warn-line bg-warn-soft px-4 py-3 text-sm text-warn-ink print:hidden">This check-in is waiting for a review by an admin or dispatcher.</p>
+      )}
+      {handoff.review && <ReviewResult review={handoff.review} />}
 
       <div className="grid gap-6 xl:grid-cols-[1.35fr_1fr]">
         <div className="min-w-0 space-y-6">
@@ -438,7 +470,7 @@ function HandoffDetailPageBody() {
             </section>
           )}
 
-          <section className={card}>
+          <section className={card} id="photos-section">
             <div className="flex items-center justify-between">
               <SectionTitle icon={Camera} tone="info">Media ({photoCount + gauges.length})</SectionTitle>
               <button onClick={media} disabled={zipping || (!photoCount && !gauges.length && !handoff.videos?.length)} className="flex items-center gap-2 rounded-lg border px-3 py-1.5 text-sm disabled:opacity-40 print:hidden">
