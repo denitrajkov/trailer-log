@@ -70,7 +70,7 @@ const answers = (issue?: Record<string, string>): Record<string, ChecklistAnswer
   Object.fromEntries(
     DEFAULT_CHECKLIST.map((c) => {
       const note = issue?.[c.label];
-      const opt = note ? c.options.find((o) => o.issue) ?? c.options[0] : c.options[0];
+      const opt = note ? c.options.find((o) => o.issue) ?? c.options[0] : c.options.find((o) => o.label === "N/A") ?? c.options[0];
       return [c.label, { ok: !opt.issue, note: note ?? "", value: opt.label }];
     }),
   );

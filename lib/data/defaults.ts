@@ -1,6 +1,6 @@
 /** Pure defaults (no storage access) so the seed data and settings can share them. */
 export type ChecklistOption = { label: string; issue: boolean };
-export type ChecklistItem = { id: string; label: string; options: ChecklistOption[] };
+export type ChecklistItem = { id: string; label: string; options: ChecklistOption[]; /** section header in the wizard, e.g. "Exterior" */ group?: string };
 export type RentRounding = "up" | "nearest" | "exact";
 
 export type DemoSettings = {
@@ -22,13 +22,15 @@ export const BOX_CONDITION: ChecklistOption[] = [
   { label: "Dirty", issue: false },
   { label: "Damaged", issue: true },
 ];
-const item = (label: string, options: ChecklistOption[] = OK_ISSUE): ChecklistItem => ({ id: label.toLowerCase().replace(/[^a-z0-9]+/g, "-"), label, options });
+export const OK_ISSUE_NA: ChecklistOption[] = [{ label: "OK", issue: false }, { label: "Issue", issue: true }, { label: "N/A", issue: false }];
+const item = (label: string, group: string, options: ChecklistOption[] = OK_ISSUE): ChecklistItem => ({ id: label.toLowerCase().replace(/[^a-z0-9]+/g, "-"), label, options, group });
 
 export const DEFAULT_CHECKLIST: ChecklistItem[] = [
-  item("Lights"), item("Doors"), item("Seals / locks"), item("Floor"), item("Roof"), item("Walls"),
-  item("Landing gear"), item("Brakes / air lines"), item("Mud flaps"), item("Reflective tape"),
-  item("Inflation System", EQUIPMENT), item("Skirts", EQUIPMENT), item("GPS Tracking device", EQUIPMENT),
-  item("Box Condition", BOX_CONDITION),
+  item("Lights", "Exterior"), item("Roof", "Exterior"), item("Walls", "Exterior"), item("Mud flaps", "Exterior"), item("Reflective tape", "Exterior"),
+  item("Doors", "Doors & box"), item("Seals / locks", "Doors & box"), item("Floor", "Doors & box"),
+  item("Landing gear", "Running gear"), item("Brakes / air lines", "Running gear"),
+  item("Inflation System", "Equipment", EQUIPMENT), item("Skirts", "Equipment", EQUIPMENT), item("GPS Tracking device", "Equipment", EQUIPMENT),
+  item("Box Condition", "Equipment", BOX_CONDITION), item("Reefer unit", "Equipment", OK_ISSUE_NA),
 ];
 
 export const DEFAULT_AGREEMENT =

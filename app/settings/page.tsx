@@ -266,6 +266,11 @@ export default function SettingsPage() {
         </section>
       </div>
 
+      <datalist id="checklist-groups">
+        {Array.from(new Set(settings.checklist.map((c) => c.group).filter(Boolean))).map((g) => (
+          <option key={g} value={g} />
+        ))}
+      </datalist>
       <section className={`${card} mt-5`}>
         <div className="flex items-center justify-between">
           <div>
@@ -281,6 +286,7 @@ export default function SettingsPage() {
             <div key={it.id} className="rounded-lg border p-3">
               <div className="flex items-center gap-2">
                 <input value={it.label} aria-label={`Item ${i + 1} name`} onChange={(e) => patchItem(i, { label: e.target.value })} className="h-9 flex-1 rounded border px-2 text-sm font-medium" />
+                <input value={it.group ?? ""} list="checklist-groups" placeholder="Section" aria-label={`${it.label} section`} onChange={(e) => patchItem(i, { group: e.target.value })} className="h-9 w-32 rounded border px-2 text-xs" />
                 <button aria-label={`Move ${it.label} up`} disabled={i === 0} onClick={() => move(i, -1)} className="rounded p-1.5 hover:bg-[#edf3f8] disabled:opacity-30"><ArrowUp size={15} /></button>
                 <button aria-label={`Move ${it.label} down`} disabled={i === items.length - 1} onClick={() => move(i, 1)} className="rounded p-1.5 hover:bg-[#edf3f8] disabled:opacity-30"><ArrowDown size={15} /></button>
                 <button aria-label={`Remove ${it.label}`} onClick={() => setItems(items.filter((_, j) => j !== i))} className="rounded p-1.5 text-red-600 hover:bg-red-50"><Trash2 size={15} /></button>

@@ -21,6 +21,7 @@ import { saveVideo, MAX_VIDEO_MB } from "@/lib/media";
 import { fmtDuration, money } from "@/lib/format";
 import { lpLabel } from "@/lib/states";
 import { HandoffComparison } from "./handoff-comparison";
+import { ChecklistPhotosStep, checklistStatus, type Photo } from "./checklist-photos";
 import { TreadWarning } from "./tread-warning";
 import { ConfirmDialog } from "./confirm";
 import { highKey, highTires, treadProblem, TREAD } from "@/lib/tires";
@@ -31,9 +32,6 @@ import { ChargesSummary } from "./charges-summary";
 const damageTypes = ["Dent", "Puncture", "Scratch / scrape", "Crack", "Rust", "Missing part", "Door / latch damage", "Tire damage", "Other"];
 const EXTRA_ANGLE = "Damage close-up";
 const stepNames = ["Trailer", "Details", "Tires & brakes", "Checklist & photos", "Review & sign"];
-/** A required photo angle is shown next to the checklist item it documents; all other angles go in "Other photos". */
-const ANGLE_ITEM: Record<string, string> = { "Rear / doors": "Doors", Interior: "Floor", "Left side": "Walls", "Right side": "Walls" };
-type Photo = { angle: string; src: string };
 type Clip = { blob: Blob; url: string; name: string };
 type Mode = "Check-out" | "Check-in";
 
@@ -159,18 +157,6 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
     };
   }, [scanning, selectTrailer, eligible]);
 
-  const addPhotos = async (angle: string, e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(e.target.files ?? []);
-    e.target.value = "";
-    for (const f of files) {
-      try {
-        const src = await compressImage(f);
-        setPhotos((p) => [...p, { angle, src }]);
-      } catch {
-        toast("Could not read that image", "error");
-      }
-    }
-  };
   const uploadGauge = async (i: number, e: React.ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0];
     e.target.value = "";
@@ -194,9 +180,8 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
     setDamageTags((t) => [...t, `${tagAngle}: ${tagType}${tagNote.trim() ? ` — ${tagNote.trim()}` : ""}`]);
     setTagNote("");
   };
-  const answer = (label: string, value: string, ok: boolean) => setChecklist((c) => ({ ...c, [label]: { ok, value, note: c[label]?.note ?? "" } }));
 
-  const missingAngles = requiredAngles.filter((a) => !photos.some((p) => p.angle === a));
+  const ck = checklistStatus(settings.checklist, checklist, photos, requiredAngles);
   const issues = checklistIssues(checklist);
   const damageReported = damageTags.length > 0 || issues.length > 0;
   const outTire = (pos: string) => previous?.tires?.find((t) => t.position === pos)?.tread;
@@ -264,9 +249,7 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
       if (askB.length) return `Answer "Was this brake replaced?" for ${askB.map((b) => b.position).join(", ")}.`;
     }
     if (s === 4) {
-      const open = settings.checklist.filter((i) => !checklist[i.label]);
-      if (open.length) return `Answer every checklist item (${open.length} left, e.g. ${open[0].label}).`;
-      if (missingAngles.length) return `Missing required photo: ${missingAngles.join(", ")}.`;
+      if (!ck.complete) return `Still missing: ${ck.problems.join("; ")}.`;
       if (!agreed) return "The lessee must tick the agreement checkbox.";
     }
     if (s === 5) {
@@ -428,7 +411,7 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
     1: isIn ? "Pick the returning trailer; only trailers that are currently out are listed." : "Scan the trailer's QR label or search for it; only trailers that are in the yard are listed.",
     2: isIn ? "Check the rental summary, then confirm the return date and time." : "Enter who is renting the trailer and the rental rates; trailer details are filled in for you.",
     3: "Measure the tread of each tire (in 32nds) and the lining of each brake (in 8ths); a gauge photo is optional proof.",
-    4: "Answer every checklist item, take the required photos, and tick the agreement.",
+    4: "Mark anything that is not OK and take the required photos.",
     5: "Review the summary, then collect the driver's and staff signatures and save.",
   };
   const btn = "flex h-12 items-center justify-center gap-2 rounded-lg px-5 text-sm font-semibold";
@@ -442,31 +425,6 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
   const outDateLabel = previous ? new Date(previous.date).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : "";
   const daysOut = previous ? rentalDays(previous.date, new Date(when || nowMs()).toISOString()) : 0;
 
-  /** Photo buttons + thumbnails for one angle. */
-  const photoSlot = (angle: string) => {
-    const mine = photos.map((p, i) => ({ p, i })).filter(({ p }) => p.angle === angle);
-    const required = requiredAngles.includes(angle);
-    return (
-      <div key={angle} className="mt-2 flex flex-wrap items-center gap-2">
-        <label className={`flex h-10 cursor-pointer items-center gap-1.5 rounded-lg border px-3 text-xs font-medium ${mine.length ? "border-green-300 bg-green-50 text-green-800" : required ? "border-[#10243e]/40" : ""}`}>
-          <Camera size={14} />
-          {mine.length ? "✓ " : ""}Photo: {angle}{required ? "" : " (optional)"}
-          <input type="file" accept="image/*" capture="environment" multiple aria-label={`Photo ${angle}`} onChange={(e) => addPhotos(angle, e)} className="hidden" />
-        </label>
-        {mine.map(({ p, i }) => (
-          <span key={i} className="relative">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={p.src} alt={`${angle} photo`} className="h-10 w-14 rounded object-cover" />
-            <button aria-label={`Remove ${angle} photo`} onClick={() => setPhotos((ps) => ps.filter((_, j) => j !== i))} className="absolute -right-1 -top-1 rounded-full bg-white p-0.5 shadow">
-              <X size={10} />
-            </button>
-          </span>
-        ))}
-      </div>
-    );
-  };
-  const inlineAngles = (label: string) => requiredAngles.filter((a) => ANGLE_ITEM[a] === label);
-  const otherAngles = allAngles.filter((a) => !ANGLE_ITEM[a] || !settings.checklist.some((c) => c.label === ANGLE_ITEM[a]));
 
   return (
     <div className="mx-auto max-w-4xl pb-24">
@@ -804,46 +762,12 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
         )}
         {step === 4 && (
           <div>
-            <h2 className="text-xl font-semibold">Checklist & photos</h2>
-            <div className="mt-5 space-y-3">
-              {settings.checklist.map((item) => {
-                const a = checklist[item.label];
-                return (
-                  <div key={item.id} className="rounded-lg border p-3">
-                    <p className="font-medium">{item.label}</p>
-                    <div className="mt-2 flex flex-wrap gap-2">
-                      {item.options.map((o) => {
-                        const on = a?.value === o.label;
-                        return (
-                          <button
-                            key={o.label}
-                            onClick={() => answer(item.label, o.label, !o.issue)}
-                            className={`h-11 rounded-lg px-4 text-sm ${on ? (o.issue ? "bg-red-600 text-white" : "bg-green-600 text-white") : "border"}`}
-                          >
-                            {o.label}
-                          </button>
-                        );
-                      })}
-                    </div>
-                    <input
-                      aria-label={`${item.label} note`}
-                      placeholder={a && !a.ok ? "Describe the issue" : "Note (optional)"}
-                      value={a?.note ?? ""}
-                      onChange={(e) => setChecklist((c) => ({ ...c, [item.label]: { ok: c[item.label]?.ok ?? true, value: c[item.label]?.value, note: e.target.value } }))}
-                      className="mt-2 h-11 w-full rounded border px-2 text-sm"
-                    />
-                    {inlineAngles(item.label).map(photoSlot)}
-                  </div>
-                );
-              })}
-            </div>
+            <ChecklistPhotosStep items={settings.checklist} checklist={checklist} onChecklist={setChecklist} photos={photos} onPhotos={setPhotos} requiredAngles={requiredAngles} trailerType={trailer?.type} />
 
-            <div className="mt-6 rounded-lg border p-4">
-              <p className="text-sm font-semibold">Other photos</p>
-              {otherAngles.map(photoSlot)}
-            </div>
-
-            <div className="mt-4 rounded-lg border p-4">
+            <details className="mt-6 rounded-lg border">
+              <summary className="cursor-pointer px-4 py-3 text-sm font-semibold">Video & damage tags (optional)</summary>
+              <div className="space-y-4 px-4 pb-4">
+            <div className="rounded-lg border p-4">
               <p className="flex items-center gap-2 text-sm font-semibold"><Video size={16} /> Walk-around video <span className="font-normal text-[#87949d]">(optional · up to 3 clips · {MAX_VIDEO_MB} MB each)</span></p>
               <div className="mt-3 flex flex-wrap gap-2">
                 <label className={`${btn} cursor-pointer border`}>
@@ -866,7 +790,7 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
               </div>
             </div>
 
-            <div className="mt-4 rounded-lg border p-4">
+            <div className="rounded-lg border p-4">
               <p className="flex items-center gap-2 text-sm font-semibold"><TriangleAlert size={16} className="text-red-600" /> Damage tags</p>
               <div className="mt-3 grid gap-2 sm:grid-cols-[1fr_1fr_1.4fr_auto]">
                 <select aria-label="Damage angle" value={tagAngle} onChange={(e) => setTagAngle(e.target.value)} className="h-11 rounded-lg border px-2 text-sm">
@@ -888,6 +812,9 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
                 {!damageTags.length && <span className="text-xs text-[#87949d]">No damage tagged.</span>}
               </div>
             </div>
+
+              </div>
+            </details>
 
             {isIn && (
               <div className="mt-6" data-testid="comparison">
@@ -985,8 +912,13 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
           ) : (
             <span />
           )}
+          {step === 4 && (
+            <span data-testid="step-summary" className="min-w-0 flex-1 text-center text-xs font-semibold text-[#52616b]">
+              {ck.issues} issue{ck.issues === 1 ? "" : "s"} · {ck.photosDone}/{ck.photosTotal} photos
+            </span>
+          )}
           {step < 5 ? (
-            <button onClick={next} className={`${btn} bg-[#10243e] text-white`}>
+            <button onClick={next} aria-disabled={step === 4 && (!ck.complete || !agreed)} className={`${btn} bg-[#10243e] text-white ${step === 4 && (!ck.complete || !agreed) ? "opacity-50" : ""}`}>
               Next
               <ChevronRight size={16} />
             </button>

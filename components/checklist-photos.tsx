@@ -1,0 +1,302 @@
+"use client";
+import { useState } from "react";
+import { Camera, Check, ChevronDown, ChevronRight, Plus, RefreshCw, Trash2, X } from "lucide-react";
+import type { ChecklistAnswer } from "@/lib/data/types";
+import type { ChecklistItem, ChecklistOption } from "@/lib/data/defaults";
+import { compressImage } from "@/lib/image";
+import { toast } from "@/lib/data/actions";
+
+export type Photo = { angle: string; src: string };
+
+const ISSUE_PREFIX = "Issue: ";
+const EXTRA_PREFIX = "Extra";
+const groupOf = (i: ChecklistItem) => i.group?.trim() || "Other";
+/** short labels (OK / Issue / N/A) become a segmented control, longer ones a dropdown */
+const isSegmented = (i: ChecklistItem) => i.options.every((o) => o.label.length <= 5);
+const isIssuePhoto = (p: Photo) => p.angle.startsWith(ISSUE_PREFIX);
+const isExtraPhoto = (p: Photo, required: string[]) => !required.includes(p.angle) && !isIssuePhoto(p);
+
+/** Everything the step still needs, used by the step itself, the sticky bar and the Next button. */
+export function checklistStatus(items: ChecklistItem[], checklist: Record<string, ChecklistAnswer>, photos: Photo[], requiredAngles: string[]) {
+  const unanswered = items.filter((i) => !checklist[i.label]).map((i) => i.label);
+  const missingNotes = items.filter((i) => checklist[i.label] && !checklist[i.label].ok && !checklist[i.label].note.trim()).map((i) => i.label);
+  const missingPhotos = requiredAngles.filter((a) => !photos.some((p) => p.angle === a));
+  const issues = items.filter((i) => checklist[i.label] && !checklist[i.label].ok).length;
+  const problems: string[] = [];
+  if (unanswered.length) problems.push(`${unanswered.length} checklist item${unanswered.length === 1 ? "" : "s"} not answered (${unanswered.slice(0, 3).join(", ")}${unanswered.length > 3 ? "…" : ""})`);
+  if (missingNotes.length) problems.push(`a note is required for ${missingNotes.join(", ")}`);
+  if (missingPhotos.length) problems.push(`missing photo${missingPhotos.length === 1 ? "" : "s"}: ${missingPhotos.join(", ")}`);
+  return {
+    unanswered,
+    missingNotes,
+    missingPhotos,
+    issues,
+    photosDone: requiredAngles.length - missingPhotos.length,
+    photosTotal: requiredAngles.length,
+    complete: !problems.length,
+    problems,
+  };
+}
+
+const optionStyle = (o: ChecklistOption, on: boolean) =>
+  on ? (o.issue ? "bg-red-600 text-white" : o.label === "N/A" ? "bg-[#6b7a85] text-white" : "bg-green-600 text-white") : "bg-white text-[#52616b] hover:bg-[#f3f5f6]";
+
+/**
+ * Compact checklist + required-photo grid. The one component behind step 4 of both Check-out and Check-in.
+ */
+export function ChecklistPhotosStep({
+  items,
+  checklist,
+  onChecklist,
+  photos,
+  onPhotos,
+  requiredAngles,
+  trailerType,
+}: {
+  items: ChecklistItem[];
+  checklist: Record<string, ChecklistAnswer>;
+  onChecklist: (next: Record<string, ChecklistAnswer>) => void;
+  photos: Photo[];
+  onPhotos: (next: Photo[]) => void;
+  requiredAngles: string[];
+  trailerType?: string;
+}) {
+  const [closed, setClosed] = useState<Record<string, boolean>>({});
+  const [view, setView] = useState<number | null>(null);
+  const [caption, setCaption] = useState("");
+  const status = checklistStatus(items, checklist, photos, requiredAngles);
+
+  const groups: { name: string; items: ChecklistItem[] }[] = [];
+  for (const it of items) {
+    const g = groups.find((x) => x.name === groupOf(it));
+    if (g) g.items.push(it);
+    else groups.push({ name: groupOf(it), items: [it] });
+  }
+  const groupSummary = (g: { items: ChecklistItem[] }) => {
+    const answered = g.items.filter((i) => checklist[i.label]);
+    const issues = answered.filter((i) => !checklist[i.label].ok).length;
+    if (issues) return { text: `${issues} issue${issues === 1 ? "" : "s"}`, tone: "text-red-600" };
+    if (answered.length === g.items.length) return { text: `${g.items.length}/${g.items.length} OK`, tone: "text-green-700" };
+    return { text: `${answered.length}/${g.items.length} answered`, tone: "text-[#87949d]" };
+  };
+
+  const choose = (item: ChecklistItem, o: ChecklistOption) => onChecklist({ ...checklist, [item.label]: { ok: !o.issue, value: o.label, note: checklist[item.label]?.note ?? "" } });
+  const setNote = (item: ChecklistItem, note: string) => {
+    const a = checklist[item.label];
+    if (a) onChecklist({ ...checklist, [item.label]: { ...a, note } });
+  };
+  /** every item to its OK answer, except items already marked as an issue; sections that are all OK fold away */
+  const markAllOk = () => {
+    const next = { ...checklist };
+    for (const it of items) {
+      if (next[it.label] && !next[it.label].ok) continue;
+      const okOpts = it.options.filter((o) => !o.issue);
+      const pick = (trailerType === "Dry Van" ? okOpts.find((o) => o.label === "N/A") : undefined) ?? okOpts[0];
+      if (pick) next[it.label] = { ok: true, value: pick.label, note: next[it.label]?.note ?? "" };
+    }
+    onChecklist(next);
+    setClosed(Object.fromEntries(groups.map((g) => [g.name, g.items.every((i) => next[i.label]?.ok)])));
+  };
+
+  const addPhoto = async (angle: string, e: React.ChangeEvent<HTMLInputElement>, replaceIndex?: number) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    try {
+      const src = await compressImage(file);
+      if (replaceIndex !== undefined) onPhotos(photos.map((p, i) => (i === replaceIndex ? { angle: p.angle, src } : p)));
+      else onPhotos([...photos.filter((p) => !requiredAngles.includes(angle) || p.angle !== angle), { angle, src }]);
+    } catch {
+      toast("Could not read that image", "error");
+    }
+  };
+  const addExtra = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const angle = caption.trim() ? `${EXTRA_PREFIX}: ${caption.trim()}` : EXTRA_PREFIX;
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    try {
+      onPhotos([...photos, { angle, src: await compressImage(file) }]);
+      setCaption("");
+    } catch {
+      toast("Could not read that image", "error");
+    }
+  };
+
+  const viewed = view !== null ? photos[view] : undefined;
+  const extras = photos.map((p, i) => ({ p, i })).filter(({ p }) => isExtraPhoto(p, requiredAngles));
+
+  return (
+    <div data-testid="checklist-step">
+      {/* ---------- checklist ---------- */}
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="text-xl font-semibold">Checklist</h2>
+        <button onClick={markAllOk} className="h-9 rounded-lg bg-green-600 px-3 text-sm font-semibold text-white" title="Sets every item to OK; items already marked Issue stay as they are">
+          <Check size={14} className="mr-1 inline" />
+          Mark all OK
+        </button>
+      </div>
+      <div className="mt-3 overflow-hidden rounded-lg border">
+        {groups.map((g) => {
+          const sum = groupSummary(g);
+          const isClosed = !!closed[g.name];
+          return (
+            <section key={g.name} aria-label={g.name} className="border-b last:border-0">
+              <button onClick={() => setClosed({ ...closed, [g.name]: !isClosed })} aria-expanded={!isClosed} className="flex h-10 w-full items-center justify-between bg-[#f6f8f9] px-3 text-left text-sm font-semibold">
+                <span className="flex items-center gap-1.5" data-testid={`group-${g.name}`}>
+                  {isClosed ? <ChevronRight size={15} /> : <ChevronDown size={15} />}
+                  <span>
+                    {g.name}{" "}
+                    <span className={`text-xs font-semibold ${sum.tone}`}>· {sum.text}</span>
+                  </span>
+                </span>
+              </button>
+              {!isClosed &&
+                g.items.map((it) => {
+                  const a = checklist[it.label];
+                  const issue = !!a && !a.ok;
+                  const own = photos.map((p, i) => ({ p, i })).filter(({ p }) => p.angle === `${ISSUE_PREFIX}${it.label}`);
+                  return (
+                    <div key={it.id} data-item={it.label} className="border-t px-3">
+                      <div className="flex min-h-12 items-center justify-between gap-3 py-1">
+                        <span className="text-sm font-medium">{it.label}</span>
+                        {isSegmented(it) ? (
+                          <div role="group" aria-label={it.label} className="inline-flex shrink-0 overflow-hidden rounded-lg border">
+                            {it.options.map((o) => (
+                              <button
+                                key={o.label}
+                                aria-pressed={a?.value === o.label}
+                                onClick={() => choose(it, o)}
+                                className={`h-9 border-r px-3 text-xs font-semibold last:border-r-0 ${optionStyle(o, a?.value === o.label)}`}
+                              >
+                                {o.label}
+                              </button>
+                            ))}
+                          </div>
+                        ) : (
+                          <select
+                            aria-label={it.label}
+                            value={a?.value ?? ""}
+                            onChange={(e) => {
+                              const o = it.options.find((x) => x.label === e.target.value);
+                              if (o) choose(it, o);
+                            }}
+                            className={`h-9 max-w-[55%] shrink-0 rounded-lg border px-2 text-xs font-semibold ${issue ? "border-red-300 bg-red-50 text-red-700" : a ? "border-green-300 bg-green-50 text-green-800" : "bg-white text-[#52616b]"}`}
+                          >
+                            <option value="">Select…</option>
+                            {it.options.map((o) => (
+                              <option key={o.label}>{o.label}</option>
+                            ))}
+                          </select>
+                        )}
+                      </div>
+                      {issue && (
+                        <div className="mb-2 rounded-lg bg-red-50/70 p-2.5" data-testid={`issue-${it.label}`}>
+                          <input
+                            aria-label={`${it.label} note`}
+                            placeholder="What is wrong? (required)"
+                            value={a.note}
+                            onChange={(e) => setNote(it, e.target.value)}
+                            className={`h-10 w-full rounded border bg-white px-2 text-sm ${a.note.trim() ? "" : "border-red-400"}`}
+                          />
+                          <div className="mt-2 flex flex-wrap items-center gap-2">
+                            <label className="flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border bg-white px-3 text-xs font-medium">
+                              <Camera size={14} />
+                              Add photo
+                              <input type="file" accept="image/*" capture="environment" aria-label={`Issue photo ${it.label}`} onChange={(e) => addPhoto(`${ISSUE_PREFIX}${it.label}`, e).then(() => undefined)} className="hidden" />
+                            </label>
+                            {own.map(({ p, i }) => (
+                              <span key={i} className="relative">
+                                {/* eslint-disable-next-line @next/next/no-img-element */}
+                                <img src={p.src} alt={`${it.label} issue photo`} className="h-9 w-12 rounded object-cover" />
+                                <button aria-label={`Remove ${it.label} photo`} onClick={() => onPhotos(photos.filter((_, j) => j !== i))} className="absolute -right-1 -top-1 rounded-full bg-white p-0.5 shadow">
+                                  <X size={10} />
+                                </button>
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+            </section>
+          );
+        })}
+      </div>
+
+      {/* ---------- required photos ---------- */}
+      <div className="mt-6 flex items-center justify-between">
+        <h2 className="text-xl font-semibold">Photos</h2>
+        <span data-testid="photo-progress" className={`text-sm font-semibold ${status.missingPhotos.length ? "text-[#52616b]" : "text-green-700"}`}>
+          {status.photosDone} of {status.photosTotal} required photos
+        </span>
+      </div>
+      <div className="mt-3 grid max-w-xl grid-cols-3 gap-2 sm:grid-cols-4">
+        {requiredAngles.map((a) => {
+          const idx = photos.findIndex((p) => p.angle === a);
+          const p = idx >= 0 ? photos[idx] : undefined;
+          return p ? (
+            <button key={a} onClick={() => setView(idx)} aria-label={`View ${a} photo`} className="relative aspect-square overflow-hidden rounded-lg border border-green-300">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={p.src} alt={`${a} photo`} className="h-full w-full object-cover" />
+              <span className="absolute right-1 top-1 grid h-5 w-5 place-items-center rounded-full bg-green-600 text-white">
+                <Check size={12} />
+              </span>
+              <span className="absolute inset-x-0 bottom-0 truncate bg-white/90 px-1 py-0.5 text-center text-[10px] font-medium">{a}</span>
+            </button>
+          ) : (
+            <label key={a} className="flex aspect-square cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border-2 border-dashed bg-[#fafbfc] p-1 text-center text-[#6b7a85] hover:bg-[#f3f5f6]">
+              <Camera size={20} />
+              <span className="text-[11px] font-medium leading-tight">{a}</span>
+              <input type="file" accept="image/*" capture="environment" aria-label={`Photo ${a}`} onChange={(e) => addPhoto(a, e)} className="hidden" />
+            </label>
+          );
+        })}
+        {extras.map(({ p, i }) => (
+          <button key={i} onClick={() => setView(i)} aria-label={`View extra photo ${p.angle}`} className="relative aspect-square overflow-hidden rounded-lg border">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={p.src} alt={p.angle} className="h-full w-full object-cover" />
+            <span className="absolute inset-x-0 bottom-0 truncate bg-white/90 px-1 py-0.5 text-center text-[10px] font-medium">{p.angle.replace(/^Extra:?\s*/, "") || "Extra"}</span>
+          </button>
+        ))}
+        <label className="flex aspect-square cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border-2 border-dashed border-[#9db7cb] bg-[#f3f7fa] p-1 text-center text-[#27465f] hover:bg-[#e9f1f7]">
+          <Plus size={20} />
+          <span className="text-[11px] font-semibold leading-tight">Extra photo</span>
+          <input type="file" accept="image/*" capture="environment" aria-label="Extra photo" onChange={addExtra} className="hidden" />
+        </label>
+      </div>
+      <input value={caption} onChange={(e) => setCaption(e.target.value)} aria-label="Extra photo caption" placeholder="Caption for the next extra photo (optional), e.g. dent on left rear corner" className="mt-2 h-10 w-full rounded-lg border px-3 text-sm" />
+
+      {viewed && view !== null && (
+        <div role="dialog" aria-label={`${viewed.angle} photo`} onClick={() => setView(null)} className="fixed inset-0 z-[90] grid place-items-center bg-black/80 p-4">
+          <div onClick={(e) => e.stopPropagation()} className="w-full max-w-lg rounded-xl bg-white p-3">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={viewed.src} alt={viewed.angle} className="max-h-[60vh] w-full rounded-lg object-contain" />
+            <p className="mt-2 text-center text-sm font-semibold">{viewed.angle}</p>
+            <div className="mt-3 flex flex-wrap justify-center gap-2">
+              <label className="flex h-10 cursor-pointer items-center gap-1.5 rounded-lg border px-4 text-sm font-semibold">
+                <RefreshCw size={14} />
+                Retake
+                <input type="file" accept="image/*" capture="environment" aria-label="Retake photo" onChange={(e) => addPhoto(viewed.angle, e, view).then(() => setView(null))} className="hidden" />
+              </label>
+              <button
+                onClick={() => {
+                  onPhotos(photos.filter((_, j) => j !== view));
+                  setView(null);
+                }}
+                className="flex h-10 items-center gap-1.5 rounded-lg border border-red-200 px-4 text-sm font-semibold text-red-700"
+              >
+                <Trash2 size={14} />
+                Delete
+              </button>
+              <button onClick={() => setView(null)} className="h-10 rounded-lg bg-[#10243e] px-4 text-sm font-semibold text-white">
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
