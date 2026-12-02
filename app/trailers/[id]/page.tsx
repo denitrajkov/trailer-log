@@ -12,6 +12,7 @@ import { getSettings, treadClasses, treadLevel } from "@/lib/data/settings";
 import { trailerQrValue } from "@/lib/data/qr";
 import { groupPhotos } from "@/lib/compare";
 import { QRCodeSVG } from "qrcode.react";
+import { Lightbox } from "@/components/lightbox";
 import { ArrowLeft, Pencil, Trash2, Camera, Clock, Gauge, TriangleAlert, ClipboardCheck, PackageCheck } from "lucide-react";
 
 export default function TrailerDetail() {
@@ -29,6 +30,7 @@ function TrailerDetailBody() {
   const [trailer, setTrailer] = useState<Trailer | null>(() => data.trailers().find((t) => t.id === id) || null);
   const [edit, setEdit] = useState(false);
   const [remove, setRemove] = useState(false);
+  const [zoom, setZoom] = useState<{ src: string; label: string } | null>(null);
   const settings = getSettings();
   const canEdit = canManage(getSession().role);
 
@@ -172,11 +174,11 @@ function TrailerDetailBody() {
             {gallery.length ? (
               <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
                 {gallery.map((p, i) => (
-                  <div key={i} className="relative">
+                  <button key={i} onClick={() => setZoom(p)} aria-label={`Enlarge ${p.label}`} className="relative">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img src={p.src} alt={p.label} className="h-32 w-full rounded-lg object-cover" />
                     <span className="absolute bottom-1 left-1 rounded bg-white/90 px-2 py-0.5 text-[10px]">{p.label}</span>
-                  </div>
+                  </button>
                 ))}
               </div>
             ) : (
@@ -238,6 +240,7 @@ function TrailerDetailBody() {
           </section>
         </aside>
       </div>
+      <Lightbox src={zoom?.src ?? null} label={zoom?.label} onClose={() => setZoom(null)} />
       {edit && <TrailerForm trailer={trailer} onClose={() => setEdit(false)} onSave={save} />}
       <ConfirmDialog open={remove} title={`Delete ${trailer.unit}?`} detail="This removes the trailer from demo data. Handoff history is kept." onCancel={() => setRemove(false)} onConfirm={deleteTrailer} />
     </>

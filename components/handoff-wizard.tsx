@@ -4,10 +4,10 @@ import { data, write } from "@/lib/data/storage";
 import type { Handoff, Trailer, TireReading } from "@/lib/data/types";
 import { Camera, Check, ChevronLeft, ChevronRight, Download, QrCode, Search, X, TriangleAlert } from "lucide-react";
 import { getSession } from "@/lib/data/session";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { audit, toast } from "@/lib/data/actions";
 import { getSettings, treadClasses, treadLevel } from "@/lib/data/settings";
-import { localDateTimeInput, queryParam } from "@/lib/data/ids";
+import { localDateTimeInput } from "@/lib/data/ids";
 import { parseTrailerQr } from "@/lib/data/qr";
 import { compressImage } from "@/lib/image";
 import { checklistIssues, findMatchingCheckout, nextHandoffId } from "@/lib/compare";
@@ -23,6 +23,11 @@ const stepNames = ["Trailer", "Handoff", "Inspection", "Tires", "Photos", "Revie
 type Photo = { angle: string; src: string };
 
 export function HandoffWizard({ mode }: { mode: "Check-out" | "Check-in" }) {
+  const presetId = useSearchParams().get("trailer");
+  return <WizardInner key={`${mode}-${presetId}`} mode={mode} presetId={presetId} />;
+}
+
+function WizardInner({ mode, presetId }: { mode: "Check-out" | "Check-in"; presetId: string | null }) {
   const router = useRouter();
   const settings = getSettings();
   const requiredAngles = settings.photoAngles;
@@ -35,7 +40,7 @@ export function HandoffWizard({ mode }: { mode: "Check-out" | "Check-in" }) {
   const [step, setStep] = useState(1);
   // Deep link: /check-out?trailer=tr-5 (from a trailer page)
   const [preset] = useState(() => {
-    const id = queryParam("trailer");
+    const id = presetId;
     const t = id ? trailers.find((x) => x.id === id) : undefined;
     return t && eligible(t) ? t : undefined;
   });

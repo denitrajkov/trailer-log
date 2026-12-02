@@ -123,7 +123,8 @@ export default function ReportsPage() {
         <input aria-label="Date from" type="date" value={dateFrom} onChange={(e) => reset(setDateFrom)(e.target.value)} className={sel} />
         <input aria-label="Date to" type="date" value={dateTo} onChange={(e) => reset(setDateTo)(e.target.value)} className={sel} />
       </div>
-      <p className="mt-3 text-sm text-[#74828b]">
+      <h2 className="mt-6 text-lg font-semibold text-[#10243e]">Handoffs</h2>
+      <p className="mt-1 text-sm text-[#74828b]">
         {filtered.length} handoff{filtered.length === 1 ? "" : "s"} · {withIssues} with issues or damage
       </p>
       <div className="mt-3 overflow-hidden rounded-xl border bg-white">

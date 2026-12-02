@@ -9,25 +9,28 @@ export const users: DemoUser[] = [
 
 const makes = ["Utility", "Wabash", "Great Dane", "Hyundai Translead", "Stoughton"];
 const types = ["Dry Van", "Dry Van", "Dry Van", "Reefer"] as const;
-const statuses = ["In Yard", "In Yard", "In Yard", "In Yard", "Checked Out", "Checked Out", "In Maintenance", "Out of Service"] as const;
 const tirePositions = ["LF Outer", "LF Inner", "RF Inner", "RF Outer", "LR Outer", "LR Inner", "RR Inner", "RR Outer"];
 
 let outCount = 0;
 export const trailers: Trailer[] = Array.from({ length: 200 }, (_, i) => {
-  let status: Trailer["status"] = i < 12 ? (["In Maintenance", "Out of Service", "Checked Out"] as const)[i % 3] : statuses[(i * 7) % statuses.length];
-  // Each checked-out trailer is held by exactly one driver (d-1 … d-36).
+  // ~5 Out of Service, ~13 In Maintenance, up to 36 Checked Out (one driver each), rest In Yard
+  let status: Trailer["status"] = i % 40 === 7 ? "Out of Service" : i % 16 === 3 ? "In Maintenance" : i % 5 === 1 ? "Checked Out" : "In Yard";
   if (status === "Checked Out") { if (outCount < 36) outCount += 1; else status = "In Yard"; }
   const driverNo = status === "Checked Out" ? outCount : 0;
   const type = types[i % types.length];
   const make = makes[i % makes.length];
-  const treadBase = 4 + ((i * 3) % 7);
+  const treadBase = 6 + ((i * 3) % 6); // 6..11
+  const lowTire = i % 13 === 5 ? (i % 2 ? 3 : 2) : 0; // ~15 trailers have one tire below 4/32
   return {
     company_id: company.id, id: `tr-${i + 1}`, unit: `TR-${1001 + i}`, status, type, make,
     model: type === "Reefer" ? "Cargobull 3000R" : i % 2 ? "4000DX" : "VANMAX", year: 2015 + (i % 11),
     vin: `1UYVS253${String(12 + i).padStart(2, "0")}P${String(1000000 + i).slice(-7)}`,
     plate: `IL${String(47000 + i)}`, length: 53, registrationExpiry: i % 9 === 0 ? "01/15/2027" : "04/30/2027",
     notes: i % 17 === 0 ? "Monitor rear door seal." : "No special notes.", currentDriverId: driverNo ? `d-${driverNo}` : undefined,
-    tires: tirePositions.map((position, t) => ({ position, brand: ["Michelin", "Goodyear", "Bridgestone"][t % 3], size: "275/80R22.5", tread: Math.max(2, treadBase - (t === 6 ? 3 : t % 4 === 0 ? 1 : 0)), history: [treadBase + 2, treadBase + 1, treadBase] }))
+    tires: tirePositions.map((position, t) => {
+      const tread = lowTire && t === 6 ? lowTire : Math.max(5, treadBase - (t % 4 === 0 ? 1 : 0));
+      return { position, brand: ["Michelin", "Goodyear", "Bridgestone"][t % 3], size: "275/80R22.5", tread, history: [tread + 2, tread + 1, tread] };
+    })
   };
 });
 

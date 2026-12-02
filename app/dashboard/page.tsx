@@ -38,6 +38,12 @@ function DashboardBody() {
     const start = now - (8 - i) * 7 * DAY;
     return handoffs.filter((h) => h.type === "Check-out" && new Date(h.date).getTime() > start && new Date(h.date).getTime() <= start + 7 * DAY).length;
   });
+  const weekLabel = (i: number) => {
+    const end = new Date(now - (7 - i) * 7 * DAY);
+    const start = new Date(end.getTime() - 6 * DAY);
+    const f = (d: Date) => d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+    return `${f(start)} – ${f(end)}`;
+  };
   const maxWeek = Math.max(1, ...weeks);
 
   const kpis = [
@@ -129,9 +135,12 @@ function DashboardBody() {
           </div>
           <div className="mt-7 flex h-[220px] items-end gap-3 border-b border-[#edf0f2] px-2">
             {weeks.map((n, i) => (
-              <div key={i} className="group relative flex h-full flex-1 items-end" title={`${n} check-out${n === 1 ? "" : "s"}`}>
-                <div className="w-full rounded-t-md bg-[#dbe7ef] transition group-hover:bg-[#769bb7]" style={{ height: `${Math.max(2, (n / maxWeek) * 100)}%` }} />
-                <span className="absolute -top-5 left-1/2 -translate-x-1/2 text-[10px] font-semibold text-[#557087]">{n}</span>
+              <div key={i} className="group relative flex h-full flex-1 items-end">
+                <div className="w-full rounded-t-md bg-[#10243e] transition group-hover:bg-[#f59e0b]" style={{ height: `${Math.max(2, (n / maxWeek) * 100)}%` }} />
+                <span className="pointer-events-none absolute bottom-full left-1/2 z-10 mb-1 -translate-x-1/2 whitespace-nowrap rounded bg-[#10243e] px-2 py-1 text-xs font-semibold text-white opacity-0 shadow transition group-hover:opacity-100">
+                  {n} check-out{n === 1 ? "" : "s"} · {weekLabel(i)}
+                </span>
+                <span className="absolute -top-5 left-1/2 -translate-x-1/2 text-[10px] font-semibold text-[#10243e]">{n}</span>
                 <span className="absolute -bottom-6 left-1/2 -translate-x-1/2 text-[10px] text-[#9aa3a9]">{i === 7 ? "Now" : `-${7 - i}w`}</span>
               </div>
             ))}

@@ -1,14 +1,13 @@
 "use client";
 import { Shell } from "@/components/shell";
 import { useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { data, write } from "@/lib/data/storage";
 import type { Trailer } from "@/lib/data/types";
 import { TrailerForm } from "@/components/trailer-form";
 import { ConfirmDialog } from "@/components/confirm";
 import { audit, toast } from "@/lib/data/actions";
 import { getSession, canManage } from "@/lib/data/session";
-import { queryParam } from "@/lib/data/ids";
 import { getSettings } from "@/lib/data/settings";
 import { Search, SlidersHorizontal, ChevronLeft, ChevronRight, Pencil, Trash2, ArrowUpDown } from "lucide-react";
 
@@ -22,11 +21,25 @@ const statusClass: Record<string, string> = {
 };
 
 export default function TrailersPage() {
+  return (
+    <Shell>
+      <TrailersFromUrl />
+    </Shell>
+  );
+}
+
+/** Reads ?status= / ?tire= (e.g. from dashboard cards); re-mounts the list when they change. */
+function TrailersFromUrl() {
+  const sp = useSearchParams();
+  return <TrailersList key={sp.toString()} initialStatus={sp.get("status") || "All"} initialLow={sp.get("tire") === "low"} />;
+}
+
+function TrailersList({ initialStatus, initialLow }: { initialStatus: string; initialLow: boolean }) {
   const router = useRouter();
   const [trailers, setTrailers] = useState<Trailer[]>(() => data.trailers());
   const [query, setQuery] = useState("");
-  const [status, setStatus] = useState(() => queryParam("status") || "All");
-  const [lowOnly, setLowOnly] = useState(() => queryParam("tire") === "low");
+  const [status, setStatus] = useState(initialStatus);
+  const [lowOnly, setLowOnly] = useState(initialLow);
   const [type, setType] = useState("All");
   const [make, setMake] = useState("All");
   const [page, setPage] = useState(1);
@@ -103,7 +116,7 @@ export default function TrailersPage() {
   ];
 
   return (
-    <Shell>
+    <>
       <div className="flex items-end justify-between">
         <div>
           <p className="text-sm text-[#87949d]">Fleet</p>
@@ -238,6 +251,6 @@ export default function TrailersPage() {
         onCancel={() => setRemove(null)}
         onConfirm={removeTrailer}
       />
-    </Shell>
+    </>
   );
 }

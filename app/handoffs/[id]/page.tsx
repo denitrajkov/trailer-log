@@ -11,6 +11,7 @@ import { canManage, getSession } from "@/lib/data/session";
 import { checklistIssues, findMatchingCheckout, groupPhotos } from "@/lib/compare";
 import { downloadHandoffPdf } from "@/lib/pdf";
 import { createDamageFromHandoff } from "@/lib/damage";
+import { Lightbox } from "@/components/lightbox";
 import { ArrowLeft, Download, Printer, Camera, CheckCircle2, TriangleAlert } from "lucide-react";
 
 export default function HandoffDetailPage() {
@@ -26,6 +27,7 @@ function HandoffDetailPageBody() {
   const router = useRouter();
   const { id } = useParams<{ id: string }>();
   const [handoff, setHandoff] = useState<Handoff | null>(() => data.handoffs().find((h) => h.id === id) || null);
+  const [zoom, setZoom] = useState<{ src: string; label: string } | null>(null);
   const settings = getSettings();
   if (!handoff)
     return (
@@ -171,10 +173,10 @@ function HandoffDetailPageBody() {
                   <p className="mb-2 text-sm font-semibold">{angle}</p>
                   <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                     {photos.map((src, i) => (
-                      <a key={i} href={src} target="_blank" rel="noopener noreferrer" className="overflow-hidden rounded-lg border">
+                      <button key={i} onClick={() => setZoom({ src, label: angle })} aria-label={`Enlarge ${angle} photo`} className="overflow-hidden rounded-lg border">
                         {/* eslint-disable-next-line @next/next/no-img-element */}
                         <img src={src} alt={`${angle} photo`} className="h-36 w-full object-cover" />
-                      </a>
+                      </button>
                     ))}
                   </div>
                 </div>
@@ -219,6 +221,7 @@ function HandoffDetailPageBody() {
           </section>
         )}
       </div>
+      <Lightbox src={zoom?.src ?? null} label={zoom?.label} onClose={() => setZoom(null)} />
     </>
   );
 }
