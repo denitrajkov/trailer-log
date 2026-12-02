@@ -28,7 +28,7 @@ import { usePathname, useRouter } from "next/navigation";
 const nav = [
   ["Dashboard", "/dashboard", LayoutDashboard],
   ["Trailers", "/trailers", Truck],
-  ["Check-out", "/check-out", ClipboardCheck],
+  ["Start inspection", "/start-inspection", ClipboardCheck],
   ["Check-in", "/check-in", PackageCheck],
   ["Damage reports", "/damages", TriangleAlert],
   ["Drivers", "/drivers", Users],

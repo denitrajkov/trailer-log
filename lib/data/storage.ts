@@ -2,7 +2,20 @@ import type { Trailer, DamageReport, AuditEvent, DemoUser, Handoff, Driver, Cust
 import { trailers, damages, auditEvents, users, handoffs, drivers, customers } from "./seed";
 import { getSession } from "./session";
 
-const NS = "trailerlog-demo-v2";
+/** Bump this whenever the seed data or the stored shape changes: data from older versions is deleted on first load. */
+export const DATA_VERSION = 3;
+const PREFIX = "trailerlog-demo-";
+const NS = `${PREFIX}v${DATA_VERSION}`;
+
+if (typeof window !== "undefined") {
+  try {
+    Object.keys(localStorage)
+      .filter((k) => k.startsWith(PREFIX) && !k.startsWith(`${NS}:`))
+      .forEach((k) => localStorage.removeItem(k));
+  } catch {
+    /* storage unavailable */
+  }
+}
 
 /** Collections whose records carry a company_id and are filtered per tenant. */
 const collections: Record<string, unknown[]> = { trailers, damages, audit: auditEvents, users, handoffs, drivers, customers };

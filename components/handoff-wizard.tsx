@@ -11,7 +11,7 @@ import { BRAKE_POSITIONS } from "@/lib/data/defaults";
 import { localDateTimeInput, newId, nowMs } from "@/lib/data/ids";
 import { parseTrailerQr } from "@/lib/data/qr";
 import { compressImage } from "@/lib/image";
-import { checklistIssues, findOpenCheckout, nextHandoffId } from "@/lib/compare";
+import { checklistIssues, findOpenStartInspection, nextHandoffId } from "@/lib/compare";
 import { computeCharges } from "@/lib/charges";
 import { downloadHandoffPdf, downloadInvoicePdf } from "@/lib/pdf";
 import { createDamageFromHandoff } from "@/lib/damage";
@@ -29,7 +29,7 @@ const EXTRA_ANGLE = "Damage close-up";
 const stepNames = ["Trailer", "Details", "Tires", "Brakes", "Checklist", "Media", "Review"];
 type Photo = { angle: string; src: string };
 type Clip = { blob: Blob; url: string; name: string };
-type Mode = "Check-out" | "Check-in";
+type Mode = "Start inspection" | "Check-in";
 
 export function HandoffWizard({ mode }: { mode: Mode }) {
   const presetId = useSearchParams().get("trailer");
@@ -46,7 +46,7 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
   const [trailers] = useState<Trailer[]>(() => data.trailers());
   const [drivers] = useState(() => data.drivers());
   const [customers, setCustomers] = useState<Customer[]>(() => data.customers());
-  const eligible = useCallback((t: Trailer) => (mode === "Check-out" ? t.status === "In Yard" : t.status === "Checked Out"), [mode]);
+  const eligible = useCallback((t: Trailer) => (mode === "Start inspection" ? t.status === "In Yard" : t.status === "Checked Out"), [mode]);
   const [startedAt] = useState(() => nowMs());
 
   const [preset] = useState(() => {
@@ -68,7 +68,7 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
   const [location, setLocation] = useState(settings.yards[0] ?? settings.location);
   const [query, setQuery] = useState("");
   const [scanning, setScanning] = useState(false);
-  // rental (check-out)
+  // rental (start inspection)
   const [customerId, setCustomerId] = useState("");
   const [newCustomer, setNewCustomer] = useState("");
   const [dateOfRent, setDateOfRent] = useState(() => localDateTimeInput().slice(0, 10));
@@ -96,7 +96,7 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
 
   const trailer = trailers.find((t) => t.id === trailerId);
   const driverName = (id: string) => drivers.find((d) => d.id === id)?.name || id;
-  const previous = trailer && mode === "Check-in" ? findOpenCheckout(data.handoffs(), trailer.id) : undefined;
+  const previous = trailer && mode === "Check-in" ? findOpenStartInspection(data.handoffs(), trailer.id) : undefined;
 
   const selectTrailer = useCallback(
     (t: Trailer) => {
@@ -187,14 +187,14 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
   const validate = (s: number): string => {
     if (s === 1) {
       if (!trailer) return "Scan a QR label or pick a trailer.";
-      if (!eligible(trailer)) return `${trailer.unit} is ${trailer.status}; ${mode === "Check-out" ? "only trailers In Yard can be checked out" : "only Checked Out trailers can be checked in"}.`;
+      if (!eligible(trailer)) return `${trailer.unit} is ${trailer.status}; ${mode === "Start inspection" ? "only trailers In Yard can be checked out" : "only Checked Out trailers can be checked in"}.`;
     }
     if (s === 2) {
       if (!driverId) return "Select the driver.";
       if (!when) return "Enter the date and time.";
       if (!odometer || Number(odometer) <= 0) return "Enter the odometer / hub reading.";
       if (!department || !location) return "Choose a department and a location.";
-      if (mode === "Check-out") {
+      if (mode === "Start inspection") {
         if (!customerId) return "Choose the customer (lessee company).";
         if (customerId === "__new" && !newCustomer.trim()) return "Enter the new customer name.";
         if (!dateOfRent) return "Enter the date of rent.";
@@ -252,7 +252,7 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
     }
     let rental = rentalDraft();
     // new customer
-    if (mode === "Check-out" && customerId === "__new" && rental) {
+    if (mode === "Start inspection" && customerId === "__new" && rental) {
       const created: Customer = { company_id: session.company_id, id: newId("c"), name: newCustomer.trim(), contact: "", phone: "", email: "", address: "" };
       if (write("customers", [created, ...data.customers()])) {
         setCustomers((c) => [created, ...c]);
@@ -275,7 +275,7 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
       type: mode,
       date: new Date(when).toISOString(),
       status: damageReported ? "Pending review" : "Completed",
-      state: mode === "Check-out" ? "Open" : "Closed",
+      state: mode === "Start inspection" ? "Open" : "Closed",
       linkedId: mode === "Check-in" ? previous?.id : undefined,
       department,
       location,
@@ -307,14 +307,14 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
       "trailers",
       data.trailers().map((t) =>
         t.id === trailer.id
-          ? { ...t, status: (mode === "Check-out" ? "Checked Out" : "In Yard") as Trailer["status"], currentDriverId: mode === "Check-out" ? driverId : undefined, tires: tires.map((x) => ({ ...x, gauge: undefined, history: [...x.history, x.tread].slice(-12) })), brakes }
+          ? { ...t, status: (mode === "Start inspection" ? "Checked Out" : "In Yard") as Trailer["status"], currentDriverId: mode === "Start inspection" ? driverId : undefined, tires: tires.map((x) => ({ ...x, gauge: undefined, history: [...x.history, x.tread].slice(-12) })), brakes }
           : t,
       ),
     );
     write(
       "drivers",
       data.drivers().map((d) => {
-        if (mode === "Check-out") return d.id === driverId ? { ...d, currentTrailerId: trailer.id } : d;
+        if (mode === "Start inspection") return d.id === driverId ? { ...d, currentTrailerId: trailer.id } : d;
         return d.id === driverId || d.id === holder ? { ...d, currentTrailerId: undefined } : d;
       }),
     );
@@ -322,7 +322,7 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
     if (handoff.esign) audit("eSign requested", `${id} · ${trailer.unit}`, `/handoffs/${id}`);
     setSaving(false);
     setSaved(handoff);
-    toast(`${mode} saved. ${trailer.unit} is now ${mode === "Check-out" ? "Checked Out" : "In Yard"}.`);
+    toast(`${mode} saved. ${trailer.unit} is now ${mode === "Start inspection" ? "Checked Out" : "In Yard"}.`);
   };
   const download = () => {
     if (!saved || !trailer) return;
@@ -371,7 +371,7 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
         {step === 1 && (
           <div>
             <h2 className="text-xl font-semibold">Select or scan trailer</h2>
-            <p className="mt-1 text-sm text-[#87949d]">{mode === "Check-out" ? "Only trailers that are In Yard can be rented out." : "Only trailers that are Checked Out can be checked in."}</p>
+            <p className="mt-1 text-sm text-[#87949d]">{mode === "Start inspection" ? "Only trailers that are In Yard can be rented out." : "Only trailers that are Checked Out can be checked in."}</p>
             <div className="mt-5 flex flex-col gap-2 sm:flex-row">
               <button onClick={() => setScanning(!scanning)} className={`${btn} border sm:flex-1`}>
                 <QrCode size={18} />
@@ -419,7 +419,7 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
               </label>
               <div className="text-sm font-medium">
                 Type · status
-                <div className={readonly}>{mode === "Check-out" ? "Checkout · Open" : "Check-in · Closed"}</div>
+                <div className={readonly}>{mode === "Start inspection" ? "Start inspection · Open" : "Check-in · Closed"}</div>
               </div>
               <div className="text-sm font-medium">
                 User
@@ -445,7 +445,7 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
                 <input value={destination} onChange={(e) => setDestination(e.target.value)} placeholder="Optional" className={input} />
               </label>
             </div>
-            {mode === "Check-out" ? (
+            {mode === "Start inspection" ? (
               <>
                 <h3 className="mt-7 font-semibold">Rental</h3>
                 <div className="mt-3 grid gap-4 sm:grid-cols-2">
@@ -512,7 +512,7 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
                     {previous.rental.customerName} · rented {previous.rental.dateOfRent} · truck {previous.rental.driverTruck || "—"} · {money(previous.rental.weeklyRent)}/week · {money(previous.rental.tireRate)} per 1/32 · {money(previous.rental.brakeRate)} per 1/8 (from {previous.id})
                   </p>
                 ) : (
-                  <p className="mt-2 text-amber-700">No open rental check-out was found for this trailer, so no wear charges can be calculated.</p>
+                  <p className="mt-2 text-amber-700">No open rental start inspection was found for this trailer, so no wear charges can be calculated.</p>
                 )}
               </div>
             )}
@@ -734,21 +734,21 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
               </div>
               <div className="rounded-lg bg-[#f7f9fa] p-4 text-sm">
                 <p className="text-xs text-[#87949d]">Handoff</p>
-                <p className="mt-1 font-semibold">{mode} → {mode === "Check-out" ? "Checked Out (Open)" : "In Yard (Closed)"}</p>
+                <p className="mt-1 font-semibold">{mode} → {mode === "Start inspection" ? "Checked Out (Open)" : "In Yard (Closed)"}</p>
                 <p className="mt-3 text-xs text-[#87949d]">Photos · videos · damage tags · checklist issues</p>
                 <p className="mt-1 font-semibold">{photos.length} · {clips.length} · {damageTags.length} · {issues.length}</p>
                 <p className="mt-3 text-xs text-[#87949d]">Damage</p>
                 <p className={`mt-1 font-semibold ${damageReported ? "text-red-600" : "text-green-700"}`}>{damageReported ? "Damage Reported" : "No Damage"}</p>
               </div>
             </div>
-            {mode === "Check-out" && (
+            {mode === "Start inspection" && (
               <p className="mt-4 rounded-lg border p-3 text-sm">
                 <b>Rental:</b> {customerId === "__new" ? newCustomer : chosenCustomer?.name} · {money(Number(weeklyRent))}/week · {money(Number(tireRate))} per 1/32 tire · {money(Number(brakeRate))} per 1/8 brake
               </p>
             )}
             {mode === "Check-in" && (
               <div className="mt-6">
-                <h3 className="font-semibold">Comparison with check-out</h3>
+                <h3 className="font-semibold">Comparison with start inspection</h3>
                 <HandoffComparison current={{ tires, brakes, photos: photos.map((p) => `${p.angle}|${p.src}`), checklist, damageTags }} previous={previous} />
                 {chargesPreview && (
                   <div className="mt-6">
@@ -773,7 +773,7 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
             )}
             {saved && (
               <div className="mt-6 space-y-2 rounded-lg border border-green-200 bg-green-50 p-4">
-                <p className="font-semibold text-green-800">{saved.id} saved · {trailer.unit} is now {mode === "Check-out" ? "Checked Out" : "In Yard"} · duration {fmtDuration(saved.durationSec)}</p>
+                <p className="font-semibold text-green-800">{saved.id} saved · {trailer.unit} is now {mode === "Start inspection" ? "Checked Out" : "In Yard"} · duration {fmtDuration(saved.durationSec)}</p>
                 <p className="text-sm text-green-900">{saved.geo ? `GPS captured: ${saved.geo.lat.toFixed(4)}, ${saved.geo.lng.toFixed(4)}` : "Location unavailable (permission denied or not supported)."}</p>
                 {saved.status === "Pending review" && <p className="text-sm text-amber-800">Damage was reported, so this handoff is marked Pending review.</p>}
                 {saved.esign && <p className="text-sm">eSign requested. Open the report and use the <b>eSign</b> button to copy the signing link.</p>}
@@ -817,7 +817,7 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
               </button>
             </div>
           ) : (
-            <button onClick={save} disabled={saving} className={`${btn} bg-[#10243e] text-white disabled:opacity-60`}>{saving ? "Saving…" : `Save ${mode}`}</button>
+            <button onClick={save} disabled={saving} className={`${btn} bg-[#10243e] text-white disabled:opacity-60`}>{saving ? "Saving…" : mode === "Check-in" ? "Save Check-in" : "Save inspection"}</button>
           )}
         </div>
       </div>

@@ -40,9 +40,9 @@ export interface Comment { id: string; author: string; at: string; text: string;
 export interface ESign { token: string; requestedAt: string; requestedBy: string; signedAt?: string; }
 
 export interface Handoff {
-  company_id: string; id: string; trailerId: string; driverId: string; type: "Check-out" | "Check-in";
+  company_id: string; id: string; trailerId: string; driverId: string; type: "Start inspection" | "Check-in";
   date: string; /** review status */ status: "Completed" | "Pending review"; createdBy?: string;
-  /** Check-out stays Open until its matching Check-in closes it. */
+  /** Start inspection stays Open until its matching Check-in closes it. */
   state?: "Open" | "Closed"; linkedId?: string;
   department?: string; location?: string; durationSec?: number; damageReported?: boolean;
   geo?: { lat: number; lng: number; accuracy?: number } | null;

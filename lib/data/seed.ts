@@ -16,18 +16,18 @@ const makes = ["Utility", "Wabash", "Great Dane", "Hyundai Translead", "Stoughto
 const types = ["Dry Van", "Dry Van", "Dry Van", "Reefer"] as const;
 const plateStates = ["ILLINOIS", "INDIANA", "WISCONSIN", "MICHIGAN", "MAINE", "OHIO", "IOWA"].filter((s) => US_STATES.includes(s));
 
-let outCount = 0;
-export const trailers: Trailer[] = Array.from({ length: 200 }, (_, i) => {
-  // ~5 Out of Service, ~13 In Maintenance, up to 36 Checked Out (one driver each), rest In Yard
-  let status: Trailer["status"] = i % 40 === 7 ? "Out of Service" : i % 16 === 3 ? "In Maintenance" : i % 5 === 1 ? "Checked Out" : "In Yard";
-  if (status === "Checked Out") { if (outCount < 36) outCount += 1; else status = "In Yard"; }
-  const driverNo = status === "Checked Out" ? outCount : 0;
+/** The demo starts with exactly three trailers. */
+const UNITS = ["H19416", "H19417", "H19418"];
+const STATUSES: Trailer["status"][] = ["In Yard", "Checked Out", "In Yard"];
+export const trailers: Trailer[] = UNITS.map((unit, i) => {
+  const status = STATUSES[i];
+  const driverNo = status === "Checked Out" ? 1 : 0; // H19417 is rented to driver d-1
   const type = types[i % types.length];
   const make = makes[i % makes.length];
   const treadBase = 6 + ((i * 3) % 6); // 6..11
-  const lowTire = i % 13 === 5 ? (i % 2 ? 3 : 2) : 0; // ~15 trailers have one tire below 4/32
+  const lowTire = i === 2 ? 3 : 0; // H19418 has one tire below 4/32
   return {
-    company_id: company.id, id: `tr-${i + 1}`, unit: `TR-${1001 + i}`, status, type, make,
+    company_id: company.id, id: `tr-${i + 1}`, unit, status, type, make,
     model: type === "Reefer" ? "Cargobull 3000R" : i % 2 ? "4000DX" : "VANMAX", year: 2015 + (i % 11),
     vin: `1UYVS253${String(12 + i).padStart(2, "0")}P${String(1000000 + i).slice(-7)}`,
     plate: String(5500000 + i * 37), plateState: plateStates[i % plateStates.length], length: 53, registrationExpiry: i % 9 === 0 ? "01/15/2027" : "04/30/2027",
@@ -62,8 +62,8 @@ export const customers: Customer[] = [
 
 export const damages: DamageReport[] = [
   { company_id: company.id, id: "DMG-1042", trailerId: "tr-3", title: "Right wall puncture", status: "Open", severity: "High", cost: 2850, reportedBy: "Jordan Smith", date: "11/28/2026", description: "12-inch puncture in right wall near rear axle." },
-  { company_id: company.id, id: "DMG-1038", trailerId: "tr-18", title: "Rear door latch damage", status: "Under review", severity: "Medium", cost: 740, reportedBy: "Maria Garcia", date: "11/26/2026", description: "Latch housing bent after return." },
-  { company_id: company.id, id: "DMG-1031", trailerId: "tr-72", title: "Roof panel dent", status: "Open", severity: "Low", cost: 420, reportedBy: "Darius Cole", date: "11/19/2026", description: "Dent above front curb-side corner." },
+  { company_id: company.id, id: "DMG-1038", trailerId: "tr-1", title: "Rear door latch damage", status: "Under review", severity: "Medium", cost: 740, reportedBy: "Maria Garcia", date: "11/26/2026", description: "Latch housing bent after return." },
+  { company_id: company.id, id: "DMG-1031", trailerId: "tr-2", title: "Roof panel dent", status: "Open", severity: "Low", cost: 420, reportedBy: "Darius Cole", date: "11/19/2026", description: "Dent above front curb-side corner." },
 ];
 
 const answers = (issue?: Record<string, string>): Record<string, ChecklistAnswer> =>
@@ -86,12 +86,12 @@ const geo = (n: number) => ({ lat: 41.8369 + ((n * 13) % 10) / 1000, lng: -87.68
 const withGauge = (tires: TireReading[]) => tires.map((x, i) => (i < 2 ? { ...x, gauge: gaugeSvg(x.tread) } : x));
 const photosFor = (n: number) => DEFAULT_SETTINGS.photoAngles.map((a, i) => `${a}|${photoSvg(a, 200 + ((n + i) * 17) % 120)}`);
 
-// Closed rentals: a Check-out and its matching Check-in, with wear charges
+// Closed rentals: a Start inspection and its matching Check-in, with wear charges
 const yard = trailers.filter((t) => t.status === "In Yard");
-const closed: Handoff[] = Array.from({ length: 30 }, (_, n) => {
-  const t = yard[(n * 5) % yard.length];
+const closed: Handoff[] = Array.from({ length: 4 }, (_, n) => {
+  const t = yard[n % yard.length];
   const d = drivers[(n * 3) % drivers.length];
-  const outAt = Date.UTC(2026, 8, 1, 14) + n * 2 * DAY;
+  const outAt = Date.UTC(2026, 8, 1, 14) + n * 12 * DAY;
   const days = 5 + ((n * 3) % 12);
   const inAt = outAt + days * DAY + (n % 5) * 3_600_000;
   const rental = rentalFor(t, n, d.name, new Date(outAt).toISOString().slice(0, 10));
@@ -110,7 +110,7 @@ const closed: Handoff[] = Array.from({ length: 30 }, (_, n) => {
     charges.total = sumCharges(charges.lines);
   }
   const base = { company_id: company.id, trailerId: t.id, driverId: d.id, status: "Completed" as const, createdBy: "Alex Rivera", department: "Rental", location: "Chicago Yard", agreed: true, agreementText: DEFAULT_AGREEMENT, rental, odometer: 120000 + n * 731, signature: signatureSvg(d.name), staffSignature: signatureSvg("Alex Rivera"), destination: ["Milwaukee, WI", "Indianapolis, IN", "Detroit, MI"][n % 3], geo: geo(n) };
-  const out: Handoff = { ...base, id: `HO-${2001 + 2 * n}`, type: "Check-out", date: new Date(outAt).toISOString(), state: "Closed", linkedId: `HO-${2002 + 2 * n}`, durationSec: 540 + n * 41, damageReported: false, checklist: answers(), tires: outTires, brakes: outBrakes, photos: n < 3 ? photosFor(n) : [] };
+  const out: Handoff = { ...base, id: `HO-${2001 + 2 * n}`, type: "Start inspection", date: new Date(outAt).toISOString(), state: "Closed", linkedId: `HO-${2002 + 2 * n}`, durationSec: 540 + n * 41, damageReported: false, checklist: answers(), tires: outTires, brakes: outBrakes, photos: n < 3 ? photosFor(n) : [] };
   const inn: Handoff = {
     ...base, id: `HO-${2002 + 2 * n}`, type: "Check-in", date: new Date(inAt).toISOString(), state: "Closed", linkedId: out.id, durationSec: 420 + n * 53,
     status: issueNote ? "Pending review" : "Completed", damageReported: !!issueNote, damageTags: issueNote ? ["Left side: Other — torn mud flap"] : [],
@@ -119,12 +119,12 @@ const closed: Handoff[] = Array.from({ length: 30 }, (_, n) => {
   return [out, inn];
 }).flat();
 
-// Open rentals: one Check-out for every checked-out trailer
+// Open rentals: one Start inspection for every checked-out trailer
 const open: Handoff[] = trailers.filter((t) => t.status === "Checked Out").map((t, n) => {
   const d = drivers.find((x) => x.id === t.currentDriverId) as Driver;
   const at = new Date(`2026-11-${String(10 + (n % 18)).padStart(2, "0")}T14:00:00.000Z`).toISOString();
   return {
-    company_id: company.id, id: `HO-${3000 + n}`, trailerId: t.id, driverId: d.id, type: "Check-out" as const, date: at, status: "Completed" as const,
+    company_id: company.id, id: `HO-${3000 + n}`, trailerId: t.id, driverId: d.id, type: "Start inspection" as const, date: at, status: "Completed" as const,
     state: "Open" as const, createdBy: "Jordan Smith", department: "Rental", location: "Chicago Yard", durationSec: 600 + n * 37, damageReported: false,
     geo: geo(n + 3), rental: rentalFor(t, n + 3, d.name, at.slice(0, 10)), odometer: 150000 + n * 913,
     destination: ["Milwaukee, WI", "Indianapolis, IN", "Detroit, MI", "St. Louis, MO"][n % 4], agreed: true, agreementText: DEFAULT_AGREEMENT,
@@ -136,14 +136,14 @@ const open: Handoff[] = trailers.filter((t) => t.status === "Checked Out").map((
 export const handoffs: Handoff[] = [...open, ...closed];
 
 export const auditEvents: AuditEvent[] = [
-  { company_id: company.id, id: "a-1", userId: "u-safety", userName: "Alex Rivera", action: "Damage report created", detail: "DMG-1042 — TR-1003", timestamp: "Nov 28, 2026, 10:42 AM", href: "/damages" },
-  { company_id: company.id, id: "a-2", userId: "u-admin", userName: "Morgan Blake", action: "Trailer updated", detail: "TR-1018 tire threshold changed", timestamp: "Nov 28, 2026, 9:18 AM", href: "/trailers/tr-18" },
-  { company_id: company.id, id: "a-3", userId: "u-driver", userName: "Jordan Smith", action: "Check-in completed", detail: "TR-1044 signed and submitted", timestamp: "Nov 27, 2026, 4:31 PM", href: "/trailers/tr-44" },
+  { company_id: company.id, id: "a-1", userId: "u-safety", userName: "Alex Rivera", action: "Damage report created", detail: "DMG-1042 — H19418", timestamp: "Nov 28, 2026, 10:42 AM", href: "/damages" },
+  { company_id: company.id, id: "a-2", userId: "u-admin", userName: "Morgan Blake", action: "Trailer updated", detail: "H19416 tire threshold changed", timestamp: "Nov 28, 2026, 9:18 AM", href: "/trailers/tr-1" },
+  { company_id: company.id, id: "a-3", userId: "u-driver", userName: "Jordan Smith", action: "Check-in completed", detail: "H19417 signed and submitted", timestamp: "Nov 27, 2026, 4:31 PM", href: "/trailers/tr-2" },
 ];
 
 export const activities: ActivityEvent[] = [
-  { id: "act-1", title: "TR-1003 damage reported", detail: "Right wall puncture · Alex Rivera", time: "12 min ago", tone: "red" },
-  { id: "act-2", title: "TR-1044 checked in", detail: "Jordan Smith · Chicago yard", time: "38 min ago", tone: "green" },
-  { id: "act-3", title: "Low tread alert", detail: "LR inner · 3/32 · TR-1058", time: "1 hr ago", tone: "orange" },
-  { id: "act-4", title: "TR-1112 maintenance opened", detail: "Air line issue · Maria Garcia", time: "2 hrs ago", tone: "blue" },
+  { id: "act-1", title: "H19418 damage reported", detail: "Right wall puncture · Alex Rivera", time: "12 min ago", tone: "red" },
+  { id: "act-2", title: "H19417 checked in", detail: "Jordan Smith · Chicago yard", time: "38 min ago", tone: "green" },
+  { id: "act-3", title: "Low tread alert", detail: "LR inner · 3/32 · H19418", time: "1 hr ago", tone: "orange" },
+  { id: "act-4", title: "H19416 maintenance opened", detail: "Air line issue · Maria Garcia", time: "2 hrs ago", tone: "blue" },
 ];

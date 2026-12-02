@@ -5,11 +5,11 @@ import { getSettings, treadLevel, treadClasses, brakeLevel } from "@/lib/data/se
 
 type Side = Pick<Handoff, "tires" | "brakes" | "photos" | "checklist" | "damageTags">;
 
-/** Side-by-side Check-out vs Check-in comparison. */
+/** Side-by-side Start inspection vs Check-in comparison. */
 export function HandoffComparison({ current, previous }: { current: Side; previous?: Handoff }) {
   const settings = getSettings();
   if (!previous) {
-    return <p className="mt-3 text-sm text-[#87949d]">No matching check-out found for this trailer, so there is nothing to compare against.</p>;
+    return <p className="mt-3 text-sm text-[#87949d]">No matching start inspection found for this trailer, so there is nothing to compare against.</p>;
   }
   const rows = tireRows(previous.tires as TireReading[] | undefined, current.tires);
   const brakeRows = (current.brakes ?? []).map((b) => {
@@ -24,14 +24,14 @@ export function HandoffComparison({ current, previous }: { current: Side; previo
   return (
     <div className="mt-4 space-y-5">
       <p className="text-sm text-[#87949d]">
-        Compared with check-out <b>{previous.id}</b> · {new Date(previous.date).toLocaleString("en-US")}
+        Compared with start inspection <b>{previous.id}</b> · {new Date(previous.date).toLocaleString("en-US")}
       </p>
       <div className="overflow-hidden rounded-lg border">
         <table className="w-full text-left text-sm">
           <thead className="border-b bg-[#fafbfc] text-xs text-[#87949d]">
             <tr>
               <th className="px-4 py-2">Tire</th>
-              <th>Check-out</th>
+              <th>Start inspection</th>
               <th>Check-in</th>
               <th className="px-4">Change</th>
             </tr>
@@ -58,7 +58,7 @@ export function HandoffComparison({ current, previous }: { current: Side; previo
             <thead className="border-b bg-[#fafbfc] text-xs text-[#87949d]">
               <tr>
                 <th className="px-4 py-2">Brake</th>
-                <th>Check-out</th>
+                <th>Start inspection</th>
                 <th>Check-in</th>
                 <th className="px-4">Change</th>
               </tr>
@@ -82,7 +82,7 @@ export function HandoffComparison({ current, previous }: { current: Side; previo
       )}
       {angles.length > 0 && (
         <div>
-          <p className="mb-2 text-sm font-semibold">Photos: check-out vs check-in</p>
+          <p className="mb-2 text-sm font-semibold">Photos: start inspection vs check-in</p>
           <div className="space-y-3">
             {angles.map((a) => (
               <div key={a}>
@@ -91,16 +91,16 @@ export function HandoffComparison({ current, previous }: { current: Side; previo
                   {[before[a]?.[0], after[a]?.[0]].map((src, i) =>
                     src ? (
                       // eslint-disable-next-line @next/next/no-img-element
-                      <img key={i} src={src} alt={`${a} ${i ? "check-in" : "check-out"}`} className="h-36 w-full rounded-lg border object-cover" />
+                      <img key={i} src={src} alt={`${a} ${i ? "check-in" : "start inspection"}`} className="h-36 w-full rounded-lg border object-cover" />
                     ) : (
                       <div key={i} className="grid h-36 place-items-center rounded-lg border border-dashed bg-[#fafbfc] text-xs text-[#98a3aa]">
-                        No {i ? "check-in" : "check-out"} photo
+                        No {i ? "check-in" : "start inspection"} photo
                       </div>
                     ),
                   )}
                 </div>
                 <div className="mt-1 grid grid-cols-2 gap-3 text-center text-[10px] text-[#98a3aa]">
-                  <span>Check-out</span>
+                  <span>Start inspection</span>
                   <span>Check-in</span>
                 </div>
               </div>

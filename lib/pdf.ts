@@ -70,13 +70,13 @@ function chargesTable(b: ReturnType<typeof builder>, h: Handoff) {
   b.skip(3);
 }
 
-/** Inspection report for a check-out or check-in (check-ins include the charges summary). */
+/** Inspection report for a start inspection or check-in (check-ins include the charges summary). */
 export function downloadHandoffPdf({ handoff: h, trailer, driverName, settings, previous }: PdfOpts) {
   const b = builder(settings, h.id);
   const { pdf } = b;
   b.start();
-  b.big(`${h.type} inspection report`);
-  b.line(`Department: ${h.department ?? "—"}    Status: ${h.type === "Check-out" ? "Checkout" : "Check-in"} / ${h.state ?? "—"}    Damage: ${h.damageReported ? "Damage Reported" : "No Damage"}`);
+  b.big(`${h.type} report`);
+  b.line(`Department: ${h.department ?? "—"}    Status: ${h.type === "Start inspection" ? "Start inspection" : "Check-in"} / ${h.state ?? "—"}    Damage: ${h.damageReported ? "Damage Reported" : "No Damage"}`);
   b.line(`Location: ${h.location ?? "—"}    User: ${h.createdBy ?? "—"}    Created: ${new Date(h.date).toLocaleString("en-US")}`);
   b.line(`Duration: ${fmtDuration(h.durationSec)}    GPS: ${h.geo ? `${h.geo.lat.toFixed(5)}, ${h.geo.lng.toFixed(5)}` : "Location unavailable"}`);
   b.line(`Trailer: ${trailer?.unit ?? h.trailerId}${trailer ? ` · ${trailer.make} ${trailer.model}` : ""}    Driver: ${driverName}    Odometer: ${h.odometer ?? "—"}`);
@@ -91,17 +91,17 @@ export function downloadHandoffPdf({ handoff: h, trailer, driverName, settings, 
     b.skip(3);
   }
 
-  b.title(previous ? "Tires (change since check-out)" : "Tires");
+  b.title(previous ? "Tires (change since start inspection)" : "Tires");
   tireRows(previous?.tires, h.tires).forEach((r) => {
     const t = h.tires?.find((x) => x.position === r.position);
-    b.line(`${r.position}: ${r.after}/32 ${t?.brand ?? ""}${t?.gauge ? "  (gauge photo attached)" : ""}${r.delta !== undefined ? `   check-out ${r.before}/32, change ${r.delta >= 0 ? "+" : ""}${r.delta}` : ""}`, r.delta !== undefined && r.delta < 0 ? [190, 50, 50] : undefined);
+    b.line(`${r.position}: ${r.after}/32 ${t?.brand ?? ""}${t?.gauge ? "  (gauge photo attached)" : ""}${r.delta !== undefined ? `   start inspection ${r.before}/32, change ${r.delta >= 0 ? "+" : ""}${r.delta}` : ""}`, r.delta !== undefined && r.delta < 0 ? [190, 50, 50] : undefined);
   });
   b.skip(2);
   if (h.brakes?.length) {
     b.title("Brakes (lining remaining)");
     h.brakes.forEach((br) => {
       const prev = previous?.brakes?.find((x) => x.position === br.position)?.lining;
-      b.line(`${br.position}: ${br.lining}/8${prev !== undefined ? `   check-out ${prev}/8, change ${br.lining - prev >= 0 ? "+" : ""}${br.lining - prev}` : ""}`, prev !== undefined && br.lining < prev ? [190, 50, 50] : undefined);
+      b.line(`${br.position}: ${br.lining}/8${prev !== undefined ? `   start inspection ${prev}/8, change ${br.lining - prev >= 0 ? "+" : ""}${br.lining - prev}` : ""}`, prev !== undefined && br.lining < prev ? [190, 50, 50] : undefined);
     });
     b.skip(2);
   }
@@ -173,7 +173,7 @@ export function downloadInvoicePdf(opts: { handoff: Handoff; trailer?: Trailer; 
     b.line(customer.address);
   }
   b.skip(2);
-  b.line(`Invoice date: ${new Date().toLocaleDateString("en-US")}    Reference: ${h.id}${checkout ? ` (check-out ${checkout.id})` : ""}`);
+  b.line(`Invoice date: ${new Date().toLocaleDateString("en-US")}    Reference: ${h.id}${checkout ? ` (start inspection ${checkout.id})` : ""}`);
   b.line(`Trailer: ${trailer?.unit ?? h.trailerId}    LP #: ${r ? lpLabel(r.plate, r.plateState) : "—"}    VIN: ${r?.vin ?? trailer?.vin ?? "—"}`);
   b.line(`Rented: ${checkout ? new Date(checkout.date).toLocaleDateString("en-US") : r?.dateOfRent ?? "—"}    Returned: ${new Date(h.date).toLocaleDateString("en-US")}    Driver: ${r?.driverName ?? "—"}`);
   b.skip(3);

@@ -1,7 +1,7 @@
 import type { DemoUser, UserRole } from "./types";
 import { users } from "./seed";
 
-export const SESSION_KEY = "trailerlog-demo-v2:session";
+export const SESSION_KEY = "trailerlog-demo-v3:session";
 
 export function getSessionOrNull(): DemoUser | null {
   if (typeof window === "undefined") return null;

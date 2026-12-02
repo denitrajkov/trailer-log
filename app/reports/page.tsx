@@ -123,7 +123,7 @@ export default function ReportsPage() {
         </select>
         <select aria-label="Type" value={type} onChange={(e) => reset(setType)(e.target.value)} className={sel}>
           <option value="All">Type: All</option>
-          <option>Check-out</option>
+          <option>Start inspection</option>
           <option>Check-in</option>
         </select>
         <select aria-label="Status" value={status} onChange={(e) => reset(setStatus)(e.target.value)} className={sel}>

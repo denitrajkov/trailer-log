@@ -14,7 +14,7 @@ import { audit, toast } from "@/lib/data/actions";
 import { brakeLevel, getSettings, treadClasses, treadLevel } from "@/lib/data/settings";
 import { canManage, getSession } from "@/lib/data/session";
 import { newId } from "@/lib/data/ids";
-import { checklistIssues, findMatchingCheckout, groupPhotos } from "@/lib/compare";
+import { checklistIssues, findMatchingStartInspection, groupPhotos } from "@/lib/compare";
 import { downloadHandoffPdf, downloadInvoicePdf } from "@/lib/pdf";
 import { downloadMediaZip } from "@/lib/zip";
 import { createDamageFromHandoff } from "@/lib/damage";
@@ -70,7 +70,7 @@ function HandoffDetailPageBody() {
   const groups = groupPhotos(handoff.photos);
   const photoCount = Object.values(groups).flat().length;
   const gauges = (handoff.tires ?? []).filter((t) => t.gauge);
-  const previous = handoff.type === "Check-in" ? findMatchingCheckout(data.handoffs(), handoff.trailerId, handoff.date, handoff.id) : undefined;
+  const previous = handoff.type === "Check-in" ? findMatchingStartInspection(data.handoffs(), handoff.trailerId, handoff.date, handoff.id) : undefined;
   const checkout = handoff.type === "Check-in" ? (data.handoffs().find((h) => h.id === handoff.linkedId) ?? previous) : handoff;
   const canReport = manager || handoff.createdBy === session.name;
   const comments = handoff.comments ?? [];
@@ -228,7 +228,7 @@ function HandoffDetailPageBody() {
             <h2 className="font-semibold">General info</h2>
             <div className="mt-4 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
               {kv("Department", handoff.department ?? "—")}
-              {kv("Type · status", `${handoff.type === "Check-out" ? "Checkout" : "Check-in"} · ${handoff.state ?? "—"}`)}
+              {kv("Type · status", `${handoff.type === "Start inspection" ? "Start inspection" : "Check-in"} · ${handoff.state ?? "—"}`)}
               {kv("Location", handoff.location ?? "—")}
               {kv("User", handoff.createdBy ?? "—")}
               {kv("Created at", fmtDateTime(handoff.date))}
@@ -290,7 +290,7 @@ function HandoffDetailPageBody() {
                   {!manager && <p className="mt-2 text-xs text-[#87949d]">Only dispatchers and admins can adjust or waive charges.</p>}
                 </div>
               ) : (
-                <p className="mt-3 text-sm text-[#87949d]">No charges were calculated because no open rental check-out was found.</p>
+                <p className="mt-3 text-sm text-[#87949d]">No charges were calculated because no open rental start inspection was found.</p>
               )}
             </section>
           )}

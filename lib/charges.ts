@@ -15,7 +15,7 @@ export const sumCharges = (lines: ChargeLine[]) => Math.round(lines.filter((l) =
 
 /**
  * Wear charges for a returned rental.
- * Tire: (out - in) 32nds x rate, never negative (a better tire than at check-out is flagged "Tire replaced", $0).
+ * Tire: (out - in) 32nds x rate, never negative (a better tire than at start inspection is flagged "Tire replaced", $0).
  * Brake: (out - in) 8ths x rate, never negative.
  */
 export function computeCharges(opts: {

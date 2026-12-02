@@ -2,7 +2,7 @@
 import { Shell } from "@/components/shell";
 import { data } from "@/lib/data/storage";
 import { useState } from "react";
-import { Truck, LogOut, Wrench, TriangleAlert, Gauge, ArrowUpRight, Circle } from "lucide-react";
+import { Truck, LogOut, ArrowUpRight, Circle } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { getSession } from "@/lib/data/session";
 import { getSettings } from "@/lib/data/settings";
@@ -33,10 +33,10 @@ function DashboardBody() {
   const openDamage = damages.filter((d) => d.status !== "Resolved");
   const unit = (id: string) => trailers.find((t) => t.id === id)?.unit ?? id;
 
-  // Check-outs per week, last 8 weeks (oldest → newest)
+  // Start inspections per week, last 8 weeks (oldest → newest)
   const weeks = Array.from({ length: 8 }, (_, i) => {
     const start = now - (8 - i) * 7 * DAY;
-    return handoffs.filter((h) => h.type === "Check-out" && new Date(h.date).getTime() > start && new Date(h.date).getTime() <= start + 7 * DAY).length;
+    return handoffs.filter((h) => h.type === "Start inspection" && new Date(h.date).getTime() > start && new Date(h.date).getTime() <= start + 7 * DAY).length;
   });
   const weekLabel = (i: number) => {
     const end = new Date(now - (7 - i) * 7 * DAY);
@@ -50,9 +50,6 @@ function DashboardBody() {
     ["Total trailers", trailers.length, "All fleet units", Truck, "#173b57", "/trailers"],
     ["In yard", count("In Yard"), "Available now", Circle, "#2d8062", "/trailers?status=In%20Yard"],
     ["Checked out", count("Checked Out"), "With assigned drivers", LogOut, "#4a78a8", "/trailers?status=Checked%20Out"],
-    ["In maintenance", count("In Maintenance"), "Service in progress", Wrench, "#c27b18", "/trailers?status=In%20Maintenance"],
-    ["Open damage", openDamage.length, "Requires review", TriangleAlert, "#c94e4e", "/damages"],
-    ["Tire alerts", lowTires.length, `Tread below ${settings.amberThreshold}/32`, Gauge, "#d58b17", "/trailers?tire=low"],
   ] as const;
 
   const statusRows = [
@@ -79,7 +76,7 @@ function DashboardBody() {
     ...lowTires.slice(0, 2).map(({ t, x }) => ({ title: "Low tire tread", detail: `${t.unit} · ${x.position} · ${x.tread}/32`, badge: "High", tone: "orange" as const, href: `/trailers/${t.id}` })),
     ...trailers
       .filter((t) => t.status === "Checked Out")
-      .map((t) => ({ t, out: handoffs.find((h) => h.trailerId === t.id && h.type === "Check-out") }))
+      .map((t) => ({ t, out: handoffs.find((h) => h.trailerId === t.id && h.type === "Start inspection") }))
       .filter(({ out }) => out && now - new Date(out.date).getTime() > 14 * DAY)
       .slice(0, 2)
       .map(({ t, out }) => ({ title: "Long checkout", detail: `${t.unit} · out ${Math.floor((now - new Date(out!.date).getTime()) / DAY)} days`, badge: "Medium", tone: "blue" as const, href: `/trailers/${t.id}` })),
@@ -97,11 +94,11 @@ function DashboardBody() {
             Good {hour < 12 ? "morning" : hour < 18 ? "afternoon" : "evening"}, {session.name.split(" ")[0]}
           </h1>
         </div>
-        <button onClick={() => router.push("/check-out")} className="rounded-lg bg-[#10243e] px-4 py-2.5 text-sm font-semibold text-white shadow-sm">
+        <button onClick={() => router.push("/start-inspection")} className="rounded-lg bg-[#10243e] px-4 py-2.5 text-sm font-semibold text-white shadow-sm">
           + New handoff
         </button>
       </div>
-      <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-6">
+      <section className="grid gap-4 sm:grid-cols-3">
         {kpis.map(([label, value, sub, Icon, color, href]) => {
           const I = Icon as typeof Truck;
           return (
@@ -125,7 +122,7 @@ function DashboardBody() {
           <div className="flex items-center justify-between">
             <div>
               <h2 className="font-semibold">Fleet activity</h2>
-              <p className="mt-1 text-xs text-[#929da4]">Check-outs per week, last 8 weeks</p>
+              <p className="mt-1 text-xs text-[#929da4]">Start inspections per week, last 8 weeks</p>
             </div>
             {session.role !== "Driver" && (
               <button onClick={() => router.push("/reports")} className="text-sm font-medium text-[#557087]">
@@ -138,7 +135,7 @@ function DashboardBody() {
               <div key={i} className="group relative flex h-full flex-1 items-end">
                 <div className="w-full rounded-t-md bg-[#10243e] transition group-hover:bg-[#f59e0b]" style={{ height: `${Math.max(2, (n / maxWeek) * 100)}%` }} />
                 <span className="pointer-events-none absolute bottom-full left-1/2 z-10 mb-1 -translate-x-1/2 whitespace-nowrap rounded bg-[#10243e] px-2 py-1 text-xs font-semibold text-white opacity-0 shadow transition group-hover:opacity-100">
-                  {n} check-out{n === 1 ? "" : "s"} · {weekLabel(i)}
+                  {n} start inspection{n === 1 ? "" : "s"} · {weekLabel(i)}
                 </span>
                 <span className="absolute -top-5 left-1/2 -translate-x-1/2 text-[10px] font-semibold text-[#10243e]">{n}</span>
                 <span className="absolute -bottom-6 left-1/2 -translate-x-1/2 text-[10px] text-[#9aa3a9]">{i === 7 ? "Now" : `-${7 - i}w`}</span>
