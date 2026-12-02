@@ -30,3 +30,8 @@ export function nextHandoffId(all: Handoff[]) {
   const max = all.reduce((m, h) => Math.max(m, Number(h.id.replace(/\D/g, "")) || 0), 2000);
   return `HO-${max + 1}`;
 }
+
+/** The Check-out that is still Open for a trailer (falls back to the latest Check-out). */
+export function findOpenCheckout(all: Handoff[], trailerId: string) {
+  return all.find((h) => h.trailerId === trailerId && h.type === "Check-out" && h.state === "Open") ?? findMatchingCheckout(all, trailerId);
+}

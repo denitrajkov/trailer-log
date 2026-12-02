@@ -9,6 +9,7 @@ import { ConfirmDialog } from "@/components/confirm";
 import { audit, toast } from "@/lib/data/actions";
 import { getSession, canManage } from "@/lib/data/session";
 import { getSettings } from "@/lib/data/settings";
+import { lpLabel } from "@/lib/states";
 import { Search, SlidersHorizontal, ChevronLeft, ChevronRight, Pencil, Trash2, ArrowUpDown } from "lucide-react";
 
 const PAGE_SIZE = 15;
@@ -187,7 +188,7 @@ function TrailersList({ initialStatus, initialLow }: { initialStatus: string; in
                         {t.model} · {t.year}
                       </span>
                     </td>
-                    <td>{t.plate}</td>
+                    <td>{lpLabel(t.plate, t.plateState)}</td>
                     <td>
                       <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${statusClass[t.status]}`}>{t.status}</span>
                     </td>

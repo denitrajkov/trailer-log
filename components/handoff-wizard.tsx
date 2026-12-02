@@ -1,82 +1,112 @@
 "use client";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { data, write } from "@/lib/data/storage";
-import type { Handoff, Trailer, TireReading } from "@/lib/data/types";
-import { Camera, Check, ChevronLeft, ChevronRight, Download, QrCode, Search, X, TriangleAlert } from "lucide-react";
+import type { BrakeReading, ChecklistAnswer, Customer, Handoff, RentalInfo, TireReading, Trailer } from "@/lib/data/types";
+import { Camera, Check, ChevronLeft, ChevronRight, Download, QrCode, Search, TriangleAlert, Video, X } from "lucide-react";
 import { getSession } from "@/lib/data/session";
 import { useRouter, useSearchParams } from "next/navigation";
 import { audit, toast } from "@/lib/data/actions";
-import { getSettings, treadClasses, treadLevel } from "@/lib/data/settings";
-import { localDateTimeInput } from "@/lib/data/ids";
+import { brakeLevel, getSettings, levelColor, treadClasses, treadLevel } from "@/lib/data/settings";
+import { BRAKE_POSITIONS } from "@/lib/data/defaults";
+import { localDateTimeInput, newId, nowMs } from "@/lib/data/ids";
 import { parseTrailerQr } from "@/lib/data/qr";
 import { compressImage } from "@/lib/image";
-import { checklistIssues, findMatchingCheckout, nextHandoffId } from "@/lib/compare";
-import { downloadHandoffPdf } from "@/lib/pdf";
+import { checklistIssues, findOpenCheckout, nextHandoffId } from "@/lib/compare";
+import { computeCharges } from "@/lib/charges";
+import { downloadHandoffPdf, downloadInvoicePdf } from "@/lib/pdf";
 import { createDamageFromHandoff } from "@/lib/damage";
+import { getPosition } from "@/lib/geo";
+import { saveVideo, MAX_VIDEO_MB } from "@/lib/media";
+import { fmtDuration, money } from "@/lib/format";
+import { lpLabel } from "@/lib/states";
 import { HandoffComparison } from "./handoff-comparison";
+import { SignaturePad } from "./signature-pad";
+import { TrailerDiagram } from "./trailer-diagram";
+import { ChargesSummary } from "./charges-summary";
 
-const checklistItems = ["Lights", "Doors", "Seals / locks", "Floor", "Roof", "Walls", "Landing gear", "Brakes / air lines", "Mud flaps", "Reflective tape"];
 const damageTypes = ["Dent", "Puncture", "Scratch / scrape", "Crack", "Rust", "Missing part", "Door / latch damage", "Tire damage", "Other"];
 const EXTRA_ANGLE = "Damage close-up";
-const stepNames = ["Trailer", "Handoff", "Inspection", "Tires", "Photos", "Review"];
-
+const stepNames = ["Trailer", "Details", "Tires", "Brakes", "Checklist", "Media", "Review"];
 type Photo = { angle: string; src: string };
+type Clip = { blob: Blob; url: string; name: string };
+type Mode = "Check-out" | "Check-in";
 
-export function HandoffWizard({ mode }: { mode: "Check-out" | "Check-in" }) {
+export function HandoffWizard({ mode }: { mode: Mode }) {
   const presetId = useSearchParams().get("trailer");
   return <WizardInner key={`${mode}-${presetId}`} mode={mode} presetId={presetId} />;
 }
 
-function WizardInner({ mode, presetId }: { mode: "Check-out" | "Check-in"; presetId: string | null }) {
+function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }) {
   const router = useRouter();
   const settings = getSettings();
   const requiredAngles = settings.photoAngles;
   const allAngles = [...requiredAngles, EXTRA_ANGLE];
+  const session = getSession();
 
   const [trailers] = useState<Trailer[]>(() => data.trailers());
   const [drivers] = useState(() => data.drivers());
+  const [customers, setCustomers] = useState<Customer[]>(() => data.customers());
   const eligible = useCallback((t: Trailer) => (mode === "Check-out" ? t.status === "In Yard" : t.status === "Checked Out"), [mode]);
+  const [startedAt] = useState(() => nowMs());
 
-  const [step, setStep] = useState(1);
-  // Deep link: /check-out?trailer=tr-5 (from a trailer page)
   const [preset] = useState(() => {
-    const id = presetId;
-    const t = id ? trailers.find((x) => x.id === id) : undefined;
+    const t = presetId ? trailers.find((x) => x.id === presetId) : undefined;
     return t && eligible(t) ? t : undefined;
   });
+  const cloneTires = (t?: Trailer): TireReading[] => t?.tires.map((x) => ({ ...x, history: [...x.history], gauge: undefined })) ?? [];
+  const cloneBrakes = (t?: Trailer): BrakeReading[] => BRAKE_POSITIONS.map((p) => ({ position: p, lining: t?.brakes?.find((b) => b.position === p)?.lining ?? 8 }));
+
+  const [step, setStep] = useState(1);
   const [trailerId, setTrailerId] = useState(preset?.id ?? "");
-  const [tires, setTires] = useState<TireReading[]>(() => preset?.tires.map((x) => ({ ...x, history: [...x.history] })) ?? []);
+  const [tires, setTires] = useState<TireReading[]>(() => cloneTires(preset));
+  const [brakes, setBrakes] = useState<BrakeReading[]>(() => cloneBrakes(preset));
   const [driverId, setDriverId] = useState(mode === "Check-in" ? (preset?.currentDriverId ?? "") : "");
   const [when, setWhen] = useState(() => localDateTimeInput());
   const [odometer, setOdometer] = useState("");
   const [destination, setDestination] = useState("");
+  const [department, setDepartment] = useState(settings.defaultDepartment);
+  const [location, setLocation] = useState(settings.yards[0] ?? settings.location);
   const [query, setQuery] = useState("");
   const [scanning, setScanning] = useState(false);
-  const [checklist, setChecklist] = useState<Record<string, { ok: boolean; note: string }>>({});
+  // rental (check-out)
+  const [customerId, setCustomerId] = useState("");
+  const [newCustomer, setNewCustomer] = useState("");
+  const [dateOfRent, setDateOfRent] = useState(() => localDateTimeInput().slice(0, 10));
+  const [driverTruck, setDriverTruck] = useState("");
+  const [weeklyRent, setWeeklyRent] = useState(String(settings.weeklyRent));
+  const [tireRate, setTireRate] = useState(String(settings.tireRate));
+  const [brakeRate, setBrakeRate] = useState(String(settings.brakeRate));
+  // checklist, media, signatures
+  const [checklist, setChecklist] = useState<Record<string, ChecklistAnswer>>({});
+  const [agreed, setAgreed] = useState(false);
   const [photos, setPhotos] = useState<Photo[]>([]);
   const [photoAngle, setPhotoAngle] = useState(requiredAngles[0] ?? EXTRA_ANGLE);
+  const [clips, setClips] = useState<Clip[]>([]);
   const [damageTags, setDamageTags] = useState<string[]>([]);
   const [tagAngle, setTagAngle] = useState(requiredAngles[0] ?? EXTRA_ANGLE);
   const [tagType, setTagType] = useState(damageTypes[0]);
   const [tagNote, setTagNote] = useState("");
-  const [signatureUrl, setSignatureUrl] = useState("");
+  const [driverSig, setDriverSig] = useState("");
+  const [staffSig, setStaffSig] = useState("");
+  const [esign, setEsign] = useState(false);
   const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState<Handoff | null>(null);
   const [damageId, setDamageId] = useState("");
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  const drawingRef = useRef(false);
 
   const trailer = trailers.find((t) => t.id === trailerId);
   const driverName = (id: string) => drivers.find((d) => d.id === id)?.name || id;
+  const previous = trailer && mode === "Check-in" ? findOpenCheckout(data.handoffs(), trailer.id) : undefined;
 
   const selectTrailer = useCallback(
     (t: Trailer) => {
       setTrailerId(t.id);
-      setTires(t.tires.map((x) => ({ ...x, history: [...x.history] })));
+      setTires(t.tires.map((x) => ({ ...x, history: [...x.history], gauge: undefined })));
+      setBrakes(BRAKE_POSITIONS.map((p) => ({ position: p, lining: t.brakes?.find((b) => b.position === p)?.lining ?? 8 })));
       setDriverId(mode === "Check-in" ? (t.currentDriverId ?? "") : "");
       setError("");
     },
-    [mode, setError],
+    [mode, setError, setTires, setBrakes, setTrailerId, setDriverId],
   );
 
   // QR scanner (camera)
@@ -113,54 +143,6 @@ function WizardInner({ mode, presetId }: { mode: "Check-out" | "Check-in"; prese
     };
   }, [scanning, selectTrailer]);
 
-  // Signature canvas
-  useEffect(() => {
-    if (step !== 6 || !signatureUrl) return;
-    const c = canvasRef.current;
-    if (!c) return;
-    const img = new Image();
-    img.onload = () => c.getContext("2d")?.drawImage(img, 0, 0);
-    img.src = signatureUrl;
-    // only redraw when the step opens
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [step]);
-  const pos = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    const c = e.currentTarget;
-    const r = c.getBoundingClientRect();
-    return { x: (e.clientX - r.left) * (c.width / r.width), y: (e.clientY - r.top) * (c.height / r.height) };
-  };
-  const penDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    const ctx = e.currentTarget.getContext("2d");
-    if (!ctx) return;
-    e.currentTarget.setPointerCapture(e.pointerId);
-    drawingRef.current = true;
-    const { x, y } = pos(e);
-    ctx.lineWidth = 3;
-    ctx.lineCap = "round";
-    ctx.strokeStyle = "#10243e";
-    ctx.beginPath();
-    ctx.moveTo(x, y);
-    ctx.lineTo(x + 0.1, y + 0.1);
-    ctx.stroke();
-  };
-  const penMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (!drawingRef.current) return;
-    const ctx = e.currentTarget.getContext("2d");
-    const { x, y } = pos(e);
-    ctx?.lineTo(x, y);
-    ctx?.stroke();
-  };
-  const penUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (!drawingRef.current) return;
-    drawingRef.current = false;
-    setSignatureUrl(e.currentTarget.toDataURL("image/png"));
-  };
-  const clearCanvas = () => {
-    const c = canvasRef.current;
-    c?.getContext("2d")?.clearRect(0, 0, c.width, c.height);
-    setSignatureUrl("");
-  };
-
   const upload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files ?? []);
     e.target.value = "";
@@ -173,13 +155,35 @@ function WizardInner({ mode, presetId }: { mode: "Check-out" | "Check-in"; prese
       }
     }
   };
+  const uploadGauge = async (i: number, e: React.ChangeEvent<HTMLInputElement>) => {
+    const f = e.target.files?.[0];
+    e.target.value = "";
+    if (!f) return;
+    try {
+      const src = await compressImage(f, 480, 0.5);
+      setTires((ts) => ts.map((x, j) => (j === i ? { ...x, gauge: src } : x)));
+    } catch {
+      toast("Could not read that image", "error");
+    }
+  };
+  const addClip = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const f = e.target.files?.[0];
+    e.target.value = "";
+    if (!f) return;
+    if (f.size > MAX_VIDEO_MB * 1024 * 1024) return toast(`Video is too large (limit ${MAX_VIDEO_MB} MB)`, "error");
+    if (clips.length >= 3) return toast("Up to 3 videos per inspection", "error");
+    setClips((c) => [...c, { blob: f, url: URL.createObjectURL(f), name: f.name }]);
+  };
   const addTag = () => {
-    const tag = `${tagAngle}: ${tagType}${tagNote.trim() ? ` — ${tagNote.trim()}` : ""}`;
-    setDamageTags((t) => [...t, tag]);
+    setDamageTags((t) => [...t, `${tagAngle}: ${tagType}${tagNote.trim() ? ` — ${tagNote.trim()}` : ""}`]);
     setTagNote("");
   };
+  const answer = (label: string, value: string, ok: boolean) => setChecklist((c) => ({ ...c, [label]: { ok, value, note: c[label]?.note ?? "" } }));
 
   const missingAngles = requiredAngles.filter((a) => !photos.some((p) => p.angle === a));
+  const issues = checklistIssues(checklist);
+  const damageReported = damageTags.length > 0 || issues.length > 0;
+
   const validate = (s: number): string => {
     if (s === 1) {
       if (!trailer) return "Scan a QR label or pick a trailer.";
@@ -189,14 +193,26 @@ function WizardInner({ mode, presetId }: { mode: "Check-out" | "Check-in"; prese
       if (!driverId) return "Select the driver.";
       if (!when) return "Enter the date and time.";
       if (!odometer || Number(odometer) <= 0) return "Enter the odometer / hub reading.";
+      if (!department || !location) return "Choose a department and a location.";
+      if (mode === "Check-out") {
+        if (!customerId) return "Choose the customer (lessee company).";
+        if (customerId === "__new" && !newCustomer.trim()) return "Enter the new customer name.";
+        if (!dateOfRent) return "Enter the date of rent.";
+        if (!driverTruck.trim()) return "Enter the driver's truck #.";
+        if ([weeklyRent, tireRate, brakeRate].some((v) => v === "" || Number(v) < 0)) return "Rental rates must be 0 or more.";
+      }
     }
-    if (s === 3) {
-      const open = checklistItems.filter((i) => !checklist[i]);
-      if (open.length) return `Mark every item OK or Issue (${open.length} left).`;
+    if (s === 3 && tires.some((t) => !Number.isFinite(t.tread) || t.tread < 0 || t.tread > 32)) return "Tread must be between 0 and 32.";
+    if (s === 5) {
+      const open = settings.checklist.filter((i) => !checklist[i.label]);
+      if (open.length) return `Answer every checklist item (${open.length} left, e.g. ${open[0].label}).`;
+      if (!agreed) return "The lessee must tick the agreement checkbox.";
     }
-    if (s === 4 && tires.some((t) => !Number.isFinite(t.tread) || t.tread < 0 || t.tread > 32)) return "Tread must be between 0 and 32.";
-    if (s === 5 && missingAngles.length) return `Missing required photo: ${missingAngles.join(", ")}.`;
-    if (s === 6 && !signatureUrl) return "The driver must sign before saving.";
+    if (s === 6 && missingAngles.length) return `Missing required photo: ${missingAngles.join(", ")}.`;
+    if (s === 7) {
+      if (!staffSig) return "Staff signature is required.";
+      if (!driverSig && !esign) return "The driver must sign on screen, or choose eSign to send the report for remote signature.";
+    }
     return "";
   };
   const next = () => {
@@ -205,47 +221,93 @@ function WizardInner({ mode, presetId }: { mode: "Check-out" | "Check-in"; prese
     if (!err) setStep(step + 1);
   };
 
-  const previous = trailer && mode === "Check-in" ? findMatchingCheckout(data.handoffs(), trailer.id) : undefined;
-  const draftPhotos = photos.map((p) => `${p.angle}|${p.src}`);
-  const issues = checklistIssues(checklist);
+  const rentalDraft = (): RentalInfo | undefined => {
+    if (mode === "Check-in") return previous?.rental;
+    if (!trailer) return undefined;
+    const c = customers.find((x) => x.id === customerId);
+    return {
+      customerId, customerName: customerId === "__new" ? newCustomer.trim() : (c?.name ?? ""), dateOfRent, driverName: driverName(driverId), driverTruck: driverTruck.trim(),
+      unit: trailer.unit, vin: trailer.vin, year: trailer.year, make: trailer.make, plate: trailer.plate, plateState: trailer.plateState ?? "",
+      weeklyRent: Number(weeklyRent), tireRate: Number(tireRate), brakeRate: Number(brakeRate),
+    };
+  };
+  const chargesPreview =
+    mode === "Check-in" && previous?.rental
+      ? computeCharges({ outDate: previous.date, inDate: new Date(when || nowMs()).toISOString(), rental: previous.rental, outTires: previous.tires, inTires: tires, outBrakes: previous.brakes, inBrakes: brakes, rounding: settings.rentRounding })
+      : undefined;
 
-  const save = () => {
-    const err = validate(6) || validate(1) || validate(2);
+  const save = async () => {
+    const err = validate(7) || validate(1) || validate(2) || validate(5);
     if (err || !trailer) return setError(err || "Select a trailer.");
-    const session = getSession();
+    setSaving(true);
+    setError("");
+    const geo = await getPosition();
+    const videos: string[] = [];
+    for (const c of clips) {
+      try {
+        videos.push(await saveVideo(c.blob));
+      } catch {
+        toast(`Could not store video ${c.name}`, "error");
+      }
+    }
+    let rental = rentalDraft();
+    // new customer
+    if (mode === "Check-out" && customerId === "__new" && rental) {
+      const created: Customer = { company_id: session.company_id, id: newId("c"), name: newCustomer.trim(), contact: "", phone: "", email: "", address: "" };
+      if (write("customers", [created, ...data.customers()])) {
+        setCustomers((c) => [created, ...c]);
+        rental = { ...rental, customerId: created.id };
+        audit("Customer created", created.name, "/customers");
+      }
+    }
     const all = data.handoffs();
+    const id = nextHandoffId(all);
     const tireChanges = tires.map((t, i) => {
-      const old = previous?.tires?.[i]?.tread ?? trailer.tires[i]?.tread ?? t.tread;
+      const old = previous?.tires?.find((x) => x.position === t.position)?.tread ?? trailer.tires[i]?.tread ?? t.tread;
       const d = t.tread - old;
       return `${t.position}: ${old}/32 → ${t.tread}/32 (${d >= 0 ? "+" : ""}${d}/32)`;
     });
-    const hasProblems = damageTags.length > 0 || issues.length > 0;
     const handoff: Handoff = {
       company_id: session.company_id,
-      id: nextHandoffId(all),
+      id,
       trailerId: trailer.id,
       driverId,
       type: mode,
       date: new Date(when).toISOString(),
-      status: hasProblems ? "Pending review" : "Completed",
+      status: damageReported ? "Pending review" : "Completed",
+      state: mode === "Check-out" ? "Open" : "Closed",
+      linkedId: mode === "Check-in" ? previous?.id : undefined,
+      department,
+      location,
+      durationSec: Math.max(1, Math.round((nowMs() - startedAt) / 1000)),
+      damageReported,
+      geo,
+      rental,
       checklist,
       tires,
-      photos: draftPhotos,
+      brakes,
+      photos: photos.map((p) => `${p.angle}|${p.src}`),
+      videos,
       damageTags,
-      signature: signatureUrl,
+      agreed,
+      agreementText: settings.agreementText,
+      signature: driverSig || undefined,
+      staffSignature: staffSig,
       odometer: Number(odometer),
       destination: destination.trim(),
       createdBy: session.name,
+      esign: esign ? { token: newId("tok"), requestedAt: new Date().toISOString(), requestedBy: session.name } : undefined,
       comparison: mode === "Check-in" ? { tireChanges, newDamage: [...damageTags, ...issues.map((i) => i.item)] } : undefined,
+      charges: chargesPreview,
     };
-    if (!write("handoffs", [handoff, ...all])) return;
+    const next = [handoff, ...all.map((h) => (previous && h.id === previous.id ? { ...h, state: "Closed" as const, linkedId: id } : h))];
+    if (!write("handoffs", next)) return setSaving(false);
     const holder = trailer.currentDriverId;
-    const nextTires = tires.map((t) => ({ ...t, history: [...t.history, t.tread].slice(-12) }));
     write(
       "trailers",
       data.trailers().map((t) =>
         t.id === trailer.id
-          ? { ...t, status: (mode === "Check-out" ? "Checked Out" : "In Yard") as Trailer["status"], currentDriverId: mode === "Check-out" ? driverId : undefined, tires: nextTires }
+          ? { ...t, status: (mode === "Check-out" ? "Checked Out" : "In Yard") as Trailer["status"], currentDriverId: mode === "Check-out" ? driverId : undefined, tires: tires.map((x) => ({ ...x, gauge: undefined, history: [...x.history, x.tread].slice(-12) })), brakes }
           : t,
       ),
     );
@@ -256,15 +318,21 @@ function WizardInner({ mode, presetId }: { mode: "Check-out" | "Check-in"; prese
         return d.id === driverId || d.id === holder ? { ...d, currentTrailerId: undefined } : d;
       }),
     );
-    audit(`${mode} completed`, `${trailer.unit} · ${driverName(driverId)}${hasProblems ? " · issues flagged" : ""}`, `/handoffs/${handoff.id}`);
+    audit(`${mode} completed`, `${trailer.unit} · ${driverName(driverId)}${damageReported ? " · damage reported" : ""}${chargesPreview ? ` · charges ${money(chargesPreview.total)}` : ""}`, `/handoffs/${id}`);
+    if (handoff.esign) audit("eSign requested", `${id} · ${trailer.unit}`, `/handoffs/${id}`);
+    setSaving(false);
     setSaved(handoff);
-    setError("");
     toast(`${mode} saved. ${trailer.unit} is now ${mode === "Check-out" ? "Checked Out" : "In Yard"}.`);
   };
   const download = () => {
     if (!saved || !trailer) return;
-    downloadHandoffPdf({ handoff: saved, trailer, driverName: driverName(saved.driverId), companyName: settings.companyName, previous });
+    downloadHandoffPdf({ handoff: saved, trailer, driverName: driverName(saved.driverId), settings, previous });
     audit("PDF report downloaded", `${saved.id} · ${trailer.unit}`, `/handoffs/${saved.id}`);
+  };
+  const invoice = () => {
+    if (!saved || !trailer) return;
+    downloadInvoicePdf({ handoff: saved, trailer, customer: customers.find((c) => c.id === saved.rental?.customerId), settings, checkout: previous });
+    audit("Invoice downloaded", `${saved.id} · ${trailer.unit}`, `/handoffs/${saved.id}`);
   };
   const makeDamage = () => {
     if (!saved) return;
@@ -277,11 +345,12 @@ function WizardInner({ mode, presetId }: { mode: "Check-out" | "Check-in"; prese
 
   const btn = "flex h-12 items-center justify-center gap-2 rounded-lg px-5 text-sm font-semibold";
   const input = "mt-1 h-12 w-full rounded-lg border px-3 font-normal sm:h-11";
-
+  const readonly = "mt-1 flex h-11 w-full items-center rounded-lg border bg-[#f7f9fa] px-3 text-sm text-[#52616b]";
   const trailerList = trailers
     .filter((t) => `${t.unit} ${t.vin} ${t.plate}`.toLowerCase().includes(query.trim().toLowerCase()))
     .sort((a, b) => Number(eligible(b)) - Number(eligible(a)) || a.unit.localeCompare(b.unit))
     .slice(0, 30);
+  const chosenCustomer = customers.find((c) => c.id === customerId);
 
   return (
     <div className="mx-auto max-w-4xl pb-24">
@@ -294,7 +363,7 @@ function WizardInner({ mode, presetId }: { mode: "Check-out" | "Check-in"; prese
               </div>
               <span className="hidden text-[10px] text-[#87949d] sm:block">{l}</span>
             </div>
-            {i < 5 && <div className={`mx-1 h-px flex-1 ${step > i + 1 ? "bg-[#10243e]" : "bg-[#e7eaed]"}`} />}
+            {i < stepNames.length - 1 && <div className={`mx-1 h-px flex-1 ${step > i + 1 ? "bg-[#10243e]" : "bg-[#e7eaed]"}`} />}
           </div>
         ))}
       </div>
@@ -302,9 +371,7 @@ function WizardInner({ mode, presetId }: { mode: "Check-out" | "Check-in"; prese
         {step === 1 && (
           <div>
             <h2 className="text-xl font-semibold">Select or scan trailer</h2>
-            <p className="mt-1 text-sm text-[#87949d]">
-              {mode === "Check-out" ? "Only trailers that are In Yard can be checked out." : "Only trailers that are Checked Out can be checked in."}
-            </p>
+            <p className="mt-1 text-sm text-[#87949d]">{mode === "Check-out" ? "Only trailers that are In Yard can be rented out." : "Only trailers that are Checked Out can be checked in."}</p>
             <div className="mt-5 flex flex-col gap-2 sm:flex-row">
               <button onClick={() => setScanning(!scanning)} className={`${btn} border sm:flex-1`}>
                 <QrCode size={18} />
@@ -325,7 +392,7 @@ function WizardInner({ mode, presetId }: { mode: "Check-out" | "Check-in"; prese
                 >
                   <div>
                     <p className="font-semibold">{t.unit}</p>
-                    <p className="text-xs text-[#87949d]">{t.make} · {t.plate}</p>
+                    <p className="text-xs text-[#87949d]">{t.make} · {lpLabel(t.plate, t.plateState)}</p>
                   </div>
                   <span className="text-xs">{t.status}</span>
                 </button>
@@ -334,59 +401,166 @@ function WizardInner({ mode, presetId }: { mode: "Check-out" | "Check-in"; prese
             </div>
           </div>
         )}
-        {step === 2 && (
-          <div className="grid gap-4 sm:grid-cols-2">
-            <h2 className="text-xl font-semibold sm:col-span-2">Handoff details · {trailer?.unit}</h2>
-            <label className="text-sm font-medium">
-              Driver
-              <select value={driverId} onChange={(e) => setDriverId(e.target.value)} className={input}>
-                <option value="">Select driver</option>
-                {drivers.filter((d) => d.status === "Active" || d.id === driverId).map((d) => (
-                  <option key={d.id} value={d.id}>{d.name}</option>
-                ))}
-              </select>
-            </label>
-            <label className="text-sm font-medium">
-              Date & time
-              <input type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} className={input} />
-            </label>
-            <label className="text-sm font-medium">
-              Odometer / hub reading
-              <input type="number" inputMode="numeric" min="0" value={odometer} onChange={(e) => setOdometer(e.target.value)} className={input} />
-            </label>
-            <label className="text-sm font-medium">
-              Destination
-              <input value={destination} onChange={(e) => setDestination(e.target.value)} placeholder="Optional" className={input} />
-            </label>
+        {step === 2 && trailer && (
+          <div>
+            <h2 className="text-xl font-semibold">General info · {trailer.unit}</h2>
+            <div className="mt-4 grid gap-4 sm:grid-cols-2">
+              <label className="text-sm font-medium">
+                Department
+                <select value={department} onChange={(e) => setDepartment(e.target.value)} className={input}>
+                  {settings.departments.map((d) => <option key={d}>{d}</option>)}
+                </select>
+              </label>
+              <label className="text-sm font-medium">
+                Location (yard)
+                <select value={location} onChange={(e) => setLocation(e.target.value)} className={input}>
+                  {settings.yards.map((d) => <option key={d}>{d}</option>)}
+                </select>
+              </label>
+              <div className="text-sm font-medium">
+                Type · status
+                <div className={readonly}>{mode === "Check-out" ? "Checkout · Open" : "Check-in · Closed"}</div>
+              </div>
+              <div className="text-sm font-medium">
+                User
+                <div className={readonly}>{session.name}</div>
+              </div>
+              <label className="text-sm font-medium">
+                Driver name
+                <select value={driverId} onChange={(e) => setDriverId(e.target.value)} className={input}>
+                  <option value="">Select driver</option>
+                  {drivers.filter((d) => d.status === "Active" || d.id === driverId).map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+                </select>
+              </label>
+              <label className="text-sm font-medium">
+                Created at
+                <input type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} className={input} />
+              </label>
+              <label className="text-sm font-medium">
+                Odometer / hub reading
+                <input type="number" inputMode="numeric" min="0" value={odometer} onChange={(e) => setOdometer(e.target.value)} className={input} />
+              </label>
+              <label className="text-sm font-medium">
+                Destination
+                <input value={destination} onChange={(e) => setDestination(e.target.value)} placeholder="Optional" className={input} />
+              </label>
+            </div>
+            {mode === "Check-out" ? (
+              <>
+                <h3 className="mt-7 font-semibold">Rental</h3>
+                <div className="mt-3 grid gap-4 sm:grid-cols-2">
+                  <label className="text-sm font-medium">
+                    Date of rent
+                    <input type="date" value={dateOfRent} onChange={(e) => setDateOfRent(e.target.value)} className={input} />
+                  </label>
+                  <label className="text-sm font-medium">
+                    Customer name (lessee)
+                    <select value={customerId} onChange={(e) => setCustomerId(e.target.value)} className={input}>
+                      <option value="">Select customer</option>
+                      {customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                      <option value="__new">+ Add new customer…</option>
+                    </select>
+                  </label>
+                  {customerId === "__new" && (
+                    <label className="text-sm font-medium sm:col-span-2">
+                      New customer name
+                      <input value={newCustomer} onChange={(e) => setNewCustomer(e.target.value)} placeholder="Company name (add contact details later in Customers)" className={input} />
+                    </label>
+                  )}
+                  {chosenCustomer && <p className="text-xs text-[#87949d] sm:col-span-2">{chosenCustomer.contact} · {chosenCustomer.phone}</p>}
+                  <div className="text-sm font-medium">
+                    Driver name
+                    <div className={readonly}>{driverName(driverId) || "Select the driver above"}</div>
+                  </div>
+                  <label className="text-sm font-medium">
+                    Driver truck #
+                    <input value={driverTruck} onChange={(e) => setDriverTruck(e.target.value)} className={input} />
+                  </label>
+                  {(
+                    [
+                      ["Unit #", trailer.unit],
+                      ["VIN", trailer.vin],
+                      ["Year", String(trailer.year)],
+                      ["Make", trailer.make],
+                      ["LP # (plate – state)", lpLabel(trailer.plate, trailer.plateState)],
+                    ] as const
+                  ).map(([k, v]) => (
+                    <div key={k} className="text-sm font-medium">
+                      {k}
+                      <div className={readonly}>{v}</div>
+                    </div>
+                  ))}
+                  <label className="text-sm font-medium">
+                    Weekly rent ($)
+                    <input type="number" min="0" step="0.01" value={weeklyRent} onChange={(e) => setWeeklyRent(e.target.value)} className={input} />
+                  </label>
+                  <label className="text-sm font-medium">
+                    Charge per 1/32 of tire wear ($)
+                    <input type="number" min="0" step="0.01" value={tireRate} onChange={(e) => setTireRate(e.target.value)} className={input} />
+                  </label>
+                  <label className="text-sm font-medium">
+                    Charge per 1/8 of brake wear ($)
+                    <input type="number" min="0" step="0.01" value={brakeRate} onChange={(e) => setBrakeRate(e.target.value)} className={input} />
+                  </label>
+                </div>
+              </>
+            ) : (
+              <div className="mt-7 rounded-lg border p-4 text-sm">
+                <h3 className="font-semibold">Open rental</h3>
+                {previous?.rental ? (
+                  <p className="mt-2 text-[#52616b]">
+                    {previous.rental.customerName} · rented {previous.rental.dateOfRent} · truck {previous.rental.driverTruck || "—"} · {money(previous.rental.weeklyRent)}/week · {money(previous.rental.tireRate)} per 1/32 · {money(previous.rental.brakeRate)} per 1/8 (from {previous.id})
+                  </p>
+                ) : (
+                  <p className="mt-2 text-amber-700">No open rental check-out was found for this trailer, so no wear charges can be calculated.</p>
+                )}
+              </div>
+            )}
           </div>
         )}
         {step === 3 && (
           <div>
-            <h2 className="text-xl font-semibold">Inspection checklist</h2>
-            <div className="mt-5 space-y-2">
-              {checklistItems.map((item) => (
-                <div key={item} className="grid gap-2 rounded-lg border p-3 sm:grid-cols-[180px_160px_1fr] sm:items-center">
-                  <span className="font-medium">{item}</span>
-                  <div className="flex gap-2">
-                    <button
-                      onClick={() => setChecklist((c) => ({ ...c, [item]: { ok: true, note: c[item]?.note || "" } }))}
-                      className={`h-11 flex-1 rounded-lg text-sm ${checklist[item]?.ok ? "bg-green-600 text-white" : "border"}`}
-                    >
-                      OK
-                    </button>
-                    <button
-                      onClick={() => setChecklist((c) => ({ ...c, [item]: { ok: false, note: c[item]?.note || "" } }))}
-                      className={`h-11 flex-1 rounded-lg text-sm ${checklist[item] && !checklist[item].ok ? "bg-red-600 text-white" : "border"}`}
-                    >
-                      Issue
-                    </button>
+            <h2 className="text-xl font-semibold">Tires · tread depth in 32nds</h2>
+            <p className="mt-1 text-sm text-[#87949d]">Green ≥ {settings.greenThreshold}/32 · amber ≥ {settings.amberThreshold}/32 · red below. Add a gauge photo as proof (optional).</p>
+            <div className="mt-4">
+              <TrailerDiagram tires={tires} brakes={brakes} settings={settings} />
+            </div>
+            <div className="mt-5 grid gap-3 sm:grid-cols-2">
+              {tires.map((t, i) => (
+                <div key={t.position} className="rounded-lg border p-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="font-semibold">{t.position}</p>
+                      <input value={t.brand} aria-label={`${t.position} brand`} onChange={(e) => setTires((ts) => ts.map((x, j) => (j === i ? { ...x, brand: e.target.value } : x)))} className="mt-1 h-9 w-32 rounded border px-2 text-xs" />
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="number"
+                        inputMode="numeric"
+                        min="0"
+                        max="32"
+                        aria-label={`${t.position} tread`}
+                        value={t.tread}
+                        onChange={(e) => setTires((ts) => ts.map((x, j) => (j === i ? { ...x, tread: Number(e.target.value) } : x)))}
+                        className={`h-11 w-16 rounded border text-center font-semibold ${treadClasses[treadLevel(t.tread, settings)]}`}
+                      />
+                      <span className="text-xs">/32</span>
+                    </div>
                   </div>
-                  <input
-                    placeholder={checklist[item] && !checklist[item].ok ? "Describe the issue" : "Note (optional)"}
-                    value={checklist[item]?.note || ""}
-                    onChange={(e) => setChecklist((c) => ({ ...c, [item]: { ok: c[item]?.ok ?? true, note: e.target.value } }))}
-                    className="h-11 rounded border px-2 text-sm"
-                  />
+                  <div className="mt-2 flex items-center gap-2">
+                    {t.gauge ? (
+                      <>
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={t.gauge} alt={`${t.position} gauge`} className="h-12 w-16 rounded object-cover" />
+                        <button onClick={() => setTires((ts) => ts.map((x, j) => (j === i ? { ...x, gauge: undefined } : x)))} className="text-xs text-red-600 underline">Remove photo</button>
+                      </>
+                    ) : (
+                      <label className="flex cursor-pointer items-center gap-1 text-xs text-[#557087] underline">
+                        <Camera size={13} /> Gauge photo
+                        <input type="file" accept="image/*" capture="environment" aria-label={`${t.position} gauge photo`} onChange={(e) => uploadGauge(i, e)} className="hidden" />
+                      </label>
+                    )}
+                  </div>
                 </div>
               ))}
             </div>
@@ -394,37 +568,86 @@ function WizardInner({ mode, presetId }: { mode: "Check-out" | "Check-in"; prese
         )}
         {step === 4 && (
           <div>
-            <h2 className="text-xl font-semibold">Tread depth · 8 tires</h2>
-            <p className="mt-1 text-sm text-[#87949d]">
-              Green ≥ {settings.greenThreshold}/32 · amber ≥ {settings.amberThreshold}/32 · red below.
-            </p>
-            <div className="mt-5 grid gap-3 sm:grid-cols-2">
-              {tires.map((t, i) => (
-                <label key={t.position} className="flex items-center justify-between rounded-lg border p-3">
-                  <div>
-                    <p className="font-semibold">{t.position}</p>
-                    <p className="text-xs text-[#87949d]">{t.brand} · {t.size}</p>
+            <h2 className="text-xl font-semibold">Brakes · lining remaining in 8ths</h2>
+            <p className="mt-1 text-sm text-[#87949d]">8/8 = new. Green ≥ {settings.brakeGreen}/8 · amber ≥ {settings.brakeAmber}/8 · red below.</p>
+            <div className="mt-4">
+              <TrailerDiagram tires={tires} brakes={brakes} settings={settings} />
+            </div>
+            <div className="mt-5 space-y-3">
+              {brakes.map((b, i) => (
+                <div key={b.position} className="rounded-lg border p-3">
+                  <p className="font-semibold">
+                    Brake {b.position} <span className="text-xs font-normal text-[#87949d]">(axle {b.position[0]}, {b.position[2] === "R" ? "right" : "left"})</span>
+                  </p>
+                  <div className="mt-2 grid grid-cols-9 gap-1.5">
+                    {Array.from({ length: 9 }, (_, n) => {
+                      const on = b.lining === n;
+                      const c = levelColor[brakeLevel(n, settings)];
+                      return (
+                        <button
+                          key={n}
+                          aria-label={`${b.position} ${n} of 8`}
+                          onClick={() => setBrakes((bs) => bs.map((x, j) => (j === i ? { ...x, lining: n } : x)))}
+                          style={on ? { background: c, borderColor: c, color: "#fff" } : { borderColor: c, color: c }}
+                          className="h-12 rounded-lg border-2 text-sm font-bold"
+                        >
+                          {n}
+                        </button>
+                      );
+                    })}
                   </div>
-                  <div className="flex items-center gap-2">
-                    <input
-                      type="number"
-                      inputMode="numeric"
-                      min="0"
-                      max="32"
-                      value={t.tread}
-                      onChange={(e) => setTires((ts) => ts.map((x, j) => (j === i ? { ...x, tread: Number(e.target.value) } : x)))}
-                      className={`h-11 w-16 rounded border text-center font-semibold ${treadClasses[treadLevel(t.tread, settings)]}`}
-                    />
-                    <span className="text-xs">/32</span>
-                  </div>
-                </label>
+                </div>
               ))}
             </div>
           </div>
         )}
         {step === 5 && (
           <div>
-            <h2 className="text-xl font-semibold">Condition photos</h2>
+            <h2 className="text-xl font-semibold">Equipment & condition checklist</h2>
+            <div className="mt-5 space-y-3">
+              {settings.checklist.map((item) => {
+                const a = checklist[item.label];
+                return (
+                  <div key={item.id} className="rounded-lg border p-3">
+                    <p className="font-medium">{item.label}</p>
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      {item.options.map((o) => {
+                        const on = a?.value === o.label;
+                        return (
+                          <button
+                            key={o.label}
+                            onClick={() => answer(item.label, o.label, !o.issue)}
+                            className={`h-11 rounded-lg px-4 text-sm ${on ? (o.issue ? "bg-red-600 text-white" : "bg-green-600 text-white") : "border"}`}
+                          >
+                            {o.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <input
+                      aria-label={`${item.label} note`}
+                      placeholder={a && !a.ok ? "Describe the issue" : "Note (optional)"}
+                      value={a?.note ?? ""}
+                      onChange={(e) => setChecklist((c) => ({ ...c, [item.label]: { ok: c[item.label]?.ok ?? true, value: c[item.label]?.value, note: e.target.value } }))}
+                      className="mt-2 h-11 w-full rounded border px-2 text-sm"
+                    />
+                  </div>
+                );
+              })}
+            </div>
+            <div className="mt-6 rounded-lg border bg-[#fafbfc] p-4">
+              <p className="text-xs font-semibold tracking-wide text-[#87949d]">AGREEMENT</p>
+              <p className="mt-2 text-sm leading-6">{settings.agreementText}</p>
+              <label className="mt-3 flex cursor-pointer items-center gap-3 text-sm font-semibold">
+                <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} className="h-5 w-5" />
+                Agree
+              </label>
+            </div>
+          </div>
+        )}
+        {step === 6 && (
+          <div>
+            <h2 className="text-xl font-semibold">Photos & video</h2>
             <p className="mt-1 text-sm text-[#87949d]">One photo per required angle ({requiredAngles.length}). Add more any time.</p>
             <div className="mt-4 flex flex-wrap gap-2">
               {allAngles.map((a) => {
@@ -439,7 +662,7 @@ function WizardInner({ mode, presetId }: { mode: "Check-out" | "Check-in"; prese
             <label className="mt-4 flex h-32 cursor-pointer flex-col items-center justify-center rounded-lg border border-dashed bg-[#fafbfc]">
               <Camera size={22} className="text-[#87949d]" />
               <span className="mt-2 text-sm font-medium">Capture or upload · {photoAngle}</span>
-              <input type="file" accept="image/*" capture="environment" multiple onChange={upload} className="hidden" />
+              <input type="file" accept="image/*" capture="environment" multiple data-testid="photo-input" onChange={upload} className="hidden" />
             </label>
             <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
               {photos.map((p, i) => (
@@ -447,19 +670,39 @@ function WizardInner({ mode, presetId }: { mode: "Check-out" | "Check-in"; prese
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img src={p.src} alt={`${p.angle} photo`} className="h-28 w-full rounded-lg object-cover" />
                   <span className="absolute bottom-1 left-1 rounded bg-white/90 px-2 py-1 text-[10px]">{p.angle}</span>
-                  <button aria-label="Remove photo" onClick={() => setPhotos((ps) => ps.filter((_, j) => j !== i))} className="absolute right-1 top-1 rounded-full bg-white/90 p-1">
-                    <X size={12} />
-                  </button>
+                  <button aria-label="Remove photo" onClick={() => setPhotos((ps) => ps.filter((_, j) => j !== i))} className="absolute right-1 top-1 rounded-full bg-white/90 p-1"><X size={12} /></button>
                 </div>
               ))}
             </div>
             <div className="mt-6 rounded-lg border p-4">
+              <p className="flex items-center gap-2 text-sm font-semibold"><Video size={16} /> Walk-around video <span className="font-normal text-[#87949d]">(optional · up to 3 clips · {MAX_VIDEO_MB} MB each)</span></p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <label className={`${btn} cursor-pointer border`}>
+                  <Video size={16} /> Record video
+                  <input type="file" accept="video/*" capture="environment" onChange={addClip} className="hidden" />
+                </label>
+                <label className={`${btn} cursor-pointer border`}>
+                  Upload video
+                  <input type="file" accept="video/*" data-testid="video-input" onChange={addClip} className="hidden" />
+                </label>
+              </div>
+              <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                {clips.map((c, i) => (
+                  <div key={c.url} className="relative">
+                    <video src={c.url} controls className="h-40 w-full rounded-lg bg-black" />
+                    <button aria-label="Remove video" onClick={() => setClips((cs) => cs.filter((_, j) => j !== i))} className="absolute right-1 top-1 rounded-full bg-white/90 p-1"><X size={12} /></button>
+                    <p className="mt-1 truncate text-xs text-[#87949d]">{c.name}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+            <div className="mt-6 rounded-lg border p-4">
               <p className="flex items-center gap-2 text-sm font-semibold"><TriangleAlert size={16} className="text-red-600" /> Damage tags</p>
               <div className="mt-3 grid gap-2 sm:grid-cols-[1fr_1fr_1.4fr_auto]">
-                <select value={tagAngle} onChange={(e) => setTagAngle(e.target.value)} className="h-11 rounded-lg border px-2 text-sm">
+                <select aria-label="Damage angle" value={tagAngle} onChange={(e) => setTagAngle(e.target.value)} className="h-11 rounded-lg border px-2 text-sm">
                   {allAngles.map((a) => <option key={a}>{a}</option>)}
                 </select>
-                <select value={tagType} onChange={(e) => setTagType(e.target.value)} className="h-11 rounded-lg border px-2 text-sm">
+                <select aria-label="Damage type" value={tagType} onChange={(e) => setTagType(e.target.value)} className="h-11 rounded-lg border px-2 text-sm">
                   {damageTypes.map((a) => <option key={a}>{a}</option>)}
                 </select>
                 <input value={tagNote} onChange={(e) => setTagNote(e.target.value)} placeholder="Note (optional)" className="h-11 rounded-lg border px-2 text-sm" />
@@ -477,53 +720,63 @@ function WizardInner({ mode, presetId }: { mode: "Check-out" | "Check-in"; prese
             </div>
           </div>
         )}
-        {step === 6 && (
+        {step === 7 && trailer && (
           <div>
-            <h2 className="text-xl font-semibold">Review & signature</h2>
+            <h2 className="text-xl font-semibold">Review & signatures</h2>
             <div className="mt-4 grid gap-4 sm:grid-cols-2">
-              <div className="rounded-lg bg-[#f7f9fa] p-4">
-                <p className="text-xs text-[#87949d]">Trailer</p>
-                <p className="mt-1 font-semibold">{trailer?.unit}</p>
-                <p className="mt-3 text-xs text-[#87949d]">Driver</p>
-                <p className="mt-1 font-semibold">{driverName(driverId)}</p>
+              <div className="rounded-lg bg-[#f7f9fa] p-4 text-sm">
+                <p className="text-xs text-[#87949d]">Trailer · driver</p>
+                <p className="mt-1 font-semibold">{trailer.unit} · {driverName(driverId)}</p>
+                <p className="mt-3 text-xs text-[#87949d]">Department · location</p>
+                <p className="mt-1 font-semibold">{department} · {location}</p>
                 <p className="mt-3 text-xs text-[#87949d]">Odometer</p>
                 <p className="mt-1 font-semibold">{Number(odometer).toLocaleString()}</p>
               </div>
-              <div className="rounded-lg bg-[#f7f9fa] p-4">
+              <div className="rounded-lg bg-[#f7f9fa] p-4 text-sm">
                 <p className="text-xs text-[#87949d]">Handoff</p>
-                <p className="mt-1 font-semibold">{mode} → {mode === "Check-out" ? "Checked Out" : "In Yard"}</p>
-                <p className="mt-3 text-xs text-[#87949d]">Photos · damage tags · checklist issues</p>
-                <p className="mt-1 font-semibold">{photos.length} · {damageTags.length} · {issues.length}</p>
+                <p className="mt-1 font-semibold">{mode} → {mode === "Check-out" ? "Checked Out (Open)" : "In Yard (Closed)"}</p>
+                <p className="mt-3 text-xs text-[#87949d]">Photos · videos · damage tags · checklist issues</p>
+                <p className="mt-1 font-semibold">{photos.length} · {clips.length} · {damageTags.length} · {issues.length}</p>
+                <p className="mt-3 text-xs text-[#87949d]">Damage</p>
+                <p className={`mt-1 font-semibold ${damageReported ? "text-red-600" : "text-green-700"}`}>{damageReported ? "Damage Reported" : "No Damage"}</p>
               </div>
             </div>
+            {mode === "Check-out" && (
+              <p className="mt-4 rounded-lg border p-3 text-sm">
+                <b>Rental:</b> {customerId === "__new" ? newCustomer : chosenCustomer?.name} · {money(Number(weeklyRent))}/week · {money(Number(tireRate))} per 1/32 tire · {money(Number(brakeRate))} per 1/8 brake
+              </p>
+            )}
             {mode === "Check-in" && (
               <div className="mt-6">
                 <h3 className="font-semibold">Comparison with check-out</h3>
-                <HandoffComparison current={{ tires, photos: draftPhotos, checklist, damageTags }} previous={previous} />
+                <HandoffComparison current={{ tires, brakes, photos: photos.map((p) => `${p.angle}|${p.src}`), checklist, damageTags }} previous={previous} />
+                {chargesPreview && (
+                  <div className="mt-6">
+                    <h3 className="mb-2 font-semibold">Charges summary (preview)</h3>
+                    <ChargesSummary charges={chargesPreview} />
+                    <p className="mt-2 text-xs text-[#87949d]">Staff can adjust or waive lines on the report page after saving.</p>
+                  </div>
+                )}
               </div>
             )}
             {!saved && (
-              <div className="mt-6">
-                <div className="mb-2 flex justify-between">
-                  <p className="text-sm font-semibold">Driver signature</p>
-                  <button onClick={clearCanvas} className="text-xs text-[#557087]">Clear</button>
-                </div>
-                <canvas
-                  ref={canvasRef}
-                  width={600}
-                  height={180}
-                  onPointerDown={penDown}
-                  onPointerMove={penMove}
-                  onPointerUp={penUp}
-                  onPointerCancel={penUp}
-                  className="h-40 w-full touch-none rounded-lg border bg-white"
-                />
+              <div className="mt-6 space-y-5">
+                <SignaturePad label="Driver signature" value={driverSig} onChange={setDriverSig} />
+                <label className="flex cursor-pointer items-start gap-3 rounded-lg border p-3 text-sm">
+                  <input type="checkbox" checked={esign} onChange={(e) => setEsign(e.target.checked)} className="mt-0.5 h-5 w-5" />
+                  <span>
+                    <b>eSign:</b> let the driver review and sign remotely instead. A share link is created when you save{driverSig ? " (the on-screen signature above is kept too)" : ""}.
+                  </span>
+                </label>
+                <SignaturePad label="Staff signature" value={staffSig} onChange={setStaffSig} />
               </div>
             )}
             {saved && (
-              <div className="mt-6 rounded-lg border border-green-200 bg-green-50 p-4">
-                <p className="font-semibold text-green-800">{saved.id} saved · {trailer?.unit} is now {mode === "Check-out" ? "Checked Out" : "In Yard"}</p>
-                {saved.status === "Pending review" && <p className="mt-1 text-sm text-amber-800">Issues were flagged, so this handoff is marked Pending review.</p>}
+              <div className="mt-6 space-y-2 rounded-lg border border-green-200 bg-green-50 p-4">
+                <p className="font-semibold text-green-800">{saved.id} saved · {trailer.unit} is now {mode === "Check-out" ? "Checked Out" : "In Yard"} · duration {fmtDuration(saved.durationSec)}</p>
+                <p className="text-sm text-green-900">{saved.geo ? `GPS captured: ${saved.geo.lat.toFixed(4)}, ${saved.geo.lng.toFixed(4)}` : "Location unavailable (permission denied or not supported)."}</p>
+                {saved.status === "Pending review" && <p className="text-sm text-amber-800">Damage was reported, so this handoff is marked Pending review.</p>}
+                {saved.esign && <p className="text-sm">eSign requested. Open the report and use the <b>eSign</b> button to copy the signing link.</p>}
               </div>
             )}
           </div>
@@ -540,7 +793,7 @@ function WizardInner({ mode, presetId }: { mode: "Check-out" | "Check-in"; prese
           ) : (
             <span />
           )}
-          {step < 6 ? (
+          {step < 7 ? (
             <button onClick={next} className={`${btn} bg-[#10243e] text-white`}>
               Next
               <ChevronRight size={16} />
@@ -549,11 +802,14 @@ function WizardInner({ mode, presetId }: { mode: "Check-out" | "Check-in"; prese
             <div className="flex flex-wrap gap-2">
               <button onClick={() => router.push(`/handoffs/${saved.id}`)} className={`${btn} border bg-white`}>View report</button>
               {mode === "Check-in" && (
-                damageId ? (
-                  <button onClick={() => router.push("/damages")} className={`${btn} border bg-white`}>{damageId} created · open</button>
-                ) : (
-                  <button onClick={makeDamage} className={`${btn} border border-red-200 bg-white text-red-700`}>Create damage report</button>
-                )
+                <>
+                  <button onClick={invoice} className={`${btn} border bg-white`}>Rental invoice</button>
+                  {damageId ? (
+                    <button onClick={() => router.push("/damages")} className={`${btn} border bg-white`}>{damageId} created · open</button>
+                  ) : (
+                    <button onClick={makeDamage} className={`${btn} border border-red-200 bg-white text-red-700`}>Create damage report</button>
+                  )}
+                </>
               )}
               <button onClick={download} className={`${btn} bg-[#10243e] text-white`}>
                 <Download size={16} />
@@ -561,7 +817,7 @@ function WizardInner({ mode, presetId }: { mode: "Check-out" | "Check-in"; prese
               </button>
             </div>
           ) : (
-            <button onClick={save} className={`${btn} bg-[#10243e] text-white`}>Save {mode}</button>
+            <button onClick={save} disabled={saving} className={`${btn} bg-[#10243e] text-white disabled:opacity-60`}>{saving ? "Saving…" : `Save ${mode}`}</button>
           )}
         </div>
       </div>

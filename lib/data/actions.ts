@@ -3,13 +3,13 @@ import type { AuditEvent } from "./types";
 import { getSession } from "./session";
 import { newId } from "./ids";
 
-export function audit(action: string, detail: string, href?: string) {
+export function audit(action: string, detail: string, href?: string, actor?: { id: string; name: string }) {
   const user = getSession();
   const event: AuditEvent = {
     company_id: user.company_id,
     id: newId("audit"),
-    userId: user.id,
-    userName: user.name,
+    userId: actor?.id ?? user.id,
+    userName: actor?.name ?? user.name,
     action,
     detail,
     href,

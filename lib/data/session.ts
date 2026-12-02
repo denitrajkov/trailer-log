@@ -1,7 +1,7 @@
 import type { DemoUser, UserRole } from "./types";
 import { users } from "./seed";
 
-export const SESSION_KEY = "trailerlog-demo-v1:session";
+export const SESSION_KEY = "trailerlog-demo-v2:session";
 
 export function getSessionOrNull(): DemoUser | null {
   if (typeof window === "undefined") return null;
@@ -29,6 +29,7 @@ const routeRoles: [string, UserRole[]][] = [
   ["/reports", ["Admin", "Dispatcher / Safety"]],
   ["/drivers", ["Admin", "Dispatcher / Safety"]],
   ["/qr-labels", ["Admin", "Dispatcher / Safety"]],
+  ["/customers", ["Admin", "Dispatcher / Safety"]],
 ];
 export function canAccess(role: UserRole, path: string) {
   const rule = routeRoles.find(([p]) => path === p || path.startsWith(`${p}/`));

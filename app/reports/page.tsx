@@ -5,6 +5,8 @@ import { data } from "@/lib/data/storage";
 import type { Handoff } from "@/lib/data/types";
 import { audit, toast } from "@/lib/data/actions";
 import { checklistIssues } from "@/lib/compare";
+import { money } from "@/lib/format";
+import { getSettings } from "@/lib/data/settings";
 import { Download, ChevronLeft, ChevronRight } from "lucide-react";
 import { useRouter } from "next/navigation";
 
@@ -30,6 +32,11 @@ export default function ReportsPage() {
   const [driver, setDriver] = useState("All");
   const [type, setType] = useState("All");
   const [status, setStatus] = useState("All");
+  const [department, setDepartment] = useState("All");
+  const [rentalState, setRentalState] = useState("All");
+  const [customer, setCustomer] = useState("All");
+  const [customers] = useState(() => data.customers());
+  const departments = getSettings().departments;
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
   const [page, setPage] = useState(1);
@@ -43,6 +50,9 @@ export default function ReportsPage() {
       (driver === "All" || h.driverId === driver) &&
       (type === "All" || h.type === type) &&
       (status === "All" || h.status === status) &&
+      (department === "All" || h.department === department) &&
+      (rentalState === "All" || h.state === rentalState) &&
+      (customer === "All" || h.rental?.customerId === customer) &&
       (!dateFrom || d >= new Date(`${dateFrom}T00:00:00`).getTime()) &&
       (!dateTo || d <= new Date(`${dateTo}T23:59:59`).getTime())
     );
@@ -50,12 +60,13 @@ export default function ReportsPage() {
   const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const current = Math.min(page, pages);
   const rows = filtered.slice((current - 1) * PAGE_SIZE, current * PAGE_SIZE);
+  const billed = filtered.reduce((sum, h) => sum + (h.charges?.total ?? 0), 0);
   const withIssues = filtered.filter((h) => checklistIssues(h.checklist).length || h.damageTags?.length).length;
 
   const exportCsv = () => {
     downloadCsv("trailerlog-handoffs.csv", [
-      ["Handoff", "Type", "Trailer", "Driver", "Date", "Status", "Odometer", "Destination", "Created by", "Checklist issues", "Damage tags"],
-      ...filtered.map((h) => [h.id, h.type, unit(h.trailerId), driverName(h.driverId), new Date(h.date).toISOString(), h.status, h.odometer ?? "", h.destination ?? "", h.createdBy ?? "", checklistIssues(h.checklist).length, (h.damageTags ?? []).join("; ")]),
+      ["Handoff", "Type", "Open/Closed", "Department", "Location", "Trailer", "Customer", "Driver", "Date", "Review status", "Duration (s)", "Odometer", "Destination", "Created by", "Checklist issues", "Damage tags", "Charges total"],
+      ...filtered.map((h) => [h.id, h.type, h.state ?? "", h.department ?? "", h.location ?? "", unit(h.trailerId), h.rental?.customerName ?? "", driverName(h.driverId), new Date(h.date).toISOString(), h.status, h.durationSec ?? "", h.odometer ?? "", h.destination ?? "", h.createdBy ?? "", checklistIssues(h.checklist).length, (h.damageTags ?? []).join("; "), h.charges ? h.charges.total : ""]),
     ]);
     audit("CSV report exported", `${filtered.length} handoff records`);
     toast(`Exported ${filtered.length} handoffs`);
@@ -93,7 +104,7 @@ export default function ReportsPage() {
           </button>
         </div>
       </div>
-      <div className="mt-6 grid gap-3 rounded-xl border bg-white p-4 sm:grid-cols-2 xl:grid-cols-6">
+      <div className="mt-6 grid gap-3 rounded-xl border bg-white p-4 sm:grid-cols-2 xl:grid-cols-5">
         <select aria-label="Trailer" value={trailer} onChange={(e) => reset(setTrailer)(e.target.value)} className={sel}>
           <option value="All">Trailer: All</option>
           {trailers.map((t) => (
@@ -120,12 +131,31 @@ export default function ReportsPage() {
           <option>Completed</option>
           <option>Pending review</option>
         </select>
+        <select aria-label="Department" value={department} onChange={(e) => reset(setDepartment)(e.target.value)} className={sel}>
+          <option value="All">Department: All</option>
+          {departments.map((d) => (
+            <option key={d}>{d}</option>
+          ))}
+        </select>
+        <select aria-label="Open or closed" value={rentalState} onChange={(e) => reset(setRentalState)(e.target.value)} className={sel}>
+          <option value="All">Open/Closed: All</option>
+          <option>Open</option>
+          <option>Closed</option>
+        </select>
+        <select aria-label="Customer" value={customer} onChange={(e) => reset(setCustomer)(e.target.value)} className={sel}>
+          <option value="All">Customer: All</option>
+          {customers.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.name}
+            </option>
+          ))}
+        </select>
         <input aria-label="Date from" type="date" value={dateFrom} onChange={(e) => reset(setDateFrom)(e.target.value)} className={sel} />
         <input aria-label="Date to" type="date" value={dateTo} onChange={(e) => reset(setDateTo)(e.target.value)} className={sel} />
       </div>
       <h2 className="mt-6 text-lg font-semibold text-[#10243e]">Handoffs</h2>
       <p className="mt-1 text-sm text-[#74828b]">
-        {filtered.length} handoff{filtered.length === 1 ? "" : "s"} · {withIssues} with issues or damage
+        {filtered.length} handoff{filtered.length === 1 ? "" : "s"} · {withIssues} with issues or damage · {money(billed)} billed on check-ins
       </p>
       <div className="mt-3 overflow-hidden rounded-xl border bg-white">
         {rows.length ? (
@@ -135,11 +165,14 @@ export default function ReportsPage() {
                 <tr>
                   <th className="px-5 py-3">Type</th>
                   <th>Trailer</th>
+                  <th>Customer</th>
                   <th>Driver</th>
                   <th>Date</th>
                   <th className="px-5">Status</th>
                   <th>Created by</th>
                   <th className="px-5">Issues</th>
+                  <th>Open/Closed</th>
+                  <th className="px-5 text-right">Charges</th>
                 </tr>
               </thead>
               <tbody>
@@ -147,11 +180,14 @@ export default function ReportsPage() {
                   <tr key={h.id} className="cursor-pointer border-b last:border-0 hover:bg-[#f8fafb]" onClick={() => router.push(`/handoffs/${h.id}`)}>
                     <td className="px-5 py-4 font-semibold">{h.type}</td>
                     <td>{unit(h.trailerId)}</td>
+                    <td>{h.rental?.customerName ?? "—"}</td>
                     <td>{driverName(h.driverId)}</td>
                     <td>{new Date(h.date).toLocaleDateString("en-US")}</td>
                     <td className="px-5">{h.status}</td>
                     <td>{h.createdBy || "—"}</td>
                     <td className="px-5">{checklistIssues(h.checklist).length + (h.damageTags?.length ?? 0)}</td>
+                    <td>{h.state ?? "—"}</td>
+                    <td className="px-5 text-right">{h.charges ? money(h.charges.total) : "—"}</td>
                   </tr>
                 ))}
               </tbody>

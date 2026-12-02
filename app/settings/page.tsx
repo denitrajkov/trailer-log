@@ -3,43 +3,105 @@ import { Shell } from "@/components/shell";
 import { useState } from "react";
 import { data, write } from "@/lib/data/storage";
 import type { DemoUser, UserRole } from "@/lib/data/types";
-import { getSettings, saveSettings } from "@/lib/data/settings";
+import { getSettings, saveSettings, type DemoSettings } from "@/lib/data/settings";
+import type { ChecklistItem } from "@/lib/data/defaults";
+import { DEFAULT_AGREEMENT, DEFAULT_CHECKLIST } from "@/lib/data/defaults";
 import { audit, toast } from "@/lib/data/actions";
 import { getSession, setSession } from "@/lib/data/session";
 import { initialsOf, newId } from "@/lib/data/ids";
 import { ConfirmDialog } from "@/components/confirm";
-import { Plus, Trash2, Pencil } from "lucide-react";
+import { Plus, Trash2, Pencil, ArrowUp, ArrowDown, X } from "lucide-react";
 import { useRouter } from "next/navigation";
+
+const field = "mt-1 h-10 w-full rounded-lg border px-3";
+const card = "rounded-xl border bg-white p-5";
+
+/** A list of strings with add / remove (departments, yards, photo angles). */
+function StringList({ title, items, onChange, placeholder, min = 1 }: { title: string; items: string[]; onChange: (v: string[]) => void; placeholder: string; min?: number }) {
+  const [text, setText] = useState("");
+  const add = () => {
+    const v = text.trim();
+    if (!v) return;
+    if (items.some((x) => x.toLowerCase() === v.toLowerCase())) return toast("That entry already exists", "error");
+    onChange([...items, v]);
+    setText("");
+  };
+  return (
+    <section className={card}>
+      <div className="flex justify-between">
+        <h2 className="font-semibold">{title}</h2>
+        <span className="text-xs text-[#87949d]">{items.length}</span>
+      </div>
+      <div className="mt-4 space-y-2">
+        {items.map((a, i) => (
+          <div key={a} className="flex h-10 items-center justify-between rounded-lg border px-3 text-sm">
+            <span>{a}</span>
+            <button aria-label={`Remove ${a}`} disabled={items.length <= min} onClick={() => onChange(items.filter((_, j) => j !== i))} className="text-red-500 disabled:opacity-30">
+              ×
+            </button>
+          </div>
+        ))}
+      </div>
+      <div className="mt-3 flex gap-2">
+        <input value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === "Enter" && add()} placeholder={placeholder} aria-label={`New ${title}`} className="h-10 flex-1 rounded-lg border px-3 text-sm" />
+        <button onClick={add} className="rounded-lg border px-3 text-sm">
+          Add
+        </button>
+      </div>
+    </section>
+  );
+}
 
 export default function SettingsPage() {
   const [users, setUsers] = useState<DemoUser[]>(() => data.users());
-  const [settings, setSettings] = useState(() => getSettings());
+  const [settings, setSettings] = useState<DemoSettings>(() => getSettings());
   const [remove, setRemove] = useState<DemoUser | null>(null);
   const [form, setForm] = useState<DemoUser | null | false>(false);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<UserRole>("Dispatcher / Safety");
-  const [newAngle, setNewAngle] = useState("");
   const [resetOpen, setResetOpen] = useState(false);
+  const [newItem, setNewItem] = useState("");
   const me = getSession();
   const router = useRouter();
+  const set = <K extends keyof DemoSettings>(k: K, v: DemoSettings[K]) => setSettings((s) => ({ ...s, [k]: v }));
+  const num = (k: keyof DemoSettings) => (e: React.ChangeEvent<HTMLInputElement>) => set(k, Number(e.target.value) as never);
 
   const save = () => {
     if (!settings.companyName.trim()) return toast("Company name is required", "error");
-    if (!(settings.greenThreshold > settings.amberThreshold && settings.amberThreshold >= 0)) return toast("Green threshold must be higher than amber, and amber 0 or more", "error");
+    if (!(settings.greenThreshold > settings.amberThreshold && settings.amberThreshold >= 0)) return toast("Tire: green threshold must be higher than amber, and amber 0 or more", "error");
+    if (!(settings.brakeGreen > settings.brakeAmber && settings.brakeAmber >= 0 && settings.brakeGreen <= 8)) return toast("Brake: green must be higher than amber (0 to 8)", "error");
     if (!settings.photoAngles.length) return toast("Keep at least one required photo angle", "error");
+    if (!settings.departments.includes(settings.defaultDepartment)) return toast("The default department must be in the list", "error");
+    if ([settings.weeklyRent, settings.tireRate, settings.brakeRate].some((n) => !(n >= 0))) return toast("Rental rates must be 0 or more", "error");
+    if (settings.checklist.some((i) => !i.label.trim() || !i.options.length || i.options.some((o) => !o.label.trim()))) return toast("Every checklist item needs a name and at least one answer option", "error");
+    if (!settings.agreementText.trim()) return toast("The agreement text cannot be empty", "error");
     if (saveSettings(settings)) {
-      audit("Settings updated", "Company, tread thresholds or photo angles changed");
+      audit("Settings updated", "Company, rental rates, thresholds, checklist or agreement changed");
       toast("Settings saved");
     }
   };
-  const addAngle = () => {
-    const a = newAngle.trim();
-    if (!a) return;
-    if (settings.photoAngles.some((x) => x.toLowerCase() === a.toLowerCase())) return toast("That angle already exists", "error");
-    setSettings({ ...settings, photoAngles: [...settings.photoAngles, a] });
-    setNewAngle("");
+
+  // checklist editor
+  const items = settings.checklist;
+  const setItems = (next: ChecklistItem[]) => set("checklist", next);
+  const patchItem = (i: number, p: Partial<ChecklistItem>) => setItems(items.map((x, j) => (j === i ? { ...x, ...p } : x)));
+  const move = (i: number, d: -1 | 1) => {
+    const j = i + d;
+    if (j < 0 || j >= items.length) return;
+    const next = [...items];
+    [next[i], next[j]] = [next[j], next[i]];
+    setItems(next);
   };
+  const addItem = () => {
+    const label = newItem.trim();
+    if (!label) return;
+    if (items.some((x) => x.label.toLowerCase() === label.toLowerCase())) return toast("An item with that name exists", "error");
+    setItems([...items, { id: newId("ci"), label, options: [{ label: "OK", issue: false }, { label: "Issue", issue: true }] }]);
+    setNewItem("");
+  };
+
+  // users
   const openForm = (u: DemoUser | null) => {
     setForm(u);
     setName(u?.name ?? "");
@@ -82,68 +144,166 @@ export default function SettingsPage() {
     data.reset();
     router.replace("/login");
   };
-  const field = "mt-1 h-10 w-full rounded-lg border px-3";
 
   return (
     <Shell>
-      <h1 className="text-[28px] font-semibold text-[#10243e]">Settings</h1>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-[28px] font-semibold text-[#10243e]">Settings</h1>
+        <button onClick={save} className="rounded-lg bg-[#10243e] px-5 py-2.5 text-sm font-semibold text-white">
+          Save settings
+        </button>
+      </div>
       <div className="mt-6 grid gap-5 xl:grid-cols-2">
-        <section className="rounded-xl border bg-white p-5">
-          <h2 className="font-semibold">Company profile & tread thresholds</h2>
+        <section className={card}>
+          <h2 className="font-semibold">Company profile (also used on invoices)</h2>
           <div className="mt-4 grid gap-3 sm:grid-cols-2">
             <label className="text-sm font-medium">
               Company name
-              <input value={settings.companyName} onChange={(e) => setSettings({ ...settings, companyName: e.target.value })} className={field} />
+              <input value={settings.companyName} onChange={(e) => set("companyName", e.target.value)} className={field} />
             </label>
             <label className="text-sm font-medium">
               Location
-              <input value={settings.location} onChange={(e) => setSettings({ ...settings, location: e.target.value })} className={field} />
+              <input value={settings.location} onChange={(e) => set("location", e.target.value)} className={field} />
+            </label>
+            <label className="text-sm font-medium sm:col-span-2">
+              Address
+              <input value={settings.address} onChange={(e) => set("address", e.target.value)} className={field} />
             </label>
             <label className="text-sm font-medium">
-              Green tread threshold (/32)
-              <input type="number" min="0" max="32" value={settings.greenThreshold} onChange={(e) => setSettings({ ...settings, greenThreshold: Number(e.target.value) })} className={field} />
+              Phone
+              <input value={settings.phone} onChange={(e) => set("phone", e.target.value)} className={field} />
             </label>
             <label className="text-sm font-medium">
-              Amber tread threshold (/32)
-              <input type="number" min="0" max="32" value={settings.amberThreshold} onChange={(e) => setSettings({ ...settings, amberThreshold: Number(e.target.value) })} className={field} />
+              Billing email
+              <input value={settings.email} onChange={(e) => set("email", e.target.value)} className={field} />
+            </label>
+            <label className="text-sm font-medium sm:col-span-2">
+              Invoice footer
+              <textarea value={settings.invoiceFooter} onChange={(e) => set("invoiceFooter", e.target.value)} className="mt-1 min-h-16 w-full rounded-lg border p-3 font-normal" />
             </label>
           </div>
-          <p className="mt-2 text-xs text-[#87949d]">
-            Tread at or above green is good, at or above amber is a warning, below amber is a low-tread alert.
-          </p>
         </section>
-        <section className="rounded-xl border bg-white p-5">
-          <div className="flex justify-between">
-            <h2 className="font-semibold">Required photo angles</h2>
-            <span className="text-xs text-[#87949d]">{settings.photoAngles.length} angles</span>
+        <section className={card}>
+          <h2 className="font-semibold">Default rental rates</h2>
+          <div className="mt-4 grid gap-3 sm:grid-cols-2">
+            <label className="text-sm font-medium">
+              Weekly rent ($)
+              <input type="number" min="0" step="0.01" value={settings.weeklyRent} onChange={num("weeklyRent")} className={field} />
+            </label>
+            <label className="text-sm font-medium">
+              Rent rounding
+              <select value={settings.rentRounding} onChange={(e) => set("rentRounding", e.target.value as DemoSettings["rentRounding"])} className={field}>
+                <option value="up">Round weeks up</option>
+                <option value="nearest">Round to nearest week</option>
+                <option value="exact">Prorate (exact weeks)</option>
+              </select>
+            </label>
+            <label className="text-sm font-medium">
+              Charge per 1/32 tire wear ($)
+              <input type="number" min="0" step="0.01" value={settings.tireRate} onChange={num("tireRate")} className={field} />
+            </label>
+            <label className="text-sm font-medium">
+              Charge per 1/8 brake wear ($)
+              <input type="number" min="0" step="0.01" value={settings.brakeRate} onChange={num("brakeRate")} className={field} />
+            </label>
           </div>
-          <div className="mt-4 space-y-2">
-            {settings.photoAngles.map((a, i) => (
-              <div key={a} className="flex h-10 items-center justify-between rounded-lg border px-3 text-sm">
-                <span>{a}</span>
-                <button aria-label={`Remove ${a}`} onClick={() => setSettings({ ...settings, photoAngles: settings.photoAngles.filter((_, j) => j !== i) })} className="text-red-500">
-                  ×
-                </button>
-              </div>
+          <p className="mt-2 text-xs text-[#87949d]">Used as the defaults on every new check-out; staff can edit them per rental.</p>
+          <h2 className="mt-6 font-semibold">Wear thresholds</h2>
+          <div className="mt-3 grid gap-3 sm:grid-cols-2">
+            <label className="text-sm font-medium">
+              Tire green ≥ (/32)
+              <input type="number" min="0" max="32" value={settings.greenThreshold} onChange={num("greenThreshold")} className={field} />
+            </label>
+            <label className="text-sm font-medium">
+              Tire amber ≥ (/32)
+              <input type="number" min="0" max="32" value={settings.amberThreshold} onChange={num("amberThreshold")} className={field} />
+            </label>
+            <label className="text-sm font-medium">
+              Brake green ≥ (/8)
+              <input type="number" min="0" max="8" value={settings.brakeGreen} onChange={num("brakeGreen")} className={field} />
+            </label>
+            <label className="text-sm font-medium">
+              Brake amber ≥ (/8)
+              <input type="number" min="0" max="8" value={settings.brakeAmber} onChange={num("brakeAmber")} className={field} />
+            </label>
+          </div>
+        </section>
+        <StringList title="Departments" items={settings.departments} onChange={(v) => set("departments", v)} placeholder="Add a department" />
+        <section className={card}>
+          <h2 className="font-semibold">Default department</h2>
+          <select value={settings.defaultDepartment} onChange={(e) => set("defaultDepartment", e.target.value)} className={field} aria-label="Default department">
+            {settings.departments.map((d) => (
+              <option key={d}>{d}</option>
             ))}
+          </select>
+          <div className="mt-6">
+            <StringList title="Yards (locations)" items={settings.yards} onChange={(v) => set("yards", v)} placeholder="Add a yard" />
           </div>
-          <div className="mt-3 flex gap-2">
-            <input
-              value={newAngle}
-              onChange={(e) => setNewAngle(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && addAngle()}
-              placeholder="Add an angle, e.g. Landing gear"
-              className="h-10 flex-1 rounded-lg border px-3 text-sm"
-            />
-            <button onClick={addAngle} className="rounded-lg border px-3 text-sm">
-              Add
+        </section>
+        <StringList title="Required photo angles" items={settings.photoAngles} onChange={(v) => set("photoAngles", v)} placeholder="Add an angle, e.g. Landing gear" />
+        <section className={card}>
+          <div className="flex items-center justify-between">
+            <h2 className="font-semibold">Rental agreement text</h2>
+            <button onClick={() => set("agreementText", DEFAULT_AGREEMENT)} className="text-xs text-[#557087] underline">
+              Restore default
             </button>
           </div>
+          <textarea value={settings.agreementText} onChange={(e) => set("agreementText", e.target.value)} aria-label="Agreement text" className="mt-3 min-h-40 w-full rounded-lg border p-3 text-sm" />
         </section>
       </div>
-      <button onClick={save} className="mt-5 rounded-lg bg-[#10243e] px-5 py-2.5 text-sm font-semibold text-white">
-        Save settings
-      </button>
+
+      <section className={`${card} mt-5`}>
+        <div className="flex items-center justify-between">
+          <div>
+            <h2 className="font-semibold">Inspection checklist</h2>
+            <p className="mt-1 text-xs text-[#87949d]">Reorder, rename, add or remove items and their answer options. Tick “issue” on answers that count as a problem.</p>
+          </div>
+          <button onClick={() => setItems(DEFAULT_CHECKLIST)} className="text-xs text-[#557087] underline">
+            Restore default
+          </button>
+        </div>
+        <div className="mt-4 space-y-3">
+          {items.map((it, i) => (
+            <div key={it.id} className="rounded-lg border p-3">
+              <div className="flex items-center gap-2">
+                <input value={it.label} aria-label={`Item ${i + 1} name`} onChange={(e) => patchItem(i, { label: e.target.value })} className="h-9 flex-1 rounded border px-2 text-sm font-medium" />
+                <button aria-label={`Move ${it.label} up`} disabled={i === 0} onClick={() => move(i, -1)} className="rounded p-1.5 hover:bg-[#edf3f8] disabled:opacity-30"><ArrowUp size={15} /></button>
+                <button aria-label={`Move ${it.label} down`} disabled={i === items.length - 1} onClick={() => move(i, 1)} className="rounded p-1.5 hover:bg-[#edf3f8] disabled:opacity-30"><ArrowDown size={15} /></button>
+                <button aria-label={`Remove ${it.label}`} onClick={() => setItems(items.filter((_, j) => j !== i))} className="rounded p-1.5 text-red-600 hover:bg-red-50"><Trash2 size={15} /></button>
+              </div>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {it.options.map((o, k) => (
+                  <span key={k} className="flex items-center gap-1 rounded-full border bg-[#fafbfc] py-1 pl-3 pr-2 text-xs">
+                    <input
+                      value={o.label}
+                      aria-label={`${it.label} option ${k + 1}`}
+                      onChange={(e) => patchItem(i, { options: it.options.map((x, j) => (j === k ? { ...x, label: e.target.value } : x)) })}
+                      className="w-32 bg-transparent outline-none"
+                    />
+                    <label className="flex items-center gap-1 text-[#b44b4b]">
+                      <input type="checkbox" checked={o.issue} onChange={(e) => patchItem(i, { options: it.options.map((x, j) => (j === k ? { ...x, issue: e.target.checked } : x)) })} />
+                      issue
+                    </label>
+                    <button aria-label={`Remove option ${o.label}`} disabled={it.options.length <= 1} onClick={() => patchItem(i, { options: it.options.filter((_, j) => j !== k) })} className="disabled:opacity-30">
+                      <X size={12} />
+                    </button>
+                  </span>
+                ))}
+                <button onClick={() => patchItem(i, { options: [...it.options, { label: "New answer", issue: false }] })} className="rounded-full border border-dashed px-3 py-1 text-xs text-[#557087]">
+                  + answer
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+        <div className="mt-3 flex gap-2">
+          <input value={newItem} onChange={(e) => setNewItem(e.target.value)} onKeyDown={(e) => e.key === "Enter" && addItem()} placeholder="New checklist item" aria-label="New checklist item" className="h-10 flex-1 rounded-lg border px-3 text-sm" />
+          <button onClick={addItem} className="rounded-lg border px-4 text-sm">
+            Add item
+          </button>
+        </div>
+      </section>
+
       <section className="mt-5 rounded-xl border bg-white">
         <div className="flex items-center justify-between border-b p-5">
           <div>
@@ -179,7 +339,7 @@ export default function SettingsPage() {
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <h2 className="font-semibold text-[#8b3f3f]">Reset demo data</h2>
-            <p className="mt-1 text-sm text-[#87949d]">Restore all seeded trailers, drivers, reports, users and settings, and sign out.</p>
+            <p className="mt-1 text-sm text-[#87949d]">Restore all seeded trailers, rentals, customers, reports, users and settings, and sign out.</p>
           </div>
           <button onClick={() => setResetOpen(true)} className="rounded-lg border border-red-200 px-4 py-2 text-sm font-semibold text-red-700">
             Reset demo data

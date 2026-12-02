@@ -2,17 +2,26 @@
 import { useState } from "react";
 import { Shell } from "@/components/shell";
 import { HandoffComparison } from "@/components/handoff-comparison";
-import { useParams, useRouter } from "next/navigation";
-import { data } from "@/lib/data/storage";
-import type { Handoff } from "@/lib/data/types";
-import { audit, toast } from "@/lib/data/actions";
-import { getSettings, treadClasses, treadLevel } from "@/lib/data/settings";
-import { canManage, getSession } from "@/lib/data/session";
-import { checklistIssues, findMatchingCheckout, groupPhotos } from "@/lib/compare";
-import { downloadHandoffPdf } from "@/lib/pdf";
-import { createDamageFromHandoff } from "@/lib/damage";
 import { Lightbox } from "@/components/lightbox";
-import { ArrowLeft, Download, Printer, Camera, CheckCircle2, TriangleAlert } from "lucide-react";
+import { GeoMap } from "@/components/geo-map";
+import { VideoPlayer } from "@/components/video-player";
+import { TrailerDiagram } from "@/components/trailer-diagram";
+import { ChargesSummary } from "@/components/charges-summary";
+import { useParams, useRouter } from "next/navigation";
+import { data, write } from "@/lib/data/storage";
+import type { ChargeLine, Handoff } from "@/lib/data/types";
+import { audit, toast } from "@/lib/data/actions";
+import { brakeLevel, getSettings, treadClasses, treadLevel } from "@/lib/data/settings";
+import { canManage, getSession } from "@/lib/data/session";
+import { newId } from "@/lib/data/ids";
+import { checklistIssues, findMatchingCheckout, groupPhotos } from "@/lib/compare";
+import { downloadHandoffPdf, downloadInvoicePdf } from "@/lib/pdf";
+import { downloadMediaZip } from "@/lib/zip";
+import { createDamageFromHandoff } from "@/lib/damage";
+import { sumCharges } from "@/lib/charges";
+import { fmtDateTime, fmtDuration, money } from "@/lib/format";
+import { lpLabel } from "@/lib/states";
+import { ArrowLeft, Download, Printer, Camera, CheckCircle2, TriangleAlert, Share2, PenLine, MessageSquare, History, FileText, FileArchive, X } from "lucide-react";
 
 export default function HandoffDetailPage() {
   return (
@@ -22,34 +31,76 @@ export default function HandoffDetailPage() {
   );
 }
 
+type Panel = "comments" | "activity" | null;
+type Edit = { line: ChargeLine; mode: "adjust" | "waive" } | { add: true } | null;
+
 /** Rendered only once the shell has mounted (reads the URL param and localStorage). */
 function HandoffDetailPageBody() {
   const router = useRouter();
   const { id } = useParams<{ id: string }>();
   const [handoff, setHandoff] = useState<Handoff | null>(() => data.handoffs().find((h) => h.id === id) || null);
   const [zoom, setZoom] = useState<{ src: string; label: string } | null>(null);
+  const [panel, setPanel] = useState<Panel>(null);
+  const [esignOpen, setEsignOpen] = useState(false);
+  const [edit, setEdit] = useState<Edit>(null);
+  const [editAmount, setEditAmount] = useState("");
+  const [editReason, setEditReason] = useState("");
+  const [editLabel, setEditLabel] = useState("");
+  const [comment, setComment] = useState("");
+  const [zipping, setZipping] = useState(false);
   const settings = getSettings();
+  const session = getSession();
+  const manager = canManage(session.role);
+
   if (!handoff)
     return (
-      <>
-        <div className="rounded-xl border bg-white p-12 text-center">
-          <p className="font-semibold">Handoff not found</p>
-          <button onClick={() => router.push("/reports")} className="mt-4 text-sm text-[#557087]">
-            Back to Reports
-          </button>
-        </div>
-      </>
+      <div className="rounded-xl border bg-white p-12 text-center">
+        <p className="font-semibold">Handoff not found</p>
+        <button onClick={() => router.push("/reports")} className="mt-4 text-sm text-[#557087]">
+          Back to Reports
+        </button>
+      </div>
     );
+
   const trailer = data.trailers().find((t) => t.id === handoff.trailerId);
   const driver = data.drivers().find((d) => d.id === handoff.driverId);
+  const customer = data.customers().find((c) => c.id === handoff.rental?.customerId);
+  const href = `/handoffs/${handoff.id}`;
   const issues = checklistIssues(handoff.checklist).length;
   const groups = groupPhotos(handoff.photos);
+  const photoCount = Object.values(groups).flat().length;
+  const gauges = (handoff.tires ?? []).filter((t) => t.gauge);
   const previous = handoff.type === "Check-in" ? findMatchingCheckout(data.handoffs(), handoff.trailerId, handoff.date, handoff.id) : undefined;
-  const canReport = canManage(getSession().role) || handoff.createdBy === getSession().name;
+  const checkout = handoff.type === "Check-in" ? (data.handoffs().find((h) => h.id === handoff.linkedId) ?? previous) : handoff;
+  const canReport = manager || handoff.createdBy === session.name;
+  const comments = handoff.comments ?? [];
+  const activity = [
+    ...data.audit().filter((e) => e.href === href),
+    { id: "created", userName: handoff.createdBy ?? "—", action: `${handoff.type} created`, detail: `${trailer?.unit ?? handoff.trailerId} · ${fmtDuration(handoff.durationSec)}`, timestamp: fmtDateTime(handoff.date) },
+  ];
+  const signLink = typeof window !== "undefined" && handoff.esign ? `${window.location.origin}/sign/${handoff.id}?t=${handoff.esign.token}` : "";
 
+  const save = (next: Handoff) => {
+    if (!write("handoffs", data.handoffs().map((h) => (h.id === next.id ? next : h)))) return false;
+    setHandoff(next);
+    return true;
+  };
   const download = () => {
-    downloadHandoffPdf({ handoff, trailer, driverName: driver?.name || handoff.driverId, companyName: settings.companyName, previous });
-    audit("PDF report downloaded", `${handoff.id} · ${trailer?.unit ?? handoff.trailerId}`, `/handoffs/${handoff.id}`);
+    downloadHandoffPdf({ handoff, trailer, driverName: driver?.name || handoff.driverId, settings, previous });
+    audit("PDF report downloaded", `${handoff.id} · ${trailer?.unit ?? handoff.trailerId}`, href);
+  };
+  const invoice = () => {
+    downloadInvoicePdf({ handoff, trailer, customer, settings, checkout });
+    audit("Invoice downloaded", `${handoff.id} · ${trailer?.unit ?? handoff.trailerId}`, href);
+  };
+  const share = async () => {
+    const link = `${window.location.origin}${href}`;
+    try {
+      await navigator.clipboard.writeText(link);
+      toast("Report link copied");
+    } catch {
+      toast(link, "info");
+    }
   };
   const makeDamage = () => {
     const r = createDamageFromHandoff(handoff);
@@ -57,6 +108,82 @@ function HandoffDetailPageBody() {
     setHandoff({ ...handoff, damageReportId: r.id });
     toast(`Damage report ${r.id} created`);
   };
+  const requestEsign = () => {
+    if (!handoff.esign) {
+      const next = { ...handoff, esign: { token: newId("tok"), requestedAt: new Date().toISOString(), requestedBy: session.name } };
+      if (!save(next)) return;
+      audit("eSign requested", `${handoff.id}`, href);
+    }
+    setEsignOpen(true);
+  };
+  const addComment = () => {
+    if (!comment.trim()) return;
+    if (save({ ...handoff, comments: [...comments, { id: newId("cm"), author: session.name, at: new Date().toISOString(), text: comment.trim() }] })) {
+      audit("Comment added", `${handoff.id}: ${comment.trim().slice(0, 60)}`, href);
+      setComment("");
+    }
+  };
+  const media = async () => {
+    setZipping(true);
+    const n = await downloadMediaZip(handoff).catch(() => 0);
+    setZipping(false);
+    if (n) {
+      audit("Media downloaded", `${handoff.id} · ${n} files`, href);
+      toast(`Downloaded ${n} media files`);
+    } else toast("No media to download", "error");
+  };
+
+  // charges editing
+  const withCharges = (lines: ChargeLine[], action: string, detail: string) => {
+    if (!handoff.charges) return;
+    if (save({ ...handoff, charges: { ...handoff.charges, lines, total: sumCharges(lines) } })) {
+      audit(action, `${handoff.id} · ${detail}`, href);
+      toast("Charges updated");
+    }
+  };
+  const startEdit = (line: ChargeLine, mode: "adjust" | "waive" | "restore") => {
+    if (mode === "restore") return withCharges(handoff.charges!.lines.map((l) => (l.id === line.id ? { ...l, waived: false } : l)), "Charge restored", line.label);
+    setEdit({ line, mode });
+    setEditAmount(String(line.amount));
+    setEditReason("");
+  };
+  const applyEdit = () => {
+    if (!edit || !handoff.charges) return;
+    if ("add" in edit) {
+      const amount = Number(editAmount);
+      if (!editLabel.trim() || !Number.isFinite(amount) || amount < 0) return toast("Enter a description and an amount of 0 or more", "error");
+      if (!editReason.trim()) return toast("A reason is required", "error");
+      const line: ChargeLine = { id: newId("other"), kind: "other", label: editLabel.trim(), qty: 1, unit: "each", rate: amount, amount, reason: editReason.trim() };
+      withCharges([...handoff.charges.lines, line], "Charge added", `${line.label} ${money(amount)} — ${line.reason}`);
+    } else {
+      if (!editReason.trim()) return toast("A reason is required", "error");
+      const { line, mode } = edit;
+      if (mode === "waive") withCharges(handoff.charges.lines.map((l) => (l.id === line.id ? { ...l, waived: true, reason: editReason.trim() } : l)), "Charge waived", `${line.label} — ${editReason.trim()}`);
+      else {
+        const amount = Number(editAmount);
+        if (!Number.isFinite(amount) || amount < 0) return toast("Enter an amount of 0 or more", "error");
+        withCharges(handoff.charges.lines.map((l) => (l.id === line.id ? { ...l, amount, adjustedFrom: l.adjustedFrom ?? l.amount, reason: editReason.trim() } : l)), "Charge adjusted", `${line.label} ${money(line.amount)} → ${money(amount)} — ${editReason.trim()}`);
+      }
+    }
+    setEdit(null);
+    setEditLabel("");
+  };
+  const refreshDamage = () => {
+    if (!handoff.charges) return;
+    const linked = data.damages().filter((d) => d.handoffId && [handoff.id, handoff.linkedId].includes(d.handoffId));
+    const kept = handoff.charges.lines.filter((l) => l.kind !== "damage");
+    const lines = [...kept, ...linked.map((d): ChargeLine => ({ id: `damage-${d.id}`, kind: "damage", label: `Damage ${d.id}: ${d.title}`, qty: 1, unit: "report", rate: d.cost, amount: d.cost }))];
+    withCharges(lines, "Damage charges refreshed", `${linked.length} damage report(s)`);
+  };
+
+  const card = "rounded-xl border bg-white p-5";
+  const kv = (k: string, v: React.ReactNode) => (
+    <div key={k}>
+      <p className="text-xs text-[#929da4]">{k}</p>
+      <div className="mt-1 break-words text-sm font-semibold">{v}</div>
+    </div>
+  );
+  const barBtn = "flex items-center gap-2 rounded-lg border bg-white px-3 py-2 text-sm hover:bg-[#f7f9fa]";
 
   return (
     <>
@@ -66,162 +193,364 @@ function HandoffDetailPageBody() {
           Back
         </button>
         <div className="flex flex-wrap gap-2">
+          <button onClick={share} className={barBtn}><Share2 size={15} />Share</button>
+          <button onClick={download} className="flex items-center gap-2 rounded-lg bg-[#10243e] px-4 py-2 text-sm font-semibold text-white"><Download size={15} />Download PDF</button>
+          {handoff.type === "Check-in" && <button onClick={invoice} className={barBtn}><FileText size={15} />Invoice</button>}
+          {manager && <button onClick={requestEsign} className={barBtn}><PenLine size={15} />eSign{handoff.esign && !handoff.esign.signedAt ? " (pending)" : handoff.esign?.signedAt ? " (signed)" : ""}</button>}
+          <button onClick={() => setPanel(panel === "comments" ? null : "comments")} className={`${barBtn} ${panel === "comments" ? "border-[#10243e]" : ""}`}><MessageSquare size={15} />Comments ({comments.length})</button>
+          <button onClick={() => setPanel(panel === "activity" ? null : "activity")} className={`${barBtn} ${panel === "activity" ? "border-[#10243e]" : ""}`}><History size={15} />Activity log</button>
+          <button onClick={() => window.print()} className={barBtn}><Printer size={15} />Print</button>
           {handoff.type === "Check-in" && canReport && (
             handoff.damageReportId ? (
-              <button onClick={() => router.push("/damages")} className="rounded-lg border bg-white px-3 py-2 text-sm">
-                {handoff.damageReportId} · open damage report
-              </button>
+              <button onClick={() => router.push("/damages")} className={barBtn}>{handoff.damageReportId} · damage report</button>
             ) : (
-              <button onClick={makeDamage} className="flex items-center gap-2 rounded-lg border border-red-200 bg-white px-3 py-2 text-sm text-red-700">
-                <TriangleAlert size={15} />
-                Create damage report
-              </button>
+              <button onClick={makeDamage} className={`${barBtn} border-red-200 text-red-700`}><TriangleAlert size={15} />Create damage report</button>
             )
           )}
-          <button onClick={() => window.print()} className="flex items-center gap-2 rounded-lg border bg-white px-3 py-2 text-sm">
-            <Printer size={15} />
-            Print
-          </button>
-          <button onClick={download} className="flex items-center gap-2 rounded-lg bg-[#10243e] px-4 py-2 text-sm font-semibold text-white">
-            <Download size={15} />
-            Download PDF
-          </button>
         </div>
       </div>
-      <div className="rounded-xl border bg-white p-5 sm:p-7 print:border-0">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div>
-            <p className="text-xs font-semibold text-[#87949d]">HANDOFF · {handoff.id}</p>
-            <h1 className="mt-1 text-[28px] font-semibold text-[#10243e]">{handoff.type} report</h1>
-            <p className="mt-1 text-sm text-[#87949d]">{new Date(handoff.date).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })}</p>
-          </div>
+
+      <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <p className="text-xs font-semibold text-[#87949d]">INSPECTION · {handoff.id}</p>
+          <h1 className="mt-1 text-[28px] font-semibold text-[#10243e]">{handoff.type} report · {trailer?.unit ?? handoff.trailerId}</h1>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <span className={`rounded-full px-3 py-1 text-xs font-semibold ${handoff.state === "Open" ? "bg-blue-50 text-blue-700" : "bg-[#edf0f2] text-[#52616b]"}`}>{handoff.state ?? "—"}</span>
+          <span className={`rounded-full px-3 py-1 text-xs font-semibold ${handoff.damageReported ? "bg-red-50 text-red-700" : "bg-green-50 text-green-700"}`}>{handoff.damageReported ? "Damage Reported" : "No Damage"}</span>
           <span className={`rounded-full px-3 py-1 text-xs font-semibold ${handoff.status === "Completed" ? "bg-green-50 text-green-700" : "bg-amber-50 text-amber-700"}`}>{handoff.status}</span>
         </div>
-        <div className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <button onClick={() => router.push(`/trailers/${handoff.trailerId}`)} className="rounded-lg bg-[#f7f9fa] p-4 text-left">
-            <p className="text-xs text-[#87949d]">Trailer</p>
-            <p className="mt-1 font-semibold">{trailer?.unit || handoff.trailerId}</p>
-          </button>
-          <div className="rounded-lg bg-[#f7f9fa] p-4">
-            <p className="text-xs text-[#87949d]">Driver</p>
-            <p className="mt-1 font-semibold">{driver?.name || handoff.driverId}</p>
-          </div>
-          <div className="rounded-lg bg-[#f7f9fa] p-4">
-            <p className="text-xs text-[#87949d]">Odometer / hub</p>
-            <p className="mt-1 font-semibold">{handoff.odometer?.toLocaleString() || "—"}</p>
-          </div>
-          <div className="rounded-lg bg-[#f7f9fa] p-4">
-            <p className="text-xs text-[#87949d]">Recorded by</p>
-            <p className="mt-1 font-semibold">{handoff.createdBy || "—"}</p>
+      </div>
+
+      <div className="grid gap-5 xl:grid-cols-[1.35fr_1fr]">
+        <div className="space-y-5">
+          <section className={card}>
+            <h2 className="font-semibold">General info</h2>
+            <div className="mt-4 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+              {kv("Department", handoff.department ?? "—")}
+              {kv("Type · status", `${handoff.type === "Check-out" ? "Checkout" : "Check-in"} · ${handoff.state ?? "—"}`)}
+              {kv("Location", handoff.location ?? "—")}
+              {kv("User", handoff.createdBy ?? "—")}
+              {kv("Created at", fmtDateTime(handoff.date))}
+              {kv("Duration", fmtDuration(handoff.durationSec))}
+              {kv("Damage", handoff.damageReported ? "Damage Reported" : "No Damage")}
+              {kv("Trailer", <button onClick={() => router.push(`/trailers/${handoff.trailerId}`)} className="underline">{trailer?.unit ?? handoff.trailerId}</button>)}
+              {kv("Driver", driver?.name || handoff.driverId)}
+              {kv("Odometer / hub", handoff.odometer?.toLocaleString() ?? "—")}
+              {kv("Destination", handoff.destination || "—")}
+              {kv("Linked", handoff.linkedId ? <button onClick={() => router.push(`/handoffs/${handoff.linkedId}`)} className="underline">{handoff.linkedId}</button> : "—")}
+            </div>
+            <div className="mt-5">
+              <p className="text-xs text-[#929da4]">Geographic location</p>
+              {handoff.geo ? (
+                <>
+                  <p className="mb-2 mt-1 text-sm font-semibold">{handoff.geo.lat.toFixed(5)}, {handoff.geo.lng.toFixed(5)}{handoff.geo.accuracy ? ` (±${Math.round(handoff.geo.accuracy)} m)` : ""}</p>
+                  <GeoMap lat={handoff.geo.lat} lng={handoff.geo.lng} />
+                </>
+              ) : (
+                <p className="mt-1 text-sm font-semibold text-[#87949d]">Location unavailable</p>
+              )}
+            </div>
+          </section>
+
+          {handoff.rental && (
+            <section className={card}>
+              <h2 className="font-semibold">Rental</h2>
+              <div className="mt-4 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+                {kv("Date of rent", handoff.rental.dateOfRent)}
+                {kv("Customer", handoff.rental.customerName)}
+                {kv("Driver name", handoff.rental.driverName)}
+                {kv("Driver truck #", handoff.rental.driverTruck || "—")}
+                {kv("Unit #", handoff.rental.unit)}
+                {kv("VIN", handoff.rental.vin)}
+                {kv("Year", handoff.rental.year)}
+                {kv("Make", handoff.rental.make)}
+                {kv("LP #", lpLabel(handoff.rental.plate, handoff.rental.plateState))}
+                {kv("Weekly rent", money(handoff.rental.weeklyRent))}
+                {kv("Per 1/32 tire wear", money(handoff.rental.tireRate))}
+                {kv("Per 1/8 brake wear", money(handoff.rental.brakeRate))}
+              </div>
+            </section>
+          )}
+
+          {handoff.type === "Check-in" && (
+            <section className={card}>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="font-semibold">Charges summary</h2>
+                {manager && handoff.charges && (
+                  <div className="flex gap-2 text-sm print:hidden">
+                    <button onClick={refreshDamage} className="rounded-lg border px-3 py-1.5">Refresh damage charges</button>
+                    <button onClick={() => { setEdit({ add: true }); setEditAmount(""); setEditReason(""); setEditLabel(""); }} className="rounded-lg border px-3 py-1.5">Add line</button>
+                  </div>
+                )}
+              </div>
+              {handoff.charges ? (
+                <div className="mt-3">
+                  <ChargesSummary charges={handoff.charges} onEdit={manager ? startEdit : undefined} />
+                  {!manager && <p className="mt-2 text-xs text-[#87949d]">Only dispatchers and admins can adjust or waive charges.</p>}
+                </div>
+              ) : (
+                <p className="mt-3 text-sm text-[#87949d]">No charges were calculated because no open rental check-out was found.</p>
+              )}
+            </section>
+          )}
+
+          <section className={card}>
+            <h2 className="font-semibold">Tires & brakes</h2>
+            <div className="mt-3">
+              <TrailerDiagram tires={handoff.tires ?? []} brakes={handoff.brakes} settings={settings} />
+            </div>
+            <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
+              {(handoff.tires ?? []).map((t) => (
+                <div key={t.position} className={`rounded-lg border p-3 text-center ${treadClasses[treadLevel(t.tread, settings)]}`}>
+                  <p className="text-[10px] font-semibold">{t.position} · {t.brand}</p>
+                  <p className="mt-1 text-xl font-bold">{t.tread}<span className="text-[10px] font-normal">/32</span></p>
+                  {t.gauge && (
+                    <button onClick={() => setZoom({ src: t.gauge!, label: `${t.position} gauge photo · ${t.tread}/32` })} aria-label={`${t.position} gauge photo`} className="mt-1">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={t.gauge} alt={`${t.position} gauge`} className="mx-auto h-10 w-14 rounded object-cover" />
+                    </button>
+                  )}
+                </div>
+              ))}
+              {!handoff.tires?.length && <p className="text-sm text-[#87949d]">No tire readings recorded</p>}
+            </div>
+            {!!handoff.brakes?.length && (
+              <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+                {handoff.brakes.map((b) => (
+                  <div key={b.position} className={`rounded-lg border p-3 text-center ${treadClasses[brakeLevel(b.lining, settings)]}`}>
+                    <p className="text-[10px] font-semibold">Brake {b.position}</p>
+                    <p className="mt-1 text-xl font-bold">{b.lining}<span className="text-[10px] font-normal">/8</span></p>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+
+          <section className={card}>
+            <div className="flex items-center justify-between">
+              <h2 className="font-semibold">Checklist</h2>
+              <span className={`text-xs font-semibold ${issues ? "text-red-600" : "text-green-700"}`}>{issues} issue{issues === 1 ? "" : "s"}</span>
+            </div>
+            <div className="mt-3 overflow-hidden rounded-lg border">
+              {Object.entries(handoff.checklist || {}).map(([item, v]) => (
+                <div key={item} className={`grid gap-2 border-b px-4 py-3 last:border-0 sm:grid-cols-[170px_190px_1fr] ${v.ok ? "" : "bg-red-50/60"}`}>
+                  <span className="font-medium">{item}</span>
+                  <span className={`flex items-center gap-1 text-sm font-semibold ${v.ok ? "text-green-700" : "text-red-700"}`}>
+                    {v.ok ? <CheckCircle2 size={14} /> : <TriangleAlert size={14} />}
+                    {v.value ?? (v.ok ? "OK" : "Issue")}
+                  </span>
+                  <span className="text-sm text-[#74828b]">{v.note || "No note"}</span>
+                </div>
+              ))}
+              {!Object.keys(handoff.checklist || {}).length && <p className="p-5 text-sm text-[#87949d]">No checklist items recorded</p>}
+            </div>
+            {!!handoff.damageTags?.length && (
+              <div className="mt-4 flex flex-wrap gap-2">
+                {handoff.damageTags.map((tag, i) => (
+                  <span key={i} className="rounded-full bg-red-50 px-3 py-1 text-xs font-semibold text-red-700">{tag}</span>
+                ))}
+              </div>
+            )}
+          </section>
+
+          <section className={card}>
+            <h2 className="font-semibold">Agreement & signatures</h2>
+            <p className="mt-3 rounded-lg bg-[#fafbfc] p-3 text-xs leading-5">{handoff.agreementText ?? settings.agreementText}</p>
+            <p className="mt-2 text-sm">Agreed: <b>{handoff.agreed ? "Yes" : "No"}</b></p>
+            <div className="mt-4 grid gap-4 sm:grid-cols-2">
+              {(
+                [
+                  ["Driver signature", handoff.signature],
+                  ["Staff signature", handoff.staffSignature],
+                ] as const
+              ).map(([label, src]) => (
+                <div key={label} className="rounded-lg border p-3">
+                  <p className="text-xs text-[#929da4]">{label}</p>
+                  {src ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={src} alt={label} className="mt-1 h-24 w-full object-contain" />
+                  ) : (
+                    <p className="mt-3 text-sm text-[#87949d]">{label === "Driver signature" && handoff.esign && !handoff.esign.signedAt ? "Pending eSign" : "Not signed"}</p>
+                  )}
+                </div>
+              ))}
+            </div>
+            {handoff.esign && (
+              <p className="mt-3 text-xs text-[#87949d]">
+                eSign requested by {handoff.esign.requestedBy} on {fmtDateTime(handoff.esign.requestedAt)} · {handoff.esign.signedAt ? `signed ${fmtDateTime(handoff.esign.signedAt)}` : "waiting for the driver"}
+              </p>
+            )}
+          </section>
+
+          {handoff.type === "Check-in" && (
+            <section className={card}>
+              <h2 className="font-semibold">Check-in comparison</h2>
+              <HandoffComparison current={handoff} previous={previous} />
+            </section>
+          )}
+        </div>
+
+        <div className="space-y-5">
+          {panel === "comments" && (
+            <section className={card} aria-label="Comments">
+              <div className="flex items-center justify-between">
+                <h2 className="font-semibold">Comments ({comments.length})</h2>
+                <button aria-label="Close comments" onClick={() => setPanel(null)}><X size={16} /></button>
+              </div>
+              <div className="mt-3 space-y-3">
+                {comments.map((c) => (
+                  <div key={c.id} className="rounded-lg bg-[#f7f9fa] p-3">
+                    <p className="text-xs text-[#87949d]"><b className="text-[#172b3a]">{c.author}</b> · {fmtDateTime(c.at)}</p>
+                    <p className="mt-1 text-sm">{c.text}</p>
+                  </div>
+                ))}
+                {!comments.length && <p className="text-sm text-[#87949d]">No comments yet.</p>}
+              </div>
+              <textarea value={comment} onChange={(e) => setComment(e.target.value)} placeholder="Write a comment…" aria-label="New comment" className="mt-3 min-h-20 w-full rounded-lg border p-3 text-sm" />
+              <button onClick={addComment} className="mt-2 rounded-lg bg-[#10243e] px-4 py-2 text-sm font-semibold text-white">Add comment</button>
+            </section>
+          )}
+          {panel === "activity" && (
+            <section className={card} aria-label="Activity log">
+              <div className="flex items-center justify-between">
+                <h2 className="font-semibold">Activity log</h2>
+                <button aria-label="Close activity log" onClick={() => setPanel(null)}><X size={16} /></button>
+              </div>
+              <div className="mt-3 space-y-2">
+                {activity.map((e) => (
+                  <div key={e.id} className="border-b pb-2 text-sm last:border-0">
+                    <p className="font-semibold">{e.action}</p>
+                    <p className="text-xs text-[#87949d]">{e.userName} · {e.timestamp}</p>
+                    <p className="text-xs text-[#74828b]">{e.detail}</p>
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
+          <section className={card}>
+            <div className="flex items-center justify-between">
+              <h2 className="font-semibold">Media ({photoCount + gauges.length})</h2>
+              <button onClick={media} disabled={zipping || (!photoCount && !gauges.length && !handoff.videos?.length)} className="flex items-center gap-2 rounded-lg border px-3 py-1.5 text-sm disabled:opacity-40 print:hidden">
+                <FileArchive size={14} />
+                {zipping ? "Preparing…" : "Download media (ZIP)"}
+              </button>
+            </div>
+            {photoCount ? (
+              <div className="mt-3 space-y-4">
+                {Object.entries(groups).map(([angle, srcs]) => (
+                  <div key={angle}>
+                    <p className="mb-1 text-xs font-semibold text-[#74828b]">{angle}</p>
+                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                      {srcs.map((src, i) => (
+                        <button key={i} onClick={() => setZoom({ src, label: angle })} aria-label={`Enlarge ${angle} photo`} className="overflow-hidden rounded-lg border">
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img src={src} alt={`${angle} photo`} className="h-24 w-full object-cover" />
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="mt-3 grid h-28 place-items-center rounded-lg border border-dashed bg-[#fafbfc] text-[#87949d]">
+                <div className="text-center">
+                  <Camera className="mx-auto" />
+                  <p className="mt-2 text-sm">No photos recorded</p>
+                </div>
+              </div>
+            )}
+            {!!gauges.length && (
+              <div className="mt-4">
+                <p className="mb-1 text-xs font-semibold text-[#74828b]">Tire gauge photos</p>
+                <div className="grid grid-cols-3 gap-2">
+                  {gauges.map((t) => (
+                    <button key={t.position} onClick={() => setZoom({ src: t.gauge!, label: `${t.position} gauge · ${t.tread}/32` })} className="relative overflow-hidden rounded-lg border">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={t.gauge} alt={`${t.position} gauge`} className="h-20 w-full object-cover" />
+                      <span className="absolute bottom-0 left-0 bg-white/90 px-1.5 text-[10px] font-semibold">{t.position} · {t.tread}/32</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </section>
+
+          <section className={card}>
+            <h2 className="font-semibold">Videos ({handoff.videos?.length ?? 0})</h2>
+            {handoff.videos?.length ? (
+              <div className="mt-3 space-y-3">
+                {handoff.videos.map((v, i) => (
+                  <VideoPlayer key={v} srcRef={v} label={`Walk-around video ${i + 1}`} />
+                ))}
+              </div>
+            ) : (
+              <p className="mt-3 text-sm text-[#87949d]">No videos recorded.</p>
+            )}
+          </section>
+        </div>
+      </div>
+
+      <Lightbox src={zoom?.src ?? null} label={zoom?.label} onClose={() => setZoom(null)} />
+
+      {esignOpen && handoff.esign && (
+        <div className="fixed inset-0 z-[70] grid place-items-center bg-[#10243e]/30 p-4 print:hidden">
+          <div role="dialog" aria-label="eSign link" className="w-full max-w-lg rounded-xl bg-white p-6">
+            <h2 className="text-lg font-semibold">eSign link for the driver</h2>
+            <p className="mt-1 text-sm text-[#74828b]">Send this link to the driver. It opens a mobile page where they review the report and sign. In this demo the link works in this browser.</p>
+            <input readOnly value={signLink} aria-label="Signing link" className="mt-4 h-11 w-full rounded-lg border bg-[#f7f9fa] px-3 text-xs" />
+            <p className="mt-2 text-xs text-[#87949d]">Status: {handoff.esign.signedAt ? `signed ${fmtDateTime(handoff.esign.signedAt)}` : "waiting for the driver"}</p>
+            <div className="mt-5 flex justify-end gap-3">
+              <button onClick={() => setEsignOpen(false)} className="rounded-lg border px-4 py-2 text-sm">Close</button>
+              <button
+                onClick={async () => {
+                  try {
+                    await navigator.clipboard.writeText(signLink);
+                    toast("Signing link copied");
+                  } catch {
+                    toast(signLink, "info");
+                  }
+                }}
+                className="rounded-lg border px-4 py-2 text-sm"
+              >
+                Copy link
+              </button>
+              <a href={signLink} target="_blank" rel="noopener noreferrer" className="rounded-lg bg-[#10243e] px-4 py-2 text-sm font-semibold text-white">Open signing page</a>
+            </div>
           </div>
         </div>
-        {handoff.destination && (
-          <p className="mt-4 rounded-lg border px-4 py-3 text-sm">
-            <b>Destination:</b> {handoff.destination}
-          </p>
-        )}
-        <section className="mt-7">
-          <div className="flex items-center justify-between">
-            <h2 className="font-semibold">Inspection checklist</h2>
-            <span className={`text-xs font-semibold ${issues ? "text-red-600" : "text-green-700"}`}>
-              {issues} issue{issues === 1 ? "" : "s"}
-            </span>
-          </div>
-          <div className="mt-3 overflow-hidden rounded-lg border">
-            {Object.entries(handoff.checklist || {}).map(([item, v]) => (
-              <div key={item} className={`grid gap-2 border-b px-4 py-3 last:border-0 sm:grid-cols-[180px_90px_1fr] ${v.ok ? "" : "bg-red-50/60"}`}>
-                <span className="font-medium">{item}</span>
-                <span className={`flex items-center gap-1 text-xs font-semibold ${v.ok ? "text-green-700" : "text-red-700"}`}>
-                  {v.ok ? (
-                    <>
-                      <CheckCircle2 size={14} /> OK
-                    </>
-                  ) : (
-                    <>
-                      <TriangleAlert size={14} /> ISSUE
-                    </>
-                  )}
-                </span>
-                <span className="text-sm text-[#74828b]">{v.note || "No note"}</span>
-              </div>
-            ))}
-            {!Object.keys(handoff.checklist || {}).length && <p className="p-5 text-sm text-[#87949d]">No checklist items recorded</p>}
-          </div>
-        </section>
-        <section className="mt-7">
-          <h2 className="font-semibold">Tire readings</h2>
-          <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-8">
-            {handoff.tires?.length ? (
-              handoff.tires.map((t) => (
-                <div key={t.position} className={`rounded-lg border p-3 text-center ${treadClasses[treadLevel(t.tread, settings)]}`}>
-                  <p className="text-[10px] font-semibold">{t.position}</p>
-                  <p className="mt-2 text-xl font-bold">{t.tread}</p>
-                  <p className="text-[9px]">/32 in</p>
-                </div>
-              ))
+      )}
+
+      {edit && (
+        <div className="fixed inset-0 z-[70] grid place-items-center bg-[#10243e]/30 p-4 print:hidden">
+          <div role="dialog" aria-label="Edit charge" className="w-full max-w-md rounded-xl bg-white p-6">
+            <h2 className="text-lg font-semibold">{"add" in edit ? "Add charge line" : edit.mode === "waive" ? "Waive charge" : "Adjust charge"}</h2>
+            {"add" in edit ? (
+              <label className="mt-4 block text-sm font-medium">
+                Description
+                <input value={editLabel} onChange={(e) => setEditLabel(e.target.value)} className="mt-1 h-10 w-full rounded-lg border px-3" />
+              </label>
             ) : (
-              <p className="text-sm text-[#87949d]">No tire readings recorded</p>
+              <p className="mt-1 text-sm text-[#74828b]">{edit.line.label}</p>
             )}
+            {(("add" in edit) || edit.mode === "adjust") && (
+              <label className="mt-3 block text-sm font-medium">
+                Amount ($)
+                <input type="number" min="0" step="0.01" value={editAmount} onChange={(e) => setEditAmount(e.target.value)} className="mt-1 h-10 w-full rounded-lg border px-3" />
+              </label>
+            )}
+            <label className="mt-3 block text-sm font-medium">
+              Reason (required, saved in the audit log)
+              <textarea value={editReason} onChange={(e) => setEditReason(e.target.value)} className="mt-1 min-h-20 w-full rounded-lg border p-3" />
+            </label>
+            <div className="mt-5 flex justify-end gap-3">
+              <button onClick={() => setEdit(null)} className="rounded-lg border px-4 py-2 text-sm">Cancel</button>
+              <button onClick={applyEdit} className="rounded-lg bg-[#10243e] px-4 py-2 text-sm font-semibold text-white">Save</button>
+            </div>
           </div>
-        </section>
-        <section className="mt-7">
-          <h2 className="font-semibold">Photos</h2>
-          {Object.keys(groups).length ? (
-            <div className="mt-3 space-y-5">
-              {Object.entries(groups).map(([angle, photos]) => (
-                <div key={angle}>
-                  <p className="mb-2 text-sm font-semibold">{angle}</p>
-                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                    {photos.map((src, i) => (
-                      <button key={i} onClick={() => setZoom({ src, label: angle })} aria-label={`Enlarge ${angle} photo`} className="overflow-hidden rounded-lg border">
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img src={src} alt={`${angle} photo`} className="h-36 w-full object-cover" />
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <div className="mt-3 grid h-36 place-items-center rounded-lg border border-dashed bg-[#fafbfc] text-[#87949d]">
-              <div className="text-center">
-                <Camera className="mx-auto" />
-                <p className="mt-2 text-sm">No photos recorded</p>
-              </div>
-            </div>
-          )}
-        </section>
-        {!!handoff.damageTags?.length && (
-          <section className="mt-7">
-            <h2 className="font-semibold">Damage tags</h2>
-            <div className="mt-3 flex flex-wrap gap-2">
-              {handoff.damageTags.map((tag, i) => (
-                <span key={i} className="rounded-full bg-red-50 px-3 py-1 text-xs font-semibold text-red-700">
-                  {tag}
-                </span>
-              ))}
-            </div>
-          </section>
-        )}
-        <section className="mt-7">
-          <h2 className="font-semibold">Driver signature</h2>
-          {handoff.signature ? (
-            <div className="mt-3 w-full max-w-md rounded-lg border p-3">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={handoff.signature} alt="Driver signature" className="h-32 w-full object-contain" />
-            </div>
-          ) : (
-            <p className="mt-3 text-sm text-[#87949d]">No signature recorded</p>
-          )}
-        </section>
-        {handoff.type === "Check-in" && (
-          <section className="mt-7">
-            <h2 className="font-semibold">Check-in comparison</h2>
-            <HandoffComparison current={handoff} previous={previous} />
-          </section>
-        )}
-      </div>
-      <Lightbox src={zoom?.src ?? null} label={zoom?.label} onClose={() => setZoom(null)} />
+        </div>
+      )}
     </>
   );
 }

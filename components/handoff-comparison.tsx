@@ -1,9 +1,9 @@
 "use client";
 import type { Handoff, TireReading } from "@/lib/data/types";
 import { checklistIssues, groupPhotos, tireRows } from "@/lib/compare";
-import { getSettings, treadLevel, treadClasses } from "@/lib/data/settings";
+import { getSettings, treadLevel, treadClasses, brakeLevel } from "@/lib/data/settings";
 
-type Side = Pick<Handoff, "tires" | "photos" | "checklist" | "damageTags">;
+type Side = Pick<Handoff, "tires" | "brakes" | "photos" | "checklist" | "damageTags">;
 
 /** Side-by-side Check-out vs Check-in comparison. */
 export function HandoffComparison({ current, previous }: { current: Side; previous?: Handoff }) {
@@ -12,6 +12,10 @@ export function HandoffComparison({ current, previous }: { current: Side; previo
     return <p className="mt-3 text-sm text-[#87949d]">No matching check-out found for this trailer, so there is nothing to compare against.</p>;
   }
   const rows = tireRows(previous.tires as TireReading[] | undefined, current.tires);
+  const brakeRows = (current.brakes ?? []).map((b) => {
+    const prev = previous.brakes?.find((x) => x.position === b.position)?.lining;
+    return { position: b.position, before: prev, after: b.lining, delta: prev === undefined ? undefined : b.lining - prev };
+  });
   const before = groupPhotos(previous.photos);
   const after = groupPhotos(current.photos);
   const angles = Array.from(new Set([...Object.keys(before), ...Object.keys(after)]));
@@ -48,6 +52,34 @@ export function HandoffComparison({ current, previous }: { current: Side; previo
           </tbody>
         </table>
       </div>
+      {brakeRows.length > 0 && (
+        <div className="overflow-hidden rounded-lg border">
+          <table className="w-full text-left text-sm">
+            <thead className="border-b bg-[#fafbfc] text-xs text-[#87949d]">
+              <tr>
+                <th className="px-4 py-2">Brake</th>
+                <th>Check-out</th>
+                <th>Check-in</th>
+                <th className="px-4">Change</th>
+              </tr>
+            </thead>
+            <tbody>
+              {brakeRows.map((r) => (
+                <tr key={r.position} className="border-b last:border-0">
+                  <td className="px-4 py-2 font-medium">{r.position}</td>
+                  <td>{r.before ?? "—"}/8</td>
+                  <td>
+                    <span className={`rounded border px-2 py-0.5 text-xs font-semibold ${treadClasses[brakeLevel(r.after, settings)]}`}>{r.after}/8</span>
+                  </td>
+                  <td className={`px-4 font-semibold ${r.delta !== undefined && r.delta < 0 ? "text-red-600" : "text-[#74828b]"}`}>
+                    {r.delta === undefined ? "—" : r.delta === 0 ? "No change" : `${r.delta > 0 ? "+" : ""}${r.delta}/8`}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
       {angles.length > 0 && (
         <div>
           <p className="mb-2 text-sm font-semibold">Photos: check-out vs check-in</p>

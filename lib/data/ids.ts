@@ -18,3 +18,6 @@ export function localDateTimeInput(d = new Date()): string {
 export function queryParam(name: string): string | null {
   return typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get(name);
 }
+export function nowMs(): number {
+  return Date.now();
+}

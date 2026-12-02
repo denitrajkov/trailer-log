@@ -7,17 +7,9 @@ import { newId } from "@/lib/data/ids";
 import { compressImage } from "@/lib/image";
 import { data } from "@/lib/data/storage";
 import { toast } from "@/lib/data/actions";
+import { BRAKE_POSITIONS, TIRE_POSITIONS } from "@/lib/data/defaults";
+import { US_STATES } from "@/lib/states";
 
-const positions = [
-  "LF Outer",
-  "LF Inner",
-  "RF Inner",
-  "RF Outer",
-  "LR Outer",
-  "LR Inner",
-  "RR Inner",
-  "RR Outer",
-];
 export function TrailerForm({
   trailer,
   onSave,
@@ -42,7 +34,9 @@ export function TrailerForm({
       length: 53,
       registrationExpiry: "",
       notes: "",
-      tires: positions.map((p) => ({
+      plateState: "ILLINOIS",
+      brakes: BRAKE_POSITIONS.map((p) => ({ position: p, lining: 8 })),
+      tires: TIRE_POSITIONS.map((p) => ({
         position: p,
         brand: "Michelin",
         size: "275/80R22.5",
@@ -126,6 +120,18 @@ export function TrailerForm({
             </label>
           ))}
           <label className="text-sm font-medium">
+            Plate state
+            <select
+              value={v.plateState ?? ""}
+              onChange={(e) => update("plateState", e.target.value)}
+              className="mt-1 h-10 w-full rounded-lg border px-3"
+            >
+              {US_STATES.map((st) => (
+                <option key={st}>{st}</option>
+              ))}
+            </select>
+          </label>
+          <label className="text-sm font-medium">
             Type
             <select
               value={v.type}
@@ -193,6 +199,29 @@ export function TrailerForm({
                   className="h-9 rounded border px-2 text-xs"
                 />
               </div>
+            ))}
+          </div>
+        </div>
+        <div className="border-t px-6 py-5">
+          <h3 className="mb-3 font-semibold">Brake lining (8ths, 8 = new)</h3>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            {(v.brakes ?? []).map((b, i) => (
+              <label key={b.position} className="flex items-center gap-2 text-xs font-semibold">
+                {b.position}
+                <input
+                  aria-label={`${b.position} brake lining`}
+                  type="number"
+                  min="0"
+                  max="8"
+                  value={b.lining}
+                  onChange={(e) => {
+                    const brakes = [...(v.brakes ?? [])];
+                    brakes[i] = { ...b, lining: Math.min(8, Math.max(0, Number(e.target.value))) };
+                    update("brakes", brakes);
+                  }}
+                  className="h-9 w-16 rounded border px-2 text-xs"
+                />
+              </label>
             ))}
           </div>
         </div>

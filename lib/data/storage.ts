@@ -1,11 +1,11 @@
-import type { Trailer, DamageReport, AuditEvent, DemoUser, Handoff, Driver } from "./types";
-import { trailers, damages, auditEvents, users, handoffs, drivers } from "./seed";
+import type { Trailer, DamageReport, AuditEvent, DemoUser, Handoff, Driver, Customer } from "./types";
+import { trailers, damages, auditEvents, users, handoffs, drivers, customers } from "./seed";
 import { getSession } from "./session";
 
-const NS = "trailerlog-demo-v1";
+const NS = "trailerlog-demo-v2";
 
 /** Collections whose records carry a company_id and are filtered per tenant. */
-const collections: Record<string, unknown[]> = { trailers, damages, audit: auditEvents, users, handoffs, drivers };
+const collections: Record<string, unknown[]> = { trailers, damages, audit: auditEvents, users, handoffs, drivers, customers };
 
 export function read<T>(key: string, fallback: T): T {
   if (typeof window === "undefined") return fallback;
@@ -48,6 +48,7 @@ export const data = {
   /** Newest first. */
   handoffs: () => scoped<Handoff>("handoffs").sort((a, b) => b.date.localeCompare(a.date)),
   drivers: () => scoped<Driver>("drivers"),
+  customers: () => scoped<Customer>("customers"),
   reset: () => {
     if (typeof window !== "undefined") Object.keys(localStorage).filter((k) => k.startsWith(NS)).forEach((k) => localStorage.removeItem(k));
   },

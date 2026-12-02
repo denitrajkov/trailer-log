@@ -8,7 +8,9 @@ import { TrailerForm } from "@/components/trailer-form";
 import { ConfirmDialog } from "@/components/confirm";
 import { audit, toast } from "@/lib/data/actions";
 import { canManage, getSession } from "@/lib/data/session";
-import { getSettings, treadClasses, treadLevel } from "@/lib/data/settings";
+import { brakeLevel, getSettings, treadClasses, treadLevel } from "@/lib/data/settings";
+import { TrailerDiagram } from "@/components/trailer-diagram";
+import { lpLabel } from "@/lib/states";
 import { trailerQrValue } from "@/lib/data/qr";
 import { groupPhotos } from "@/lib/compare";
 import { QRCodeSVG } from "qrcode.react";
@@ -133,7 +135,7 @@ function TrailerDetailBody() {
                 ["Year", trailer.year],
                 ["Type", trailer.type],
                 ["VIN", trailer.vin],
-                ["Plate", trailer.plate],
+                ["LP # (plate – state)", lpLabel(trailer.plate, trailer.plateState)],
                 ["Length", `${trailer.length} ft`],
                 ["Registration", trailer.registrationExpiry || "—"],
               ].map(([k, v]) => (
@@ -152,6 +154,9 @@ function TrailerDetailBody() {
               <h2 className="font-semibold">Tire readings</h2>
               <Gauge size={18} className="text-[#87949d]" />
             </div>
+            <div className="mt-4">
+              <TrailerDiagram tires={trailer.tires} brakes={trailer.brakes} settings={settings} />
+            </div>
             <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-8">
               {trailer.tires.map((t) => {
                 const prev = t.history.length > 1 ? t.history[t.history.length - 2] : undefined;
@@ -165,6 +170,16 @@ function TrailerDetailBody() {
                 );
               })}
             </div>
+            {!!trailer.brakes?.length && (
+              <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+                {trailer.brakes.map((b) => (
+                  <div key={b.position} className={`rounded-lg border p-3 text-center ${treadClasses[brakeLevel(b.lining, settings)]}`}>
+                    <p className="text-[10px] font-semibold">Brake {b.position}</p>
+                    <p className="mt-1 text-xl font-bold">{b.lining}<span className="text-[10px] font-normal">/8</span></p>
+                  </div>
+                ))}
+              </div>
+            )}
             <p className="mt-3 text-xs text-[#929da4]">
               Green ≥ {settings.greenThreshold}/32 · amber ≥ {settings.amberThreshold}/32 · red below. Brand {trailer.tires[0]?.brand}, size {trailer.tires[0]?.size}.
             </p>
