@@ -37,10 +37,10 @@ function DashboardBody() {
   const openDamage = FEATURES.damageReports ? damages.filter((d) => d.status !== "Resolved") : [];
   const unit = (id: string) => trailers.find((t) => t.id === id)?.unit ?? id;
 
-  // Start inspections per week, last 8 weeks (oldest → newest)
+  // Check-outs per week, last 8 weeks (oldest → newest)
   const weeks = Array.from({ length: 8 }, (_, i) => {
     const start = now - (8 - i) * 7 * DAY;
-    return handoffs.filter((h) => h.type === "Start inspection" && new Date(h.date).getTime() > start && new Date(h.date).getTime() <= start + 7 * DAY).length;
+    return handoffs.filter((h) => h.type === "Check-out" && new Date(h.date).getTime() > start && new Date(h.date).getTime() <= start + 7 * DAY).length;
   });
   const weekLabel = (i: number) => {
     const end = new Date(now - (7 - i) * 7 * DAY);
@@ -71,11 +71,11 @@ function DashboardBody() {
     .concat(`#e7eaed ${(acc / total) * 100}% 100%`)
     .join(", ");
 
-  // trailers that are out right now, with their open Start inspection
+  // trailers that are out right now, with their open Check-out
   const outRows = trailers
     .filter((t) => t.status === "Checked Out")
     .map((t) => {
-      const out = handoffs.find((h) => h.trailerId === t.id && h.type === "Start inspection" && h.state === "Open") ?? handoffs.find((h) => h.trailerId === t.id && h.type === "Start inspection");
+      const out = handoffs.find((h) => h.trailerId === t.id && h.type === "Check-out" && h.state === "Open") ?? handoffs.find((h) => h.trailerId === t.id && h.type === "Check-out");
       return {
         t,
         out,
@@ -94,7 +94,7 @@ function DashboardBody() {
     ...lowTires.slice(0, 2).map(({ t, x }) => ({ title: "Low tire tread", detail: `${t.unit} · ${x.position} · ${x.tread}/32`, badge: "High", tone: "orange" as const, href: `/trailers/${t.id}` })),
     ...trailers
       .filter((t) => t.status === "Checked Out")
-      .map((t) => ({ t, out: handoffs.find((h) => h.trailerId === t.id && h.type === "Start inspection") }))
+      .map((t) => ({ t, out: handoffs.find((h) => h.trailerId === t.id && h.type === "Check-out") }))
       .filter(({ out }) => out && now - new Date(out.date).getTime() > 14 * DAY)
       .slice(0, 2)
       .map(({ t, out }) => ({ title: "Long checkout", detail: `${t.unit} · out ${Math.floor((now - new Date(out!.date).getTime()) / DAY)} days`, badge: "Medium", tone: "blue" as const, href: `/trailers/${t.id}` })),
@@ -120,11 +120,11 @@ function DashboardBody() {
           </h1>
         </div>
         <div className="flex flex-wrap gap-2">
-          <button onClick={() => router.push("/start-inspection")} className="rounded-lg bg-[#10243e] px-4 py-2.5 text-sm font-semibold text-white shadow-sm">
-            + Start inspection
+          <button onClick={() => router.push("/check-out")} className="rounded-lg bg-[#10243e] px-4 py-2.5 text-sm font-semibold text-white shadow-sm">
+            + Check-out
           </button>
           <button onClick={() => router.push("/check-in")} className="rounded-lg bg-[#10243e] px-4 py-2.5 text-sm font-semibold text-white shadow-sm">
-            Check-in (return)
+            Check-in
           </button>
         </div>
       </div>
@@ -197,7 +197,7 @@ function DashboardBody() {
           <div className="flex items-center justify-between">
             <div>
               <h2 className="font-semibold">Fleet activity</h2>
-              <p className="mt-1 text-xs text-[#929da4]">Start inspections per week, last 8 weeks</p>
+              <p className="mt-1 text-xs text-[#929da4]">Check-outs per week, last 8 weeks</p>
             </div>
             {session.role !== "Driver" && (
               <button onClick={() => router.push("/reports")} className="text-sm font-medium text-[#557087]">
@@ -210,7 +210,7 @@ function DashboardBody() {
               <div key={i} className="group relative flex h-full flex-1 items-end">
                 <div className="w-full rounded-t-md bg-[#10243e] transition group-hover:bg-[#f59e0b]" style={{ height: `${Math.max(2, (n / maxWeek) * 100)}%` }} />
                 <span className={`pointer-events-none absolute bottom-full z-10 mb-1 ${i >= 6 ? "right-0" : i <= 1 ? "left-0" : "left-1/2 -translate-x-1/2"} whitespace-nowrap rounded bg-[#10243e] px-2 py-1 text-xs font-semibold text-white opacity-0 shadow transition group-hover:opacity-100`}>
-                  {n} start inspection{n === 1 ? "" : "s"} · {weekLabel(i)}
+                  {n} check-out{n === 1 ? "" : "s"} · {weekLabel(i)}
                 </span>
                 <span className="absolute -top-5 left-1/2 -translate-x-1/2 text-[10px] font-semibold text-[#10243e]">{n}</span>
                 <span className="absolute -bottom-6 left-1/2 -translate-x-1/2 text-[10px] text-[#9aa3a9]">{i === 7 ? "Now" : `-${7 - i}w`}</span>

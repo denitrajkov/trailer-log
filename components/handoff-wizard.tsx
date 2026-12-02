@@ -32,7 +32,7 @@ const stepNames = ["Trailer", "Details", "Tires & brakes", "Checklist & photos",
 const ANGLE_ITEM: Record<string, string> = { "Rear / doors": "Doors", Interior: "Floor", "Left side": "Walls", "Right side": "Walls" };
 type Photo = { angle: string; src: string };
 type Clip = { blob: Blob; url: string; name: string };
-type Mode = "Start inspection" | "Check-in";
+type Mode = "Check-out" | "Check-in";
 
 export function HandoffWizard({ mode }: { mode: Mode }) {
   const presetId = useSearchParams().get("trailer");
@@ -68,13 +68,11 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
   const [brakes, setBrakes] = useState<BrakeReading[]>(() => cloneBrakes(preset));
   const [driverId, setDriverId] = useState("");
   const [when, setWhen] = useState(() => localDateTimeInput());
-  const [odometer, setOdometer] = useState("");
-  const [destination, setDestination] = useState("");
   const [department, setDepartment] = useState(settings.defaultDepartment);
   const [location, setLocation] = useState(settings.yards[0] ?? settings.location);
   const [query, setQuery] = useState("");
   const [scanning, setScanning] = useState(false);
-  // rental (start inspection)
+  // rental (check-out)
   const [customerId, setCustomerId] = useState("");
   const [newCustomer, setNewCustomer] = useState("");
   const [dateOfRent, setDateOfRent] = useState(() => localDateTimeInput().slice(0, 10));
@@ -101,12 +99,11 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
 
   const trailer = trailers.find((t) => t.id === trailerId);
   const previous = trailer && isIn ? findOpenStartInspection(data.handoffs(), trailer.id) : undefined;
-  // Check-in: everything known from the open Start inspection is read-only
+  // Check-in: everything known from the open Check-out is read-only
   const locked = isIn && !!previous;
   const effDriverId = locked ? previous.driverId : driverId;
   const effDepartment = locked ? (previous.department ?? department) : department;
   const effLocation = locked ? (previous.location ?? location) : location;
-  const effDestination = locked ? (previous.destination ?? "") : destination;
   const driverName = (id: string) => drivers.find((d) => d.id === id)?.name || id;
 
   const selectTrailer = useCallback(
@@ -206,7 +203,6 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
     if (s === 2) {
       if (!effDriverId) return "Select the driver.";
       if (!when) return isIn ? "Enter the return date and time." : "Enter the date and time.";
-      if (!odometer || Number(odometer) <= 0) return "Enter the odometer / hub reading.";
       if (!effDepartment || !effLocation) return "Choose a department and a location.";
       if (!isIn) {
         if (!customerId) return "Choose the customer (lessee company).";
@@ -306,8 +302,6 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
       agreementText: settings.agreementText,
       signature: driverSig || undefined,
       staffSignature: staffSig,
-      odometer: Number(odometer),
-      destination: effDestination.trim(),
       createdBy: session.name,
       esign: esign ? { token: newId("tok"), requestedAt: new Date().toISOString(), requestedBy: session.name } : undefined,
       comparison: isIn ? { tireChanges, newDamage: [...damageTags, ...issues.map((i) => i.item)] } : undefined,
@@ -358,7 +352,7 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
 
   const helper: Record<number, string> = {
     1: isIn ? "Pick the returning trailer; only trailers that are currently out are listed." : "Scan the trailer's QR label or search for it; only trailers that are in the yard are listed.",
-    2: isIn ? "Check the rental summary, then enter the return date and time and the odometer reading." : "Enter who is renting the trailer and the rental rates; trailer details are filled in for you.",
+    2: isIn ? "Check the rental summary, then confirm the return date and time." : "Enter who is renting the trailer and the rental rates; trailer details are filled in for you.",
     3: "Measure the tread of each tire (in 32nds) and the lining of each brake (in 8ths); a gauge photo is optional proof.",
     4: "Answer every checklist item, take the required photos, and tick the agreement.",
     5: "Review the summary, then collect the driver's and staff signatures and save.",
@@ -469,7 +463,6 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
                         ["Customer", previous.rental?.customerName ?? "—"],
                         ["Driver", previous.rental?.driverName ?? driverName(previous.driverId)],
                         ["Driver truck #", previous.rental?.driverTruck || "—"],
-                        ["Destination", previous.destination || "—"],
                         ["Date out", new Date(previous.date).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })],
                       ] as const
                     ).map(([k, v]) => (
@@ -488,15 +481,11 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
                     Return date & time
                     <input type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} className={input} />
                   </label>
-                  <label className="text-sm font-medium">
-                    Odometer / hub reading
-                    <input type="number" inputMode="numeric" min="0" value={odometer} onChange={(e) => setOdometer(e.target.value)} className={input} />
-                  </label>
                 </div>
               </>
             ) : (
               <>
-                {isIn && <p className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">No open Start inspection was found for this trailer, so no wear charges can be calculated. Enter the details below.</p>}
+                {isIn && <p className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">No open Check-out was found for this trailer, so no wear charges can be calculated. Enter the details below.</p>}
                 <div className="mt-4 grid gap-4 sm:grid-cols-2">
                   <label className="text-sm font-medium">
                     Department
@@ -512,7 +501,7 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
                   </label>
                   <div className="text-sm font-medium">
                     Type · status
-                    <div className={readonly}>{isIn ? "Check-in · Closed" : "Start inspection · Open"}</div>
+                    <div className={readonly}>{isIn ? "Check-in · Closed" : "Check-out · Open"}</div>
                   </div>
                   <div className="text-sm font-medium">
                     User
@@ -528,14 +517,6 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
                   <label className="text-sm font-medium">
                     Created at
                     <input type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} className={input} />
-                  </label>
-                  <label className="text-sm font-medium">
-                    Odometer / hub reading
-                    <input type="number" inputMode="numeric" min="0" value={odometer} onChange={(e) => setOdometer(e.target.value)} className={input} />
-                  </label>
-                  <label className="text-sm font-medium">
-                    Destination
-                    <input value={destination} onChange={(e) => setDestination(e.target.value)} placeholder="Optional" className={input} />
                   </label>
                 </div>
                 {!isIn && (
@@ -771,7 +752,7 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
 
             {isIn && (
               <div className="mt-6" data-testid="comparison">
-                <h3 className="font-semibold">Comparison with start inspection</h3>
+                <h3 className="font-semibold">Comparison with check-out</h3>
                 <HandoffComparison current={{ tires, brakes, photos: photos.map((p) => `${p.angle}|${p.src}`), checklist, damageTags }} previous={previous} />
               </div>
             )}
@@ -795,8 +776,8 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
                 <p className="mt-1 font-semibold">{trailer.unit} · {driverName(effDriverId)}</p>
                 <p className="mt-3 text-xs text-[#87949d]">Department · location</p>
                 <p className="mt-1 font-semibold">{effDepartment} · {effLocation}</p>
-                <p className="mt-3 text-xs text-[#87949d]">{isIn ? "Return time · odometer" : "Odometer"}</p>
-                <p className="mt-1 font-semibold">{isIn ? `${new Date(when).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })} · ` : ""}{Number(odometer).toLocaleString()}</p>
+                <p className="mt-3 text-xs text-[#87949d]">{isIn ? "Return time" : "Date & time"}</p>
+                <p className="mt-1 font-semibold">{new Date(when).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })}</p>
               </div>
               <div className="rounded-lg bg-[#f7f9fa] p-4 text-sm">
                 <p className="text-xs text-[#87949d]">Handoff</p>
@@ -878,7 +859,7 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
               </button>
             </div>
           ) : (
-            <button onClick={save} disabled={saving} className={`${btn} bg-[#10243e] text-white disabled:opacity-60`}>{saving ? "Saving…" : isIn ? "Save Check-in" : "Save inspection"}</button>
+            <button onClick={save} disabled={saving} className={`${btn} bg-[#10243e] text-white disabled:opacity-60`}>{saving ? "Saving…" : isIn ? "Save Check-in" : "Save Check-out"}</button>
           )}
         </div>
       </div>

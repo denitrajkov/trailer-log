@@ -66,8 +66,8 @@ export default function ReportsPage() {
 
   const exportCsv = () => {
     downloadCsv("trailerlog-handoffs.csv", [
-      ["Handoff", "Type", "Open/Closed", "Department", "Location", "Trailer", "Customer", "Driver", "Date", "Review status", "Duration (s)", "Odometer", "Destination", "Created by", "Checklist issues", "Damage tags", "Charges total"],
-      ...filtered.map((h) => [h.id, h.type, h.state ?? "", h.department ?? "", h.location ?? "", unit(h.trailerId), h.rental?.customerName ?? "", driverName(h.driverId), new Date(h.date).toISOString(), h.status, h.durationSec ?? "", h.odometer ?? "", h.destination ?? "", h.createdBy ?? "", checklistIssues(h.checklist).length, (h.damageTags ?? []).join("; "), h.charges ? h.charges.total : ""]),
+      ["Handoff", "Type", "Open/Closed", "Department", "Location", "Trailer", "Customer", "Driver", "Date", "Review status", "Duration (s)", "Created by", "Checklist issues", "Damage tags", "Charges total"],
+      ...filtered.map((h) => [h.id, h.type, h.state ?? "", h.department ?? "", h.location ?? "", unit(h.trailerId), h.rental?.customerName ?? "", driverName(h.driverId), new Date(h.date).toISOString(), h.status, h.durationSec ?? "", h.createdBy ?? "", checklistIssues(h.checklist).length, (h.damageTags ?? []).join("; "), h.charges ? h.charges.total : ""]),
     ]);
     audit("CSV report exported", `${filtered.length} handoff records`);
     toast(`Exported ${filtered.length} handoffs`);
@@ -126,7 +126,7 @@ export default function ReportsPage() {
         </select>
         <select aria-label="Type" value={type} onChange={(e) => reset(setType)(e.target.value)} className={sel}>
           <option value="All">Type: All</option>
-          <option>Start inspection</option>
+          <option>Check-out</option>
           <option>Check-in</option>
         </select>
         <select aria-label="Status" value={status} onChange={(e) => reset(setStatus)(e.target.value)} className={sel}>

@@ -8,7 +8,7 @@ const nextConfig: NextConfig = {
   partialPrefetching: true,
   // old bookmarks of the renamed page
   async redirects() {
-    return [{ source: "/check-out", destination: "/start-inspection", permanent: true }];
+    return [{ source: "/start-inspection", destination: "/check-out", permanent: true }];
   },
   turbopack: {
     rules: {

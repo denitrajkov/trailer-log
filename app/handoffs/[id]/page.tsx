@@ -229,7 +229,7 @@ function HandoffDetailPageBody() {
             <h2 className="font-semibold">General info</h2>
             <div className="mt-4 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
               {kv("Department", handoff.department ?? "—")}
-              {kv("Type · status", `${handoff.type === "Start inspection" ? "Start inspection" : "Check-in"} · ${handoff.state ?? "—"}`)}
+              {kv("Type · status", `${handoff.type === "Check-out" ? "Check-out" : "Check-in"} · ${handoff.state ?? "—"}`)}
               {kv("Location", handoff.location ?? "—")}
               {kv("User", handoff.createdBy ?? "—")}
               {kv("Created at", fmtDateTime(handoff.date))}
@@ -237,8 +237,6 @@ function HandoffDetailPageBody() {
               {kv("Damage", handoff.damageReported ? "Damage Reported" : "No Damage")}
               {kv("Trailer", <button onClick={() => router.push(`/trailers/${handoff.trailerId}`)} className="underline">{trailer?.unit ?? handoff.trailerId}</button>)}
               {kv("Driver", driver?.name || handoff.driverId)}
-              {kv("Odometer / hub", handoff.odometer?.toLocaleString() ?? "—")}
-              {kv("Destination", handoff.destination || "—")}
               {kv("Linked", handoff.linkedId ? <button onClick={() => router.push(`/handoffs/${handoff.linkedId}`)} className="underline">{handoff.linkedId}</button> : "—")}
             </div>
             <div className="mt-5">
@@ -291,7 +289,7 @@ function HandoffDetailPageBody() {
                   {!manager && <p className="mt-2 text-xs text-[#87949d]">Only dispatchers and admins can adjust or waive charges.</p>}
                 </div>
               ) : (
-                <p className="mt-3 text-sm text-[#87949d]">No charges were calculated because no open rental start inspection was found.</p>
+                <p className="mt-3 text-sm text-[#87949d]">No charges were calculated because no open rental check-out was found.</p>
               )}
             </section>
           )}

@@ -65,7 +65,6 @@ function SignBody() {
         <div className="mt-4 grid grid-cols-2 gap-3 text-sm">
           <div><p className="text-xs text-[#929da4]">Driver</p><p className="font-semibold">{driverName}</p></div>
           <div><p className="text-xs text-[#929da4]">Customer</p><p className="font-semibold">{handoff.rental?.customerName ?? "—"}</p></div>
-          <div><p className="text-xs text-[#929da4]">Odometer</p><p className="font-semibold">{handoff.odometer?.toLocaleString() ?? "—"}</p></div>
           <div><p className="text-xs text-[#929da4]">Damage</p><p className={`font-semibold ${handoff.damageReported ? "text-red-600" : "text-green-700"}`}>{handoff.damageReported ? "Damage Reported" : "No Damage"}</p></div>
         </div>
         {handoff.charges && (

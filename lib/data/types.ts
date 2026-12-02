@@ -40,9 +40,9 @@ export interface Comment { id: string; author: string; at: string; text: string;
 export interface ESign { token: string; requestedAt: string; requestedBy: string; signedAt?: string; }
 
 export interface Handoff {
-  company_id: string; id: string; trailerId: string; driverId: string; type: "Start inspection" | "Check-in";
+  company_id: string; id: string; trailerId: string; driverId: string; type: "Check-out" | "Check-in";
   date: string; /** review status */ status: "Completed" | "Pending review"; createdBy?: string;
-  /** Start inspection stays Open until its matching Check-in closes it. */
+  /** Check-out stays Open until its matching Check-in closes it. */
   state?: "Open" | "Closed"; linkedId?: string;
   department?: string; location?: string; durationSec?: number; damageReported?: boolean;
   geo?: { lat: number; lng: number; accuracy?: number } | null;
@@ -51,7 +51,7 @@ export interface Handoff {
   photos?: string[]; /** "idb:<id>" references to videos stored in IndexedDB */ videos?: string[];
   agreed?: boolean; agreementText?: string;
   signature?: string; staffSignature?: string;
-  odometer?: number; destination?: string; damageTags?: string[];
+  damageTags?: string[];
   comparison?: { tireChanges: string[]; newDamage: string[] }; damageReportId?: string;
   charges?: Charges; comments?: Comment[]; esign?: ESign;
 }

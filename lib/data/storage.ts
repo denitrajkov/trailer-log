@@ -3,7 +3,7 @@ import { trailers, damages, auditEvents, users, handoffs, drivers, customers } f
 import { getSession } from "./session";
 
 /** Bump this whenever the seed data or the stored shape changes: data from older versions is deleted on first load. */
-export const DATA_VERSION = 3;
+export const DATA_VERSION = 4;
 const PREFIX = "trailerlog-demo-";
 const NS = `${PREFIX}v${DATA_VERSION}`;
 

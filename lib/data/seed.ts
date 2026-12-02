@@ -86,7 +86,7 @@ const geo = (n: number) => ({ lat: 41.8369 + ((n * 13) % 10) / 1000, lng: -87.68
 const withGauge = (tires: TireReading[]) => tires.map((x, i) => (i < 2 ? { ...x, gauge: gaugeSvg(x.tread) } : x));
 const photosFor = (n: number) => DEFAULT_SETTINGS.photoAngles.map((a, i) => `${a}|${photoSvg(a, 200 + ((n + i) * 17) % 120)}`);
 
-// Closed rentals: a Start inspection and its matching Check-in, with wear charges
+// Closed rentals: a Check-out and its matching Check-in, with wear charges
 const yard = trailers.filter((t) => t.status === "In Yard");
 const closed: Handoff[] = Array.from({ length: 4 }, (_, n) => {
   const t = yard[n % yard.length];
@@ -109,8 +109,8 @@ const closed: Handoff[] = Array.from({ length: 4 }, (_, n) => {
     charges.lines.push({ id: "other-clean", kind: "other", label: "Interior cleaning", qty: 1, unit: "each", rate: 75, amount: 75 });
     charges.total = sumCharges(charges.lines);
   }
-  const base = { company_id: company.id, trailerId: t.id, driverId: d.id, status: "Completed" as const, createdBy: "Alex Rivera", department: "Rental", location: "Chicago Yard", agreed: true, agreementText: DEFAULT_AGREEMENT, rental, odometer: 120000 + n * 731, signature: signatureSvg(d.name), staffSignature: signatureSvg("Alex Rivera"), destination: ["Milwaukee, WI", "Indianapolis, IN", "Detroit, MI"][n % 3], geo: geo(n) };
-  const out: Handoff = { ...base, id: `HO-${2001 + 2 * n}`, type: "Start inspection", date: new Date(outAt).toISOString(), state: "Closed", linkedId: `HO-${2002 + 2 * n}`, durationSec: 540 + n * 41, damageReported: false, checklist: answers(), tires: outTires, brakes: outBrakes, photos: n < 3 ? photosFor(n) : [] };
+  const base = { company_id: company.id, trailerId: t.id, driverId: d.id, status: "Completed" as const, createdBy: "Alex Rivera", department: "Rental", location: "Chicago Yard", agreed: true, agreementText: DEFAULT_AGREEMENT, rental, signature: signatureSvg(d.name), staffSignature: signatureSvg("Alex Rivera"), geo: geo(n) };
+  const out: Handoff = { ...base, id: `HO-${2001 + 2 * n}`, type: "Check-out", date: new Date(outAt).toISOString(), state: "Closed", linkedId: `HO-${2002 + 2 * n}`, durationSec: 540 + n * 41, damageReported: false, checklist: answers(), tires: outTires, brakes: outBrakes, photos: n < 3 ? photosFor(n) : [] };
   const inn: Handoff = {
     ...base, id: `HO-${2002 + 2 * n}`, type: "Check-in", date: new Date(inAt).toISOString(), state: "Closed", linkedId: out.id, durationSec: 420 + n * 53,
     status: issueNote ? "Pending review" : "Completed", damageReported: !!issueNote, damageTags: issueNote ? ["Left side: Other — torn mud flap"] : [],
@@ -119,15 +119,14 @@ const closed: Handoff[] = Array.from({ length: 4 }, (_, n) => {
   return [out, inn];
 }).flat();
 
-// Open rentals: one Start inspection for every checked-out trailer
+// Open rentals: one Check-out for every checked-out trailer
 const open: Handoff[] = trailers.filter((t) => t.status === "Checked Out").map((t, n) => {
   const d = drivers.find((x) => x.id === t.currentDriverId) as Driver;
   const at = new Date(`2026-11-${String(10 + (n % 18)).padStart(2, "0")}T14:00:00.000Z`).toISOString();
   return {
-    company_id: company.id, id: `HO-${3000 + n}`, trailerId: t.id, driverId: d.id, type: "Start inspection" as const, date: at, status: "Completed" as const,
+    company_id: company.id, id: `HO-${3000 + n}`, trailerId: t.id, driverId: d.id, type: "Check-out" as const, date: at, status: "Completed" as const,
     state: "Open" as const, createdBy: "Jordan Smith", department: "Rental", location: "Chicago Yard", durationSec: 600 + n * 37, damageReported: false,
-    geo: geo(n + 3), rental: rentalFor(t, n + 3, d.name, at.slice(0, 10)), odometer: 150000 + n * 913,
-    destination: ["Milwaukee, WI", "Indianapolis, IN", "Detroit, MI", "St. Louis, MO"][n % 4], agreed: true, agreementText: DEFAULT_AGREEMENT,
+    geo: geo(n + 3), rental: rentalFor(t, n + 3, d.name, at.slice(0, 10)), agreed: true, agreementText: DEFAULT_AGREEMENT,
     signature: signatureSvg(d.name), staffSignature: signatureSvg("Jordan Smith"), checklist: answers(),
     tires: withGauge(t.tires.map((x) => ({ ...x, tread: Math.min(32, x.tread + 1) }))), brakes: (t.brakes as BrakeReading[]).map((b) => ({ ...b, lining: Math.min(8, b.lining + 1) })),
     photos: n < 4 ? photosFor(n + 11) : [],

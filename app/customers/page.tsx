@@ -23,7 +23,7 @@ export default function CustomersPage() {
   const stats = (id: string) => {
     const mine = handoffs.filter((h) => h.rental?.customerId === id);
     return {
-      open: mine.filter((h) => h.type === "Start inspection" && h.state === "Open").length,
+      open: mine.filter((h) => h.type === "Check-out" && h.state === "Open").length,
       billed: mine.reduce((s, h) => s + (h.charges?.total ?? 0), 0),
     };
   };

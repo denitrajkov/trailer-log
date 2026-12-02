@@ -216,7 +216,7 @@ export default function SettingsPage() {
               <input type="number" min="0" step="0.01" value={settings.brakeRate} onChange={num("brakeRate")} className={field} />
             </label>
           </div>
-          <p className="mt-2 text-xs text-[#87949d]">Used as the defaults on every new start inspection; staff can edit them per rental.</p>
+          <p className="mt-2 text-xs text-[#87949d]">Used as the defaults on every new check-out; staff can edit them per rental.</p>
           <h2 className="mt-6 font-semibold">Wear thresholds</h2>
           <div className="mt-3 grid gap-3 sm:grid-cols-2">
             <label className="text-sm font-medium">

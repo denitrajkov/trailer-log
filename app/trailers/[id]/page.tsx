@@ -100,9 +100,9 @@ function TrailerDetailBody() {
         </div>
         <div className="flex flex-wrap gap-2">
           {trailer.status === "In Yard" && (
-            <button onClick={() => router.push(`/start-inspection?trailer=${trailer.id}`)} className="flex items-center gap-2 rounded-lg bg-[#10243e] px-3 py-2 text-sm font-semibold text-white">
+            <button onClick={() => router.push(`/check-out?trailer=${trailer.id}`)} className="flex items-center gap-2 rounded-lg bg-[#10243e] px-3 py-2 text-sm font-semibold text-white">
               <ClipboardCheck size={15} />
-              Start inspection
+              Check-out
             </button>
           )}
           {trailer.status === "Checked Out" && (
@@ -201,7 +201,7 @@ function TrailerDetailBody() {
               <div className="mt-4 grid h-36 place-items-center rounded-lg border border-dashed bg-[#fafbfc] text-[#929da4]">
                 <div className="text-center">
                   <Camera className="mx-auto" />
-                  <p className="mt-2 text-sm">No photos yet. They appear after a start inspection or check-in.</p>
+                  <p className="mt-2 text-sm">No photos yet. They appear after a check-out or check-in.</p>
                 </div>
               </div>
             )}
@@ -232,7 +232,7 @@ function TrailerDetailBody() {
               <QRCodeSVG value={trailerQrValue(trailer.id)} size={150} />
             </div>
             <p className="mt-3 text-sm font-semibold">{trailer.unit}</p>
-            <p className="text-xs text-[#929da4]">Scan at start inspection / check-in</p>
+            <p className="text-xs text-[#929da4]">Scan at check-out / check-in</p>
             {canEdit && (
               <button onClick={() => router.push("/qr-labels")} className="mt-3 text-sm text-[#557087] underline">
                 Print labels

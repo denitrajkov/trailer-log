@@ -1,8 +1,8 @@
 import type { Handoff, TireReading } from "./data/types";
 
-/** Most recent Start inspection for a trailer (handoffs must be newest-first). */
+/** Most recent Check-out for a trailer (handoffs must be newest-first). */
 export function findMatchingStartInspection(all: Handoff[], trailerId: string, before?: string, excludeId?: string) {
-  return all.find((h) => h.trailerId === trailerId && h.type === "Start inspection" && h.id !== excludeId && (!before || h.date <= before));
+  return all.find((h) => h.trailerId === trailerId && h.type === "Check-out" && h.id !== excludeId && (!before || h.date <= before));
 }
 
 export function groupPhotos(photos?: string[]): Record<string, string[]> {
@@ -31,7 +31,7 @@ export function nextHandoffId(all: Handoff[]) {
   return `HO-${max + 1}`;
 }
 
-/** The Start inspection that is still Open for a trailer (falls back to the latest Start inspection). */
+/** The Check-out that is still Open for a trailer (falls back to the latest Check-out). */
 export function findOpenStartInspection(all: Handoff[], trailerId: string) {
-  return all.find((h) => h.trailerId === trailerId && h.type === "Start inspection" && h.state === "Open") ?? findMatchingStartInspection(all, trailerId);
+  return all.find((h) => h.trailerId === trailerId && h.type === "Check-out" && h.state === "Open") ?? findMatchingStartInspection(all, trailerId);
 }
