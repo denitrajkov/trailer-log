@@ -1,0 +1,243 @@
+"use client";
+import { Shell } from "@/components/shell";
+import { useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { data, write } from "@/lib/data/storage";
+import type { Trailer } from "@/lib/data/types";
+import { TrailerForm } from "@/components/trailer-form";
+import { ConfirmDialog } from "@/components/confirm";
+import { audit, toast } from "@/lib/data/actions";
+import { getSession, canManage } from "@/lib/data/session";
+import { queryParam } from "@/lib/data/ids";
+import { getSettings } from "@/lib/data/settings";
+import { Search, SlidersHorizontal, ChevronLeft, ChevronRight, Pencil, Trash2, ArrowUpDown } from "lucide-react";
+
+const PAGE_SIZE = 15;
+type SortKey = "unit" | "type" | "make" | "plate" | "status";
+const statusClass: Record<string, string> = {
+  "In Yard": "bg-green-50 text-green-700",
+  "Checked Out": "bg-blue-50 text-blue-700",
+  "In Maintenance": "bg-amber-50 text-amber-700",
+  "Out of Service": "bg-red-50 text-red-700",
+};
+
+export default function TrailersPage() {
+  const router = useRouter();
+  const [trailers, setTrailers] = useState<Trailer[]>(() => data.trailers());
+  const [query, setQuery] = useState("");
+  const [status, setStatus] = useState(() => queryParam("status") || "All");
+  const [lowOnly, setLowOnly] = useState(() => queryParam("tire") === "low");
+  const [type, setType] = useState("All");
+  const [make, setMake] = useState("All");
+  const [page, setPage] = useState(1);
+  const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: "unit", dir: 1 });
+  const [form, setForm] = useState<Trailer | null | false>(false);
+  const [remove, setRemove] = useState<Trailer | null>(null);
+  const settings = getSettings();
+  const canEdit = canManage(getSession().role);
+  const makes = Array.from(new Set(trailers.map((t) => t.make))).sort();
+  const isLow = (t: Trailer) => t.tires.some((x) => x.tread < settings.amberThreshold);
+
+  const filtered = useMemo(
+    () =>
+      trailers
+        .filter(
+          (t) =>
+            (status === "All" || t.status === status) &&
+            (type === "All" || t.type === type) &&
+            (make === "All" || t.make === make) &&
+            (!lowOnly || t.tires.some((x) => x.tread < settings.amberThreshold)) &&
+            (!query || `${t.unit} ${t.vin} ${t.plate}`.toLowerCase().includes(query.toLowerCase())),
+        )
+        .sort((a, b) => sort.dir * String(a[sort.key]).localeCompare(String(b[sort.key]), undefined, { numeric: true })),
+    [trailers, status, type, make, query, sort, lowOnly, settings.amberThreshold],
+  );
+  const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const current = Math.min(page, pages);
+  const rows = filtered.slice((current - 1) * PAGE_SIZE, current * PAGE_SIZE);
+
+  const save = (t: Trailer) => {
+    const exists = trailers.some((x) => x.id === t.id);
+    const next = exists ? trailers.map((x) => (x.id === t.id ? t : x)) : [t, ...trailers];
+    if (!write("trailers", next)) return;
+    setTrailers(next);
+    setForm(false);
+    audit(exists ? "Trailer updated" : "Trailer created", t.unit, `/trailers/${t.id}`);
+    toast(exists ? `${t.unit} updated` : `${t.unit} added to the fleet`);
+  };
+  const removeTrailer = () => {
+    if (!remove) return;
+    if (remove.status === "Checked Out") {
+      setRemove(null);
+      return toast(`${remove.unit} is checked out. Check it in before deleting.`, "error");
+    }
+    const next = trailers.filter((t) => t.id !== remove.id);
+    if (!write("trailers", next)) return;
+    setTrailers(next);
+    audit("Trailer deleted", remove.unit);
+    toast(`${remove.unit} deleted`);
+    setRemove(null);
+  };
+  const filterSelect = (value: string, set: (v: string) => void, options: string[], label: string) => (
+    <select
+      aria-label={label}
+      value={value}
+      onChange={(e) => {
+        set(e.target.value);
+        setPage(1);
+      }}
+      className="h-10 rounded-lg border px-3 text-sm"
+    >
+      <option value="All">{label}: All</option>
+      {options.map((x) => (
+        <option key={x}>{x}</option>
+      ))}
+    </select>
+  );
+  const columns: [SortKey, string, string][] = [
+    ["unit", "Unit", "px-5 py-3"],
+    ["type", "Type", ""],
+    ["make", "Make / model", ""],
+    ["plate", "Plate", ""],
+    ["status", "Status", ""],
+  ];
+
+  return (
+    <Shell>
+      <div className="flex items-end justify-between">
+        <div>
+          <p className="text-sm text-[#87949d]">Fleet</p>
+          <h1 className="mt-1 text-[28px] font-semibold text-[#10243e]">
+            Trailers <span className="text-base font-normal text-[#96a1a8]">({filtered.length})</span>
+          </h1>
+        </div>
+        {canEdit && (
+          <button onClick={() => setForm(null)} className="rounded-lg bg-[#10243e] px-4 py-2.5 text-sm font-semibold text-white">
+            + Add trailer
+          </button>
+        )}
+      </div>
+      <div className="mt-6 rounded-xl border border-[#e7eaed] bg-white">
+        <div className="grid gap-3 border-b p-4 lg:grid-cols-[1fr_170px_150px_170px]">
+          <div className="flex h-10 items-center gap-2 rounded-lg border px-3">
+            <Search size={16} className="text-[#9aa4aa]" />
+            <input
+              value={query}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                setPage(1);
+              }}
+              placeholder="Search unit, VIN or plate"
+              className="w-full text-sm outline-none"
+            />
+          </div>
+          {filterSelect(status, setStatus, ["In Yard", "Checked Out", "In Maintenance", "Out of Service"], "Status")}
+          {filterSelect(type, setType, ["Dry Van", "Reefer"], "Type")}
+          {filterSelect(make, setMake, makes, "Make")}
+        </div>
+        {lowOnly && (
+          <div className="flex items-center justify-between border-b bg-amber-50 px-5 py-2 text-sm text-amber-800">
+            Showing trailers with a tire below {settings.amberThreshold}/32
+            <button onClick={() => setLowOnly(false)} className="font-semibold underline">
+              Clear
+            </button>
+          </div>
+        )}
+        {rows.length ? (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left">
+              <thead className="border-b bg-[#fafbfc] text-xs uppercase text-[#87949d]">
+                <tr>
+                  {columns.map(([k, label, cls]) => (
+                    <th key={k} className={cls}>
+                      <button
+                        onClick={() => setSort((s) => ({ key: k, dir: s.key === k ? (s.dir === 1 ? -1 : 1) : 1 }))}
+                        className="inline-flex items-center gap-1 uppercase"
+                      >
+                        {label}
+                        <ArrowUpDown size={12} className={sort.key === k ? "text-[#10243e]" : "opacity-40"} />
+                      </button>
+                    </th>
+                  ))}
+                  <th>Tire alert</th>
+                  {canEdit && <th className="px-5 text-right">Actions</th>}
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((t) => (
+                  <tr key={t.id} onClick={() => router.push(`/trailers/${t.id}`)} className="cursor-pointer border-b text-sm last:border-0 hover:bg-[#f8fafb]">
+                    <td className="px-5 py-4 font-semibold">{t.unit}</td>
+                    <td>{t.type}</td>
+                    <td>
+                      {t.make}
+                      <span className="block text-xs text-[#929da4]">
+                        {t.model} · {t.year}
+                      </span>
+                    </td>
+                    <td>{t.plate}</td>
+                    <td>
+                      <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${statusClass[t.status]}`}>{t.status}</span>
+                    </td>
+                    <td>{isLow(t) ? <span className="text-xs font-semibold text-red-600">Low tread</span> : <span className="text-xs text-[#87949d]">Clear</span>}</td>
+                    {canEdit && (
+                      <td className="px-5 text-right">
+                        <button
+                          aria-label={`Edit ${t.unit}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setForm(t);
+                          }}
+                          className="mr-2 rounded p-2 hover:bg-[#edf3f8]"
+                        >
+                          <Pencil size={15} />
+                        </button>
+                        <button
+                          aria-label={`Delete ${t.unit}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setRemove(t);
+                          }}
+                          className="rounded p-2 text-red-600 hover:bg-red-50"
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      </td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <div className="p-12 text-center">
+            <SlidersHorizontal className="mx-auto text-[#a3adb4]" />
+            <p className="mt-3 font-semibold">No trailers found</p>
+            <p className="mt-1 text-sm text-[#87949d]">Try clearing filters{canEdit ? " or add a trailer" : ""}.</p>
+          </div>
+        )}
+        <div className="flex items-center justify-between border-t px-5 py-3 text-sm text-[#87949d]">
+          <span>{filtered.length ? `${(current - 1) * PAGE_SIZE + 1}–${Math.min(current * PAGE_SIZE, filtered.length)} of ${filtered.length}` : "0 trailers"}</span>
+          <div className="flex items-center gap-1">
+            <span className="mr-2">
+              Page {current} / {pages}
+            </span>
+            <button aria-label="Previous page" disabled={current === 1} onClick={() => setPage(current - 1)} className="rounded border p-2 disabled:opacity-40">
+              <ChevronLeft size={16} />
+            </button>
+            <button aria-label="Next page" disabled={current === pages} onClick={() => setPage(current + 1)} className="rounded border p-2 disabled:opacity-40">
+              <ChevronRight size={16} />
+            </button>
+          </div>
+        </div>
+      </div>
+      {form !== false && <TrailerForm trailer={form || undefined} onClose={() => setForm(false)} onSave={save} />}
+      <ConfirmDialog
+        open={!!remove}
+        title={`Delete ${remove?.unit}?`}
+        detail="This removes the trailer and its QR detail record. Handoff history is kept."
+        onCancel={() => setRemove(null)}
+        onConfirm={removeTrailer}
+      />
+    </Shell>
+  );
+}

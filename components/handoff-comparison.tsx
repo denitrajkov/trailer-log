@@ -1,0 +1,113 @@
+"use client";
+import type { Handoff, TireReading } from "@/lib/data/types";
+import { checklistIssues, groupPhotos, tireRows } from "@/lib/compare";
+import { getSettings, treadLevel, treadClasses } from "@/lib/data/settings";
+
+type Side = Pick<Handoff, "tires" | "photos" | "checklist" | "damageTags">;
+
+/** Side-by-side Check-out vs Check-in comparison. */
+export function HandoffComparison({ current, previous }: { current: Side; previous?: Handoff }) {
+  const settings = getSettings();
+  if (!previous) {
+    return <p className="mt-3 text-sm text-[#87949d]">No matching check-out found for this trailer, so there is nothing to compare against.</p>;
+  }
+  const rows = tireRows(previous.tires as TireReading[] | undefined, current.tires);
+  const before = groupPhotos(previous.photos);
+  const after = groupPhotos(current.photos);
+  const angles = Array.from(new Set([...Object.keys(before), ...Object.keys(after)]));
+  const issues = checklistIssues(current.checklist);
+  const oldIssues = new Set(checklistIssues(previous.checklist).map((i) => i.item));
+  return (
+    <div className="mt-4 space-y-5">
+      <p className="text-sm text-[#87949d]">
+        Compared with check-out <b>{previous.id}</b> · {new Date(previous.date).toLocaleString("en-US")}
+      </p>
+      <div className="overflow-hidden rounded-lg border">
+        <table className="w-full text-left text-sm">
+          <thead className="border-b bg-[#fafbfc] text-xs text-[#87949d]">
+            <tr>
+              <th className="px-4 py-2">Tire</th>
+              <th>Check-out</th>
+              <th>Check-in</th>
+              <th className="px-4">Change</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.position} className="border-b last:border-0">
+                <td className="px-4 py-2 font-medium">{r.position}</td>
+                <td>{r.before ?? "—"}/32</td>
+                <td>
+                  <span className={`rounded border px-2 py-0.5 text-xs font-semibold ${treadClasses[treadLevel(r.after, settings)]}`}>{r.after}/32</span>
+                </td>
+                <td className={`px-4 font-semibold ${r.delta !== undefined && r.delta < 0 ? "text-red-600" : "text-[#74828b]"}`}>
+                  {r.delta === undefined ? "—" : r.delta === 0 ? "No change" : `${r.delta > 0 ? "+" : ""}${r.delta}/32`}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {angles.length > 0 && (
+        <div>
+          <p className="mb-2 text-sm font-semibold">Photos: check-out vs check-in</p>
+          <div className="space-y-3">
+            {angles.map((a) => (
+              <div key={a}>
+                <p className="mb-1 text-xs font-semibold text-[#74828b]">{a}</p>
+                <div className="grid grid-cols-2 gap-3">
+                  {[before[a]?.[0], after[a]?.[0]].map((src, i) =>
+                    src ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img key={i} src={src} alt={`${a} ${i ? "check-in" : "check-out"}`} className="h-36 w-full rounded-lg border object-cover" />
+                    ) : (
+                      <div key={i} className="grid h-36 place-items-center rounded-lg border border-dashed bg-[#fafbfc] text-xs text-[#98a3aa]">
+                        No {i ? "check-in" : "check-out"} photo
+                      </div>
+                    ),
+                  )}
+                </div>
+                <div className="mt-1 grid grid-cols-2 gap-3 text-center text-[10px] text-[#98a3aa]">
+                  <span>Check-out</span>
+                  <span>Check-in</span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div className="rounded-lg border p-4">
+          <p className="mb-2 text-sm font-semibold">Checklist issues at check-in</p>
+          {issues.length ? (
+            issues.map((i) => (
+              <p key={i.item} className="text-sm">
+                <span className={oldIssues.has(i.item) ? "text-amber-700" : "font-semibold text-red-600"}>
+                  {oldIssues.has(i.item) ? "Existing" : "New"}
+                </span>{" "}
+                · {i.item}
+                {i.note ? ` — ${i.note}` : ""}
+              </p>
+            ))
+          ) : (
+            <p className="text-sm text-green-700">No issues</p>
+          )}
+        </div>
+        <div className="rounded-lg border p-4">
+          <p className="mb-2 text-sm font-semibold">Damage tags</p>
+          {current.damageTags?.length ? (
+            <div className="flex flex-wrap gap-2">
+              {current.damageTags.map((t) => (
+                <span key={t} className="rounded-full bg-red-50 px-3 py-1 text-xs font-semibold text-red-700">
+                  {t}
+                </span>
+              ))}
+            </div>
+          ) : (
+            <p className="text-sm text-green-700">No damage tagged</p>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,178 @@
+"use client";
+import { Shell } from "@/components/shell";
+import { useState } from "react";
+import { data } from "@/lib/data/storage";
+import type { Handoff } from "@/lib/data/types";
+import { audit, toast } from "@/lib/data/actions";
+import { checklistIssues } from "@/lib/compare";
+import { Download, ChevronLeft, ChevronRight } from "lucide-react";
+import { useRouter } from "next/navigation";
+
+const PAGE_SIZE = 20;
+const csvCell = (v: string | number) => `"${String(v).replaceAll('"', '""')}"`;
+
+function downloadCsv(name: string, rows: (string | number)[][]) {
+  const csv = rows.map((r) => r.map(csvCell).join(",")).join("\r\n");
+  const url = URL.createObjectURL(new Blob(["﻿" + csv], { type: "text/csv;charset=utf-8" }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+export default function ReportsPage() {
+  const router = useRouter();
+  const [handoffs] = useState<Handoff[]>(() => data.handoffs());
+  const [trailers] = useState(() => data.trailers());
+  const [drivers] = useState(() => data.drivers());
+  const [trailer, setTrailer] = useState("All");
+  const [driver, setDriver] = useState("All");
+  const [type, setType] = useState("All");
+  const [status, setStatus] = useState("All");
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
+  const [page, setPage] = useState(1);
+  const unit = (id: string) => trailers.find((t) => t.id === id)?.unit || id;
+  const driverName = (id: string) => drivers.find((d) => d.id === id)?.name || id;
+
+  const filtered = handoffs.filter((h) => {
+    const d = new Date(h.date).getTime();
+    return (
+      (trailer === "All" || h.trailerId === trailer) &&
+      (driver === "All" || h.driverId === driver) &&
+      (type === "All" || h.type === type) &&
+      (status === "All" || h.status === status) &&
+      (!dateFrom || d >= new Date(`${dateFrom}T00:00:00`).getTime()) &&
+      (!dateTo || d <= new Date(`${dateTo}T23:59:59`).getTime())
+    );
+  });
+  const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const current = Math.min(page, pages);
+  const rows = filtered.slice((current - 1) * PAGE_SIZE, current * PAGE_SIZE);
+  const withIssues = filtered.filter((h) => checklistIssues(h.checklist).length || h.damageTags?.length).length;
+
+  const exportCsv = () => {
+    downloadCsv("trailerlog-handoffs.csv", [
+      ["Handoff", "Type", "Trailer", "Driver", "Date", "Status", "Odometer", "Destination", "Created by", "Checklist issues", "Damage tags"],
+      ...filtered.map((h) => [h.id, h.type, unit(h.trailerId), driverName(h.driverId), new Date(h.date).toISOString(), h.status, h.odometer ?? "", h.destination ?? "", h.createdBy ?? "", checklistIssues(h.checklist).length, (h.damageTags ?? []).join("; ")]),
+    ]);
+    audit("CSV report exported", `${filtered.length} handoff records`);
+    toast(`Exported ${filtered.length} handoffs`);
+  };
+  const exportDamages = () => {
+    const d = data.damages();
+    downloadCsv("trailerlog-damage-reports.csv", [
+      ["Report", "Trailer", "Title", "Status", "Severity", "Cost estimate", "Reported by", "Date", "Description"],
+      ...d.map((r) => [r.id, unit(r.trailerId), r.title, r.status, r.severity, r.cost, r.reportedBy, r.date, r.description]),
+    ]);
+    audit("CSV report exported", `${d.length} damage reports`);
+    toast(`Exported ${d.length} damage reports`);
+  };
+  const sel = "h-10 rounded-lg border px-3 text-sm";
+  const reset = <T,>(set: (v: T) => void) => (v: T) => {
+    set(v);
+    setPage(1);
+  };
+
+  return (
+    <Shell>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <p className="text-sm text-[#87949d]">Operations</p>
+          <h1 className="mt-1 text-[28px] font-semibold text-[#10243e]">Reports</h1>
+        </div>
+        <div className="flex gap-2">
+          <button onClick={exportDamages} className="flex items-center gap-2 rounded-lg border bg-white px-4 py-2.5 text-sm font-semibold">
+            <Download size={16} />
+            Damage CSV
+          </button>
+          <button onClick={exportCsv} className="flex items-center gap-2 rounded-lg bg-[#10243e] px-4 py-2.5 text-sm font-semibold text-white">
+            <Download size={16} />
+            Export handoffs CSV
+          </button>
+        </div>
+      </div>
+      <div className="mt-6 grid gap-3 rounded-xl border bg-white p-4 sm:grid-cols-2 xl:grid-cols-6">
+        <select aria-label="Trailer" value={trailer} onChange={(e) => reset(setTrailer)(e.target.value)} className={sel}>
+          <option value="All">Trailer: All</option>
+          {trailers.map((t) => (
+            <option key={t.id} value={t.id}>
+              {t.unit}
+            </option>
+          ))}
+        </select>
+        <select aria-label="Driver" value={driver} onChange={(e) => reset(setDriver)(e.target.value)} className={sel}>
+          <option value="All">Driver: All</option>
+          {drivers.map((d) => (
+            <option key={d.id} value={d.id}>
+              {d.name}
+            </option>
+          ))}
+        </select>
+        <select aria-label="Type" value={type} onChange={(e) => reset(setType)(e.target.value)} className={sel}>
+          <option value="All">Type: All</option>
+          <option>Check-out</option>
+          <option>Check-in</option>
+        </select>
+        <select aria-label="Status" value={status} onChange={(e) => reset(setStatus)(e.target.value)} className={sel}>
+          <option value="All">Status: All</option>
+          <option>Completed</option>
+          <option>Pending review</option>
+        </select>
+        <input aria-label="Date from" type="date" value={dateFrom} onChange={(e) => reset(setDateFrom)(e.target.value)} className={sel} />
+        <input aria-label="Date to" type="date" value={dateTo} onChange={(e) => reset(setDateTo)(e.target.value)} className={sel} />
+      </div>
+      <p className="mt-3 text-sm text-[#74828b]">
+        {filtered.length} handoff{filtered.length === 1 ? "" : "s"} · {withIssues} with issues or damage
+      </p>
+      <div className="mt-3 overflow-hidden rounded-xl border bg-white">
+        {rows.length ? (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead className="border-b bg-[#fafbfc] text-xs text-[#87949d]">
+                <tr>
+                  <th className="px-5 py-3">Type</th>
+                  <th>Trailer</th>
+                  <th>Driver</th>
+                  <th>Date</th>
+                  <th className="px-5">Status</th>
+                  <th>Created by</th>
+                  <th className="px-5">Issues</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((h) => (
+                  <tr key={h.id} className="cursor-pointer border-b last:border-0 hover:bg-[#f8fafb]" onClick={() => router.push(`/handoffs/${h.id}`)}>
+                    <td className="px-5 py-4 font-semibold">{h.type}</td>
+                    <td>{unit(h.trailerId)}</td>
+                    <td>{driverName(h.driverId)}</td>
+                    <td>{new Date(h.date).toLocaleDateString("en-US")}</td>
+                    <td className="px-5">{h.status}</td>
+                    <td>{h.createdBy || "—"}</td>
+                    <td className="px-5">{checklistIssues(h.checklist).length + (h.damageTags?.length ?? 0)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <div className="p-12 text-center text-sm text-[#87949d]">No matching reports</div>
+        )}
+        <div className="flex items-center justify-between border-t px-5 py-3 text-sm text-[#87949d]">
+          <span>
+            Page {current} / {pages}
+          </span>
+          <div className="flex gap-1">
+            <button aria-label="Previous page" disabled={current === 1} onClick={() => setPage(current - 1)} className="rounded border p-2 disabled:opacity-40">
+              <ChevronLeft size={16} />
+            </button>
+            <button aria-label="Next page" disabled={current === pages} onClick={() => setPage(current + 1)} className="rounded border p-2 disabled:opacity-40">
+              <ChevronRight size={16} />
+            </button>
+          </div>
+        </div>
+      </div>
+    </Shell>
+  );
+}
