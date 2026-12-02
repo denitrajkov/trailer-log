@@ -390,12 +390,12 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
   };
   const download = () => {
     if (!saved || !trailer) return;
-    downloadHandoffPdf({ handoff: saved, trailer, driverName: driverName(saved.driverId), settings, previous });
+    downloadHandoffPdf({ handoff: saved, trailer, driverName: driverName(saved.driverId), settings, previous }).catch(() => toast("Could not create the PDF", "error"));
     audit("PDF report downloaded", `${saved.id} · ${trailer.unit}`, `/handoffs/${saved.id}`);
   };
   const invoice = () => {
     if (!saved || !trailer) return;
-    downloadInvoicePdf({ handoff: saved, trailer, customer: customers.find((c) => c.id === saved.rental?.customerId), settings, checkout: previous });
+    downloadInvoicePdf({ handoff: saved, trailer, customer: customers.find((c) => c.id === saved.rental?.customerId), settings, checkout: previous }).catch(() => toast("Could not create the PDF", "error"));
     audit("Invoice downloaded", `${saved.id} · ${trailer.unit}`, `/handoffs/${saved.id}`);
   };
   const makeDamage = () => {

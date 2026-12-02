@@ -94,11 +94,11 @@ function HandoffDetailPageBody() {
     return true;
   };
   const download = () => {
-    downloadHandoffPdf({ handoff, trailer, driverName: driver?.name || handoff.driverId, settings, previous });
+    downloadHandoffPdf({ handoff, trailer, driverName: driver?.name || handoff.driverId, settings, previous }).catch(() => toast("Could not create the PDF", "error"));
     audit("PDF report downloaded", `${handoff.id} · ${trailer?.unit ?? handoff.trailerId}`, href);
   };
   const invoice = () => {
-    downloadInvoicePdf({ handoff, trailer, customer, settings, checkout });
+    downloadInvoicePdf({ handoff, trailer, customer, settings, checkout }).catch(() => toast("Could not create the PDF", "error"));
     audit("Invoice downloaded", `${handoff.id} · ${trailer?.unit ?? handoff.trailerId}`, href);
   };
   const share = async () => {
