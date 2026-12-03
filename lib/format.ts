@@ -9,3 +9,15 @@ export function fmtDuration(sec?: number) {
 }
 
 export const fmtDateTime = (iso: string) => new Date(iso).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" });
+
+/** All "days out" figures count calendar days in the fleet's time zone, not 24-hour blocks. */
+export const FLEET_TZ = "America/Chicago";
+const calendarDay = (ms: number) => new Date(ms).toLocaleDateString("en-CA", { timeZone: FLEET_TZ }); // yyyy-mm-dd
+/** Calendar days from the day a trailer went out to today (0 = went out today). */
+export function daysOut(outIso: string, nowMs: number): number {
+  const a = Date.parse(`${calendarDay(new Date(outIso).getTime())}T00:00:00Z`);
+  const b = Date.parse(`${calendarDay(nowMs)}T00:00:00Z`);
+  return Math.max(0, Math.round((b - a) / 86_400_000));
+}
+/** "Today", "1 day", "2 days" ... */
+export const fmtDaysOut = (n: number) => (n === 0 ? "Today" : `${n} day${n === 1 ? "" : "s"}`);

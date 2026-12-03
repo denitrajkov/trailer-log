@@ -1,10 +1,10 @@
-import type { AuditEvent, BrakeReading, ChecklistAnswer, Company, Customer, DemoUser, Driver, Handoff, Issue, RentalInfo, TireReading, Trailer, ActivityEvent } from "./types";
+import type { AuditEvent, BrakeReading, ChecklistAnswer, Company, Customer, DemoUser, Driver, Handoff, Issue, RentalInfo, TireReading, Trailer } from "./types";
 import { DEFAULT_AGREEMENT, DEFAULT_CHECKLIST, DEFAULT_SETTINGS, BRAKE_POSITIONS, TIRE_POSITIONS } from "./defaults";
 import { computeCharges, sumCharges } from "../charges";
 import { gaugeSvg, photoSvg, signatureSvg } from "./placeholders";
 import { US_STATES } from "../states";
 
-export const company: Company = { id: "co-yopo", name: "Yopo Expedite", location: "Chicago, IL" };
+export const company: Company = { id: "co-yopo", name: "Yopo Expedite Inc", location: "Chicago, IL" };
 export const users: DemoUser[] = [
   { id: "u-admin", company_id: company.id, name: "Morgan Blake", email: "morgan@yopo.com", role: "Admin", initials: "MB" },
   { id: "u-safety", company_id: company.id, name: "Alex Rivera", email: "alex@yopo.com", role: "Dispatcher / Safety", initials: "AR" },
@@ -40,29 +40,28 @@ export const trailers: Trailer[] = UNITS.map((unit, i) => {
   };
 });
 
-export const drivers: Driver[] = Array.from({ length: 40 }, (_, i) => {
+/** Exactly five drivers. Handoffs, trailers and the driver list all refer to these records. */
+const DRIVER_NAMES = ["Jordan Smith", "Maria Garcia", "Darius Cole", "Kevin Patel", "Luis Ortega"];
+export const drivers: Driver[] = DRIVER_NAMES.map((name, i) => {
   const held = trailers.find((t) => t.currentDriverId === `d-${i + 1}`);
   return {
-    company_id: company.id, id: `d-${i + 1}`, name: ["Jordan Smith", "Maria Garcia", "Darius Cole", "Kevin Patel", "Luis Ortega"][i % 5] + (i > 4 ? ` ${i + 1}` : ""),
-    phone: `(312) 555-${String(1000 + i).padStart(4, "0")}`, status: !held && i % 4 === 0 ? "Off duty" as const : "Active" as const,
-    currentTrailerId: held?.id, initials: `D${i + 1}`,
+    company_id: company.id, id: `d-${i + 1}`, name,
+    phone: `(312) 555-${String(1000 + i).padStart(4, "0")}`, status: !held && i === 4 ? ("Off duty" as const) : ("Active" as const),
+    currentTrailerId: held?.id, initials: name.split(" ").map((w) => w[0]).join(""),
   };
 });
 
+/** The first customer is the default on every new Check-out. */
+export const DEFAULT_CUSTOMER_ID = "c-1";
 export const customers: Customer[] = [
+  ["Yopo Expedite Inc", "Morgan Blake", "(312) 555-0100", "billing@yopoexpedite.com", "1200 W Pershing Rd, Chicago, IL 60609"],
   ["Lakeshore Freight LLC", "Dana Whitfield", "(312) 555-0141", "dispatch@lakeshorefreight.com", "410 N Michigan Ave, Chicago, IL"],
   ["Prairie Haulers Inc", "Tom Reyes", "(217) 555-0192", "tom@prairiehaulers.com", "88 County Rd 12, Springfield, IL"],
-  ["Great Lakes Logistics", "Priya Nair", "(414) 555-0120", "ops@greatlakeslog.com", "700 E Water St, Milwaukee, WI"],
-  ["Windy City Carriers", "Marcus Hale", "(773) 555-0177", "marcus@windycitycarriers.com", "5100 S Kedzie Ave, Chicago, IL"],
-  ["Midwest Reefer Lines", "Sofia Alvarez", "(317) 555-0163", "sofia@midwestreefer.com", "230 S Meridian St, Indianapolis, IN"],
-  ["Badger State Transport", "Eli Brandt", "(608) 555-0155", "eli@badgerstate.com", "12 Capitol Sq, Madison, WI"],
-  ["Hoosier Express", "Grace Oyelaran", "(260) 555-0188", "grace@hoosierexpress.com", "301 W Main St, Fort Wayne, IN"],
-  ["River City Trucking", "Dan Kowalski", "(563) 555-0109", "dan@rivercitytrucking.com", "44 Harbor Dr, Davenport, IA"],
 ].map(([name, contact, phone, email, address], i) => ({ company_id: company.id, id: `c-${i + 1}`, name, contact, phone, email, address }));
 
-const answers = (issue?: Record<string, string>): Record<string, ChecklistAnswer> =>
+const answers = (issue?: Record<string, string>, type?: Trailer["type"]): Record<string, ChecklistAnswer> =>
   Object.fromEntries(
-    DEFAULT_CHECKLIST.map((c) => {
+    DEFAULT_CHECKLIST.filter((c) => c.label !== "Reefer unit" || type === "Reefer").map((c) => {
       const note = issue?.[c.label];
       const opt = note ? c.options.find((o) => o.issue) ?? c.options[0] : c.options.find((o) => o.label === "N/A") ?? c.options[0];
       return [c.label, { ok: !opt.issue, note: note ?? "", value: opt.label, severity: opt.issue ? ("Minor" as const) : undefined }];
@@ -107,11 +106,11 @@ const closed: Handoff[] = Array.from({ length: 4 }, (_, n) => {
     charges.total = sumCharges(charges.lines);
   }
   const base = { company_id: company.id, trailerId: t.id, driverId: d.id, status: "Completed" as const, createdBy: "Alex Rivera", department: "Rental", location: "Chicago Yard", agreed: true, agreementText: DEFAULT_AGREEMENT, rental, signature: signatureSvg(d.name), staffSignature: signatureSvg("Alex Rivera"), geo: geo(n) };
-  const out: Handoff = { ...base, id: `HO-${2001 + 2 * n}`, type: "Check-out", date: new Date(outAt).toISOString(), state: "Closed", linkedId: `HO-${2002 + 2 * n}`, durationSec: 540 + n * 41, damageReported: false, checklist: answers(), tires: outTires, brakes: outBrakes, photos: n < 3 ? photosFor(n) : [] };
+  const out: Handoff = { ...base, id: `HO-${2001 + 2 * n}`, type: "Check-out", date: new Date(outAt).toISOString(), state: "Closed", linkedId: `HO-${2002 + 2 * n}`, durationSec: 540 + n * 41, damageReported: false, checklist: answers(undefined, t.type), tires: outTires, brakes: outBrakes, photos: n < 3 ? photosFor(n) : [] };
   const inn: Handoff = {
     ...base, id: `HO-${2002 + 2 * n}`, type: "Check-in", date: new Date(inAt).toISOString(), state: "Closed", linkedId: out.id, durationSec: 420 + n * 53,
     status: issueNote ? "Pending review" : "Completed", damageReported: !!issueNote, damageTags: issueNote ? ["Left side: Other — torn mud flap"] : [],
-    checklist: answers(issueNote), tires: n < 5 ? withGauge(inTires) : inTires, brakes: inBrakes, photos: n < 3 ? photosFor(n + 5) : [], charges,
+    checklist: answers(issueNote, t.type), tires: n < 5 ? withGauge(inTires) : inTires, brakes: inBrakes, photos: n < 3 ? photosFor(n + 5) : [], charges,
   };
   return [out, inn];
 }).flat();
@@ -124,36 +123,40 @@ const open: Handoff[] = trailers.filter((t) => t.status === "Checked Out").map((
     company_id: company.id, id: `HO-${3000 + n}`, trailerId: t.id, driverId: d.id, type: "Check-out" as const, date: at, status: "Completed" as const,
     state: "Open" as const, createdBy: "Jordan Smith", department: "Rental", location: "Chicago Yard", durationSec: 600 + n * 37, damageReported: false,
     geo: geo(n + 3), rental: rentalFor(t, n + 3, d.name, at.slice(0, 10)), agreed: true, agreementText: DEFAULT_AGREEMENT,
-    signature: signatureSvg(d.name), staffSignature: signatureSvg("Jordan Smith"), checklist: answers(),
+    signature: signatureSvg(d.name), staffSignature: signatureSvg("Jordan Smith"), checklist: answers(undefined, t.type),
     tires: withGauge(t.tires.map((x) => ({ ...x, tread: Math.min(32, x.tread + 1) }))), brakes: (t.brakes as BrakeReading[]).map((b) => ({ ...b, lining: Math.min(8, b.lining + 1) })),
     photos: n < 4 ? photosFor(n + 11) : [],
   };
 });
 export const handoffs: Handoff[] = [...open, ...closed];
 
-// Open issues: every seeded check-in that came back with a checklist issue
+// Open issues: every seeded check-in that came back with a checklist issue. Ids are unique, and the audit log below
+// is built from these same records, so an issue id always points at one trailer and one item.
+let issueNo = 1000;
 export const issues: Issue[] = closed
-  .filter((h) => h.type === "Check-in" && Object.values(h.checklist ?? {}).some((v) => !v.ok))
-  .flatMap((h, n) =>
+  .filter((h) => h.type === "Check-in")
+  .flatMap((h) =>
     Object.entries(h.checklist ?? {})
       .filter(([, v]) => !v.ok)
-      .map(([item, v]) => ({
-        company_id: company.id, id: `ISS-${1001 + n}`, trailerId: h.trailerId, item, note: v.note, severity: "Minor" as const, photos: [],
-        reportedBy: h.createdBy ?? "Alex Rivera", reportedAt: h.date, handoffId: h.id, handoffType: "Check-in" as const,
-        driverId: h.driverId, driverName: drivers.find((d) => d.id === h.driverId)?.name ?? h.driverId, status: "Open" as const,
-        history: [{ id: `ise-${1001 + n}`, at: h.date, by: h.createdBy ?? "Alex Rivera", kind: "reported" as const, text: `MINOR damage found at check-in ${h.id}: ${v.note}`, handoffId: h.id }],
-      })),
+      .map(([item, v]) => {
+        const id = `ISS-${++issueNo}`;
+        const by = h.createdBy ?? "Alex Rivera";
+        return {
+          company_id: company.id, id, trailerId: h.trailerId, item, note: v.note, severity: "Minor" as const, photos: [],
+          reportedBy: by, reportedAt: h.date, handoffId: h.id, handoffType: "Check-in" as const,
+          driverId: h.driverId, driverName: drivers.find((d) => d.id === h.driverId)?.name ?? h.driverId, status: "Open" as const,
+          history: [{ id: `ise-${id}`, at: h.date, by, kind: "reported" as const, text: `MINOR damage found at check-in ${h.id}: ${v.note}`, handoffId: h.id }],
+        };
+      }),
   );
 
+const unitOf = (id: string) => trailers.find((t) => t.id === id)?.unit ?? id;
+const stamp = (iso: string) => new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: "America/Chicago" });
+/** Seed audit log, newest first, derived from the seeded handoffs and issues. */
 export const auditEvents: AuditEvent[] = [
-  { company_id: company.id, id: "a-1", userId: "u-safety", userName: "Alex Rivera", action: "Issue reported", detail: "ISS-1001 — H19418 · Lights", timestamp: "Nov 28, 2026, 10:42 AM", href: "/damages" },
-  { company_id: company.id, id: "a-2", userId: "u-admin", userName: "Morgan Blake", action: "Trailer updated", detail: "H19416 tire threshold changed", timestamp: "Nov 28, 2026, 9:18 AM", href: "/trailers/tr-1" },
-  { company_id: company.id, id: "a-3", userId: "u-driver", userName: "Jordan Smith", action: "Check-in completed", detail: "H19417 signed and submitted", timestamp: "Nov 27, 2026, 4:31 PM", href: "/trailers/tr-2" },
-];
-
-export const activities: ActivityEvent[] = [
-  { id: "act-1", title: "H19418 damage reported", detail: "Right wall puncture · Alex Rivera", time: "12 min ago", tone: "red" },
-  { id: "act-2", title: "H19417 checked in", detail: "Jordan Smith · Chicago yard", time: "38 min ago", tone: "green" },
-  { id: "act-3", title: "Low tread alert", detail: "LR inner · 3/32 · H19418", time: "1 hr ago", tone: "orange" },
-  { id: "act-4", title: "H19416 maintenance opened", detail: "Air line issue · Maria Garcia", time: "2 hrs ago", tone: "blue" },
-];
+  ...open.map((h) => ({ at: h.date, user: users.find((u) => u.name === h.createdBy), action: "Check-out completed", detail: `${h.id} · ${unitOf(h.trailerId)} · ${h.rental?.customerName ?? ""}`, href: `/handoffs/${h.id}` })),
+  ...closed.filter((h) => h.type === "Check-in").map((h) => ({ at: h.date, user: users.find((u) => u.name === h.createdBy), action: "Check-in completed", detail: `${h.id} · ${unitOf(h.trailerId)}`, href: `/handoffs/${h.id}` })),
+  ...issues.map((i) => ({ at: i.reportedAt, user: users.find((u) => u.name === i.reportedBy), action: "Damage reported", detail: `${i.id} · ${unitOf(i.trailerId)} · ${i.item}`, href: `/damages/${i.id}` })),
+]
+  .sort((a, b) => b.at.localeCompare(a.at))
+  .map((e, n) => ({ company_id: company.id, id: `a-${n + 1}`, userId: e.user?.id ?? "u-safety", userName: e.user?.name ?? "Alex Rivera", action: e.action, detail: e.detail, timestamp: stamp(e.at), href: e.href }));

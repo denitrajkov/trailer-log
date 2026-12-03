@@ -13,7 +13,7 @@ import { parseTrailerQr } from "@/lib/data/qr";
 import { FEATURES } from "@/lib/features";
 import { compressImage } from "@/lib/image";
 import { checklistIssues, findOpenStartInspection, nextHandoffId, replacementText, specLabel } from "@/lib/compare";
-import { computeCharges, rentalDays } from "@/lib/charges";
+import { computeCharges } from "@/lib/charges";
 import { downloadHandoffPdf, downloadInvoicePdf } from "@/lib/pdf";
 import { issueLine, KNOWN_LABEL, openMajor, openMinor, syncIssuesFromHandoff, toKnown } from "@/lib/issues";
 import { itemSeverity } from "@/lib/data/defaults";
@@ -26,10 +26,10 @@ import { WalkAroundVideoSection, type VideoDraft } from "@/components/walkaround
 import { videoStore, VideoStorageError, NO_SPACE_MESSAGE } from "@/lib/data/videos";
 import { DEPARTMENT } from "@/lib/data/defaults";
 import { createSpinView } from "@/lib/media/spin";
-import { fmtDuration, money } from "@/lib/format";
+import { fmtDuration, money, daysOut as calDaysOut, fmtDaysOut, FLEET_TZ } from "@/lib/format";
 import { lpLabel } from "@/lib/states";
 import { HandoffComparison } from "./handoff-comparison";
-import { ChecklistPhotosStep, checklistStatus, type Photo } from "./checklist-photos";
+import { ChecklistPhotosStep, checklistStatus, visibleChecklist, type Photo } from "./checklist-photos";
 import { TreadWarning } from "./tread-warning";
 import { ConfirmDialog } from "./confirm";
 import { highKey, highTires, treadProblem, TREAD } from "@/lib/tires";
@@ -38,7 +38,12 @@ import { TrailerDiagram } from "./trailer-diagram";
 import { ChargesSummary } from "./charges-summary";
 
 const damageTypes = ["Dent", "Puncture", "Scratch / scrape", "Crack", "Rust", "Missing part", "Door / latch damage", "Tire damage", "Other"];
+const DEFAULT_CUSTOMER = "Yopo Expedite Inc";
 const EXTRA_ANGLE = "Damage close-up";
+/** Marks a tire / brake that has not been measured yet. */
+const UNSET = -1;
+const TREAD_PICKS = Array.from({ length: 13 }, (_, i) => i + 2); // 2..14
+const shortDay = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: FLEET_TZ });
 /** Check-out: every open issue on the trailer is pre-marked in the checklist, so the new driver is not blamed for it. */
 function knownChecklist(trailerId: string | undefined): Record<string, ChecklistAnswer> {
   if (!trailerId) return {};
@@ -77,21 +82,22 @@ function WizardInner({ mode, presetId, onReset }: { mode: Mode; presetId: string
     const t = presetId ? trailers.find((x) => x.id === presetId) : undefined;
     return t && eligible(t) ? t : undefined;
   });
-  const cloneTires = (t?: Trailer): TireReading[] => t?.tires.map((x) => ({ ...x, history: [...x.history], gauge: undefined })) ?? [];
-  const cloneBrakes = (t?: Trailer): BrakeReading[] => BRAKE_POSITIONS.map((p) => ({ position: p, lining: t?.brakes?.find((b) => b.position === p)?.lining ?? 8 }));
+  // readings start EMPTY (UNSET): the technician must measure every tire and brake
+  const cloneTires = (t?: Trailer): TireReading[] => t?.tires.map((x) => ({ ...x, history: [...x.history], gauge: undefined, tread: UNSET })) ?? [];
+  const cloneBrakes = (): BrakeReading[] => BRAKE_POSITIONS.map((p) => ({ position: p, lining: UNSET }));
 
   // started from the "Currently out" list or a trailer page: skip the picker
   const [step, setStep] = useState(preset ? 2 : 1);
   const [trailerId, setTrailerId] = useState(preset?.id ?? "");
   const [tires, setTires] = useState<TireReading[]>(() => cloneTires(preset));
-  const [brakes, setBrakes] = useState<BrakeReading[]>(() => cloneBrakes(preset));
+  const [brakes, setBrakes] = useState<BrakeReading[]>(() => cloneBrakes());
   const [driverId, setDriverId] = useState("");
   const [when, setWhen] = useState(() => localDateTimeInput());
   const [location, setLocation] = useState(settings.yards[0] ?? settings.location);
   const [query, setQuery] = useState("");
   const [scanning, setScanning] = useState(false);
   // rental (check-out)
-  const [customerId, setCustomerId] = useState("");
+  const [customerId, setCustomerId] = useState(() => (isIn ? "" : (data.customers().find((c) => c.name === DEFAULT_CUSTOMER)?.id ?? "")));
   const [newCustomer, setNewCustomer] = useState("");
   const [dateOfRent, setDateOfRent] = useState(() => localDateTimeInput().slice(0, 10));
   const [driverTruck, setDriverTruck] = useState("");
@@ -155,14 +161,19 @@ function WizardInner({ mode, presetId, onReset }: { mode: Mode; presetId: string
   const effDepartment = DEPARTMENT;
   const effLocation = locked ? (previous.location ?? location) : location;
   const driverName = (id: string) => drivers.find((d) => d.id === id)?.name || id;
+  // Check-out: the driver may already have a trailer out. Allowed, but only after an explicit confirmation.
+  const driverOut = !isIn && effDriverId ? trailers.find((t) => t.status === "Checked Out" && t.currentDriverId === effDriverId && t.id !== trailerId) : undefined;
+  const driverOutSince = driverOut ? data.handoffs().find((h) => h.trailerId === driverOut.id && h.type === "Check-out" && h.state === "Open")?.date : undefined;
+  const driverOutDays = driverOutSince ? calDaysOut(driverOutSince, nowMs()) : undefined;
+  const [confirmedDriver, setConfirmedDriver] = useState("");
 
   const selectTrailer = useCallback(
     (t: Trailer) => {
       setTouched(true);
       setChecklist(isIn ? {} : knownChecklist(t.id));
       setTrailerId(t.id);
-      setTires(t.tires.map((x) => ({ ...x, history: [...x.history], gauge: undefined })));
-      setBrakes(BRAKE_POSITIONS.map((p) => ({ position: p, lining: t.brakes?.find((b) => b.position === p)?.lining ?? 8 })));
+      setTires(t.tires.map((x) => ({ ...x, history: [...x.history], gauge: undefined, tread: UNSET })));
+      setBrakes(BRAKE_POSITIONS.map((p) => ({ position: p, lining: UNSET })));
       setDriverId(isIn ? (t.currentDriverId ?? "") : "");
       setError("");
     },
@@ -220,7 +231,8 @@ function WizardInner({ mode, presetId, onReset }: { mode: Mode; presetId: string
     setTagNote("");
   };
 
-  const ck = checklistStatus(settings.checklist, checklist, photos, requiredAngles, isIn);
+  const checklistItems = visibleChecklist(settings.checklist, trailer?.type);
+  const ck = checklistStatus(checklistItems, checklist, photos, requiredAngles, isIn);
   const blocked4 = !ck.complete || !agreed || (videoRule === "required" && !video);
   // damages found at this check-in with their "who pays" decision, and the exact text the driver signs
   const rows = isIn ? damageRows(checklist) : [];
@@ -262,6 +274,26 @@ function WizardInner({ mode, presetId, onReset }: { mode: Mode; presetId: string
     // keep the old tire: undo brand/size edits; the tread is left for the user to correct
     if (b) setTires((ts) => ts.map((x) => (x.position === pos ? { ...x, brand: b.brand, size: b.size } : x)));
   };
+  /** The most recent reading of this trailer (any Check-out / Check-in), else the value on the trailer record. */
+  const lastHandoff = trailer ? data.handoffs().find((h) => h.trailerId === trailer.id && h.tires?.length) : undefined;
+  const lastTire = (pos: string) => {
+    const r = lastHandoff?.tires?.find((t) => t.position === pos);
+    if (r) return { value: r.tread, at: lastHandoff!.date };
+    const t = trailer?.tires.find((x) => x.position === pos);
+    return t ? { value: t.tread } : undefined;
+  };
+  const lastBrake = (pos: string) => {
+    const r = lastHandoff?.brakes?.find((b) => b.position === pos);
+    if (r) return { value: r.lining, at: lastHandoff!.date };
+    const b = trailer?.brakes?.find((x) => x.position === pos);
+    return b ? { value: b.lining } : undefined;
+  };
+  const lastLabel = (l: { value: number; at?: string } | undefined, unit: string) => (l ? `Last: ${l.value}/${unit}${l.at ? ` on ${shortDay(l.at)}` : ""}` : "No previous reading");
+  const sameTire = (pos: string) => { const l = lastTire(pos); if (l) setTires((ts) => ts.map((x) => (x.position === pos ? { ...x, tread: l.value } : x))); };
+  const sameBrake = (pos: string) => { const l = lastBrake(pos); if (l) setBrakes((bs) => bs.map((x) => (x.position === pos ? { ...x, lining: l.value } : x))); };
+  const sameAll = () => { tires.forEach((t) => sameTire(t.position)); brakes.forEach((b) => sameBrake(b.position)); };
+  const readingsDone = tires.filter((t) => t.tread >= 0).length + brakes.filter((b) => b.lining >= 0).length;
+  const readingsTotal = tires.length + brakes.length;
   const outBrake = (pos: string) => previous?.brakes?.find((b) => b.position === pos)?.lining;
 
   const validate = (s: number): string => {
@@ -271,6 +303,7 @@ function WizardInner({ mode, presetId, onReset }: { mode: Mode; presetId: string
     }
     if (s === 2) {
       if (!effDriverId) return "Select the driver.";
+      if (driverOut && confirmedDriver !== `${effDriverId}:${driverOut.id}`) return `${driverName(effDriverId)} already has ${driverOut.unit} out. Confirm to continue.`;
       if (!when) return isIn ? "Enter the return date and time." : "Enter the date and time.";
       if (!effDepartment || !effLocation) return "Choose a department and a location.";
       if (!isIn) {
@@ -282,6 +315,7 @@ function WizardInner({ mode, presetId, onReset }: { mode: Mode; presetId: string
       }
     }
     if (s === 3) {
+      if (readingsDone < readingsTotal) return `Enter every reading: ${tires.filter((t) => t.tread < 0).length} tire(s) and ${brakes.filter((b) => b.lining < 0).length} brake(s) still empty.`;
       const bad = tires.find((t) => treadProblem(t.tread) === "range");
       if (bad) return `Tread at ${bad.position} must be between 0 and ${TREAD.max}/32.`;
       const blank = tires.find((t) => t.replaced && (!t.brand.trim() || !t.size.trim()));
@@ -487,7 +521,7 @@ function WizardInner({ mode, presetId, onReset }: { mode: Mode; presetId: string
     .sort((a, b) => a.unit.localeCompare(b.unit))
     .slice(0, 30);
   const chosenCustomer = customers.find((c) => c.id === customerId);
-  const daysOut = previous ? rentalDays(previous.date, new Date(when || nowMs()).toISOString()) : 0;
+  const daysOut = previous ? calDaysOut(previous.date, new Date(when || nowMs()).getTime()) : 0;
 
 
   return (
@@ -550,7 +584,7 @@ function WizardInner({ mode, presetId, onReset }: { mode: Mode; presetId: string
                 ["Driver", previous.rental?.driverName ?? driverName(previous.driverId)],
                 ["Customer", previous.rental?.customerName ?? "—"],
                 ["Date out", new Date(previous.date).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })],
-                ["Days out", `${daysOut} day${daysOut === 1 ? "" : "s"}`],
+                ["Days out", fmtDaysOut(daysOut)],
               ] as const
             ).map(([k, v]) => (
               <div key={k} className="min-w-0">
@@ -650,6 +684,19 @@ function WizardInner({ mode, presetId, onReset }: { mode: Mode; presetId: string
                       {drivers.filter((d) => d.status === "Active" || d.id === driverId).map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
                     </select>
                   </label>
+                  {driverOut && (
+                    <div role="alert" data-testid="driver-out-warning" className="rounded-lg border border-warn-line bg-warn-soft p-3 text-sm text-warn-ink sm:col-span-2 lg:col-span-3">
+                      <p className="font-semibold">{driverName(effDriverId)} already has {driverOut.unit} out{driverOutDays !== undefined ? ` (${driverOutDays === 0 ? "today" : fmtDaysOut(driverOutDays)})` : ""}. Continue?</p>
+                      {confirmedDriver === `${effDriverId}:${driverOut.id}` ? (
+                        <p className="mt-1 text-xs font-semibold">Confirmed: a second trailer will be rented to this driver.</p>
+                      ) : (
+                        <div className="mt-2 flex gap-2">
+                          <button type="button" onClick={() => setConfirmedDriver(`${effDriverId}:${driverOut.id}`)} data-testid="driver-out-confirm" className="rounded-md bg-navy px-3 py-1.5 text-xs font-semibold text-white">Yes, continue</button>
+                          <button type="button" onClick={() => setDriverId("")} className="rounded-md border bg-white px-3 py-1.5 text-xs font-semibold">Choose another driver</button>
+                        </div>
+                      )}
+                    </div>
+                  )}
                   {!isIn && (
                     <>
                       <label className="text-sm font-medium">
@@ -725,8 +772,9 @@ function WizardInner({ mode, presetId, onReset }: { mode: Mode; presetId: string
               Tires: green ≥ {settings.greenThreshold}/32 · amber ≥ {settings.amberThreshold}/32. Brakes (8/8 = new): green ≥ {settings.brakeGreen}/8 · amber ≥ {settings.brakeAmber}/8.
             </p>
             <div className="mt-3">
-              <TrailerDiagram tires={tires} brakes={brakes} settings={settings} />
+              <TrailerDiagram tires={tires.filter((t) => t.tread >= 0)} brakes={brakes.filter((b) => b.lining >= 0)} settings={settings} />
             </div>
+            <button type="button" onClick={sameAll} data-testid="all-same-as-last" className="mt-3 h-10 rounded-lg border bg-white px-3 text-sm font-semibold text-navy">All same as last</button>
             <h3 className="mt-4 font-semibold">Brakes · lining in 8ths</h3>
             <div className="mt-2 grid gap-2 sm:grid-cols-2">
               {brakes.map((b, i) => (
@@ -735,6 +783,10 @@ function WizardInner({ mode, presetId, onReset }: { mode: Mode; presetId: string
                     Brake {b.position} <span className="text-xs font-normal text-muted">(axle {b.position[0]}, {b.position[2] === "R" ? "right" : "left"})</span>
                     {outBrake(b.position) !== undefined && <span className="ml-2 text-xs font-medium text-info-ink">Out: {outBrake(b.position)}/8</span>}
                     {b.replaced && <span className="ml-2 rounded-full bg-rep-soft px-2 py-0.5 text-[10px] font-semibold text-rep-ink">Replaced</span>}
+                  </p>
+                  <p className="mt-1 flex items-center gap-2 text-xs text-muted">
+                    <span data-testid={`last-${b.position}`}>{lastLabel(lastBrake(b.position), "8")}</span>
+                    <button type="button" onClick={() => sameBrake(b.position)} disabled={!lastBrake(b.position)} aria-label={`${b.position} same as last`} className="rounded border px-2 py-0.5 font-semibold text-navy disabled:opacity-40">Same as last</button>
                   </p>
                   {isIn && (
                     <label className="mt-2 flex cursor-pointer items-center gap-2 text-xs font-medium">
@@ -793,6 +845,10 @@ function WizardInner({ mode, presetId, onReset }: { mode: Mode; presetId: string
                             Out: {base.tread}/32 · {specLabel(base)}
                           </p>
                         )}
+                        <p className="mt-0.5 flex items-center gap-2 text-xs text-muted">
+                          <span data-testid={`last-${t.position}`}>{lastLabel(lastTire(t.position), "32")}</span>
+                          <button type="button" onClick={() => sameTire(t.position)} disabled={!lastTire(t.position)} aria-label={`${t.position} same as last`} className="rounded border px-2 py-0.5 font-semibold text-navy disabled:opacity-40">Same as last</button>
+                        </p>
                       </div>
                       <div className="flex items-center gap-2">
                         <input
@@ -801,14 +857,26 @@ function WizardInner({ mode, presetId, onReset }: { mode: Mode; presetId: string
                           min="0"
                           max={TREAD.max}
                           aria-label={`${t.position} tread`}
-                          value={t.tread}
-                          onChange={(e) => setTires((ts) => ts.map((x, j) => (j === i ? { ...x, tread: Number(e.target.value) } : x)))}
-                          className={`h-10 w-16 rounded border text-center font-semibold ${treadClasses[treadLevel(t.tread, settings)]}`}
+                          value={t.tread < 0 ? "" : t.tread}
+                          placeholder="—"
+                          onChange={(e) => setTires((ts) => ts.map((x, j) => (j === i ? { ...x, tread: e.target.value === "" ? UNSET : Number(e.target.value) } : x)))}
+                          className={`h-10 w-16 rounded border text-center font-semibold ${t.tread < 0 ? "bg-white" : treadClasses[treadLevel(t.tread, settings)]}`}
                         />
                         <span className="text-xs">/32</span>
                       </div>
                     </div>
-                    <TreadWarning value={t.tread} />
+                    <div className="mt-2 grid grid-cols-7 gap-1">
+                      {TREAD_PICKS.map((n) => {
+                        const on = t.tread === n;
+                        const lv = treadLevel(n, settings);
+                        return (
+                          <button key={n} type="button" aria-label={`${t.position} ${n} of 32`} aria-pressed={on} onClick={() => setTires((ts) => ts.map((x, j) => (j === i ? { ...x, tread: n } : x)))} style={on ? { background: levelSolid[lv], borderColor: levelSolid[lv], color: "#fff" } : { borderColor: levelColor[lv], color: levelInk[lv] }} className="h-9 rounded-md border-2 text-xs font-bold">
+                            {n}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {t.tread >= 0 && <TreadWarning value={t.tread} />}
                     {isIn ? (
                       <>
                         <label className="mt-2 flex cursor-pointer items-center gap-2 text-xs font-medium">
@@ -865,7 +933,7 @@ function WizardInner({ mode, presetId, onReset }: { mode: Mode; presetId: string
         )}
         {step === 4 && (
           <div>
-            <ChecklistPhotosStep items={settings.checklist} checklist={checklist} onChecklist={setChecklist} photos={photos} onPhotos={setPhotos} requiredAngles={requiredAngles} trailerType={trailer?.type} payments={isIn} knownAtCheckout={previous?.knownIssues?.map((k) => k.item) ?? []} known={Object.fromEntries(knownOpen.map((i) => [i.item, i]))} defaultSeverity={(label) => itemSeverity(settings.checklist, label)} />
+            <ChecklistPhotosStep items={checklistItems} checklist={checklist} onChecklist={setChecklist} photos={photos} onPhotos={setPhotos} requiredAngles={requiredAngles} trailerType={trailer?.type} payments={isIn} knownAtCheckout={previous?.knownIssues?.map((k) => k.item) ?? []} known={Object.fromEntries(knownOpen.map((i) => [i.item, i]))} defaultSeverity={(label) => itemSeverity(settings.checklist, label)} />
 
             <div className="mt-4">
               <WalkAroundVideoSection rule={videoRule} unit={trailer?.unit ?? ""} maxSec={settings.maxVideoSec} recordedBy={session.name} draft={video} onChange={setVideo} />
@@ -1071,13 +1139,16 @@ function WizardInner({ mode, presetId, onReset }: { mode: Mode; presetId: string
           ) : (
             <span />
           )}
+          {step === 3 && (
+            <span data-testid="step-summary" className="min-w-0 flex-1 text-center text-xs font-semibold text-secondary">{readingsDone} of {readingsTotal} readings entered</span>
+          )}
           {step === 4 && (
             <span data-testid="step-summary" className="min-w-0 flex-1 text-center text-xs font-semibold text-secondary">
               {ck.issues} issue{ck.issues === 1 ? "" : "s"} · {ck.photosDone}/{ck.photosTotal} photos{videoRule !== "off" ? ` · video ${video ? "✓" : videoRule === "required" ? "needed" : "—"}` : ""}
             </span>
           )}
           {step < 5 ? (
-            <button onClick={next} aria-disabled={step === 4 && blocked4} className={`${btn} bg-navy text-white ${step === 4 && blocked4 ? "opacity-50" : ""}`}>
+            <button onClick={next} disabled={(step === 3 && readingsDone < readingsTotal) || (step === 4 && blocked4)} className={`${btn} bg-navy text-white disabled:cursor-not-allowed disabled:opacity-50`}>
               Next
               <ChevronRight size={16} />
             </button>

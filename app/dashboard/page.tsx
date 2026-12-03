@@ -9,11 +9,9 @@ import { getSession } from "@/lib/data/session";
 import { canReview } from "@/lib/review";
 import { getSettings } from "@/lib/data/settings";
 import { FEATURES } from "@/lib/features";
-import { rentalDays } from "@/lib/charges";
 import { FleetActivity } from "@/components/fleet-activity";
-import { fmtDateTime } from "@/lib/format";
+import { fmtDateTime, daysOut, fmtDaysOut } from "@/lib/format";
 
-const DAY = 86_400_000;
 /** Check-outs older than this many days get an amber "days out" pill. */
 const LONG_OUT_DAYS = 7;
 
@@ -46,7 +44,8 @@ function DashboardBody() {
   const [trailers] = useState(() => data.trailers());
   const [handoffs] = useState(() => data.handoffs());
   const [issues] = useState(() => data.issues());
-  const [events] = useState(() => data.audit());
+  // "Logged in" events stay in the Audit log only
+  const [events] = useState(() => data.audit().filter((e) => e.action !== "Logged in"));
   const [drivers] = useState(() => data.drivers());
   const [now] = useState(() => Date.now());
 
@@ -95,7 +94,7 @@ function DashboardBody() {
         out,
         driver: out?.rental?.driverName ?? drivers.find((d) => d.id === (out?.driverId ?? t.currentDriverId))?.name ?? "—",
         customer: out?.rental?.customerName ?? "—",
-        days: out ? rentalDays(out.date, new Date(now).toISOString()) : undefined,
+        days: out ? daysOut(out.date, now) : undefined,
       };
     })
     .sort((a, b) => (a.out?.date ?? "").localeCompare(b.out?.date ?? ""));
@@ -110,9 +109,9 @@ function DashboardBody() {
     ...trailers
       .filter((t) => t.status === "Checked Out")
       .map((t) => ({ t, out: handoffs.find((h) => h.trailerId === t.id && h.type === "Check-out") }))
-      .filter(({ out }) => out && now - new Date(out.date).getTime() > 14 * DAY)
+      .filter(({ out }) => out && daysOut(out.date, now) > 14)
       .slice(0, 2)
-      .map(({ t, out }) => ({ title: "Long checkout", detail: `${t.unit} · out ${Math.floor((now - new Date(out!.date).getTime()) / DAY)} days`, badge: "Medium", tone: "blue" as const, href: `/trailers/${t.id}` })),
+      .map(({ t, out }) => ({ title: "Long checkout", detail: `${t.unit} · out ${fmtDaysOut(daysOut(out!.date, now))}`, badge: "Medium", tone: "blue" as const, href: `/trailers/${t.id}` })),
   ];
   const badgeColor = { orange: "bg-warn-soft text-warn-ink", red: "bg-danger-soft text-danger-ink", blue: "bg-info-soft text-info-ink" };
   const dot = { orange: "bg-warn", red: "bg-danger", blue: "bg-info" };
@@ -218,7 +217,7 @@ function DashboardBody() {
                         "—"
                       ) : (
                         <span data-testid="days-out" data-long={days > LONG_OUT_DAYS} className={`rounded-full px-2.5 py-1 text-xs font-bold ${days > LONG_OUT_DAYS ? "bg-warn-soft text-warn-ink" : "bg-tint text-secondary"}`}>
-                          {days} day{days === 1 ? "" : "s"}
+                          {fmtDaysOut(days)}
                         </span>
                       )}
                     </td>
@@ -311,7 +310,7 @@ function DashboardBody() {
               <div className="flex-1">
                 <p className="text-sm font-semibold text-navy">{e.action}</p>
                 <p className="mt-1 text-xs text-muted">
-                  {e.detail} · {e.userName}
+                  {e.detail}{e.detail.includes(e.userName) ? "" : ` · ${e.userName}`}
                 </p>
               </div>
               <span className="whitespace-nowrap text-xs text-muted">{e.timestamp}</span>

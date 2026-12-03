@@ -48,10 +48,10 @@ export const DEFAULT_PENDING_TEXT = "I acknowledge the condition of the trailer 
 export const DEFAULT_CHARGES_TEXT = "I acknowledge the condition of the trailer and accept the charges listed above: Total {total}.";
 
 export const DEFAULT_SETTINGS: DemoSettings = {
-  companyName: "Yopo Expedite", location: "Chicago, IL", timeZone: "America/Chicago", address: "1200 W Pershing Rd, Chicago, IL 60609", phone: "(312) 555-0100", email: "billing@yopo.com",
-  invoiceFooter: "Payment due within 15 days of invoice date. Thank you for renting with Yopo Expedite.",
+  companyName: "Yopo Expedite Inc", location: "Chicago, IL", timeZone: "America/Chicago", address: "1200 W Pershing Rd, Chicago, IL 60609", phone: "(312) 555-0100", email: "billing@yopoexpedite.com",
+  invoiceFooter: "Payment due within 15 days of invoice date. Thank you for renting with Yopo Expedite Inc.",
   greenThreshold: 6, amberThreshold: 4, brakeGreen: 5, brakeAmber: 3,
-  photoAngles: ["Front", "Rear / doors", "Left side", "Right side", "Interior", "Left tire group", "Right tire group"],
+  photoAngles: ["Front", "Rear doors (closed)", "Left side", "Right side", "Interior (doors open)", "Tires – left side", "Tires – right side"],
   yards: ["Chicago Yard"],
   weeklyRent: 200, tireRate: 12, brakeRate: 25, rentRounding: "up",
   walkAroundOut: "optional", walkAroundIn: "optional", maxVideoSec: 120,

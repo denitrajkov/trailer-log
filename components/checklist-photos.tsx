@@ -21,6 +21,9 @@ const isExtraPhoto = (p: Photo, required: string[]) => !required.includes(p.angl
 /** Everything the step still needs, used by the step itself, the sticky bar and the Next button. */
 export const COMPANY_REASONS = ["Pre-existing", "Road hazard", "Normal wear", "Other"] as const;
 
+/** The Reefer unit is only checked on Reefer trailers; every other type never sees it. */
+export const visibleChecklist = (items: ChecklistItem[], trailerType?: string) => items.filter((i) => i.label !== "Reefer unit" || trailerType === "Reefer");
+
 export function checklistStatus(items: ChecklistItem[], checklist: Record<string, ChecklistAnswer>, photos: Photo[], requiredAngles: string[], needPayer = false) {
   const unanswered = items.filter((i) => !checklist[i.label]).map((i) => i.label);
   const missingNotes = items.filter((i) => checklist[i.label] && !checklist[i.label].ok && !checklist[i.label].known && !checklist[i.label].note.trim()).map((i) => i.label);
