@@ -2,6 +2,7 @@ import type { Trailer, Issue, AuditEvent, DemoUser, Handoff, Driver, Customer } 
 import { trailers, issues, auditEvents, users, handoffs, drivers, customers } from "./seed";
 import { getSession } from "./session";
 import { videoStore } from "./videos";
+import { duplicateOpenRental, openRentalOf } from "./rentals";
 
 import { DATA_VERSION, PREFIX, NS } from "./version";
 export { DATA_VERSION };
@@ -70,10 +71,27 @@ export function read<T>(key: string, fallback: T): T {
   }
 }
 
+function rejectRental(driverId: string, trailerId: string): false {
+  const name = read<Driver[]>("drivers", drivers).find((d) => d.id === driverId)?.name ?? "This driver";
+  const unit = read<Trailer[]>("trailers", trailers).find((t) => t.id === trailerId)?.unit ?? trailerId;
+  window.dispatchEvent(new CustomEvent("trailerlog-toast", { detail: { message: `${name} already has ${unit}. Check it in first.`, tone: "error" } }));
+  return false;
+}
+
 /** Persists a value. For tenant collections only the current company's rows are replaced. Returns false when browser storage is full. */
 export function write<T>(key: string, value: T): boolean {
   if (typeof window === "undefined") return false;
   let toStore: unknown = value;
+  // Rule enforced here, not only in the UI: one driver can have only ONE open Check-out
+  if (key === "handoffs" && Array.isArray(value)) {
+    const dup = duplicateOpenRental(value as Handoff[]);
+    if (dup) return rejectRental(dup.driverId, dup.first.trailerId);
+  }
+  if (key === "trailers" && Array.isArray(value)) {
+    const out = (value as Trailer[]).filter((t) => t.status === "Checked Out" && t.currentDriverId);
+    const twice = out.find((t, i) => out.findIndex((o) => o.currentDriverId === t.currentDriverId) !== i);
+    if (twice) return rejectRental(twice.currentDriverId as string, out.find((o) => o.currentDriverId === twice.currentDriverId)!.id);
+  }
   if (key in collections && Array.isArray(value)) {
     const cid = getSession().company_id;
     const others = read<{ company_id: string }[]>(key, collections[key] as { company_id: string }[]).filter((r) => r.company_id !== cid);
@@ -101,6 +119,12 @@ export const data = {
   /** Newest first. */
   handoffs: () => scoped<Handoff>("handoffs").sort((a, b) => b.date.localeCompare(a.date)),
   drivers: () => scoped<Driver>("drivers"),
+  /** The driver's open rental (one at most): the Check-out record and its trailer. */
+  openRental: (driverId: string, exceptTrailerId?: string) => {
+    const handoff = openRentalOf(scoped<Handoff>("handoffs"), driverId, exceptTrailerId);
+    const trailer = handoff ? scoped<Trailer>("trailers").find((t) => t.id === handoff.trailerId) : undefined;
+    return handoff ? { handoff, trailer } : undefined;
+  },
   customers: () => scoped<Customer>("customers"),
   /** Clears the demo data and the stored walk-around videos. Await it before leaving the page. */
   reset: (): Promise<void> => {

@@ -359,6 +359,15 @@ function HandoffDetailPageBody() {
             )}
           </section>
 
+          {handoff.release && (
+            <section className={`${card} border-danger-line`} data-testid="release-note">
+              <SectionTitle icon={TriangleAlert} tone="warn">Released with low tread / brakes</SectionTitle>
+              <p className="mt-2 text-sm font-semibold text-danger-ink">{handoff.release.items.join(" · ")} (below the safe threshold)</p>
+              <p className="mt-1 text-sm"><b>Reason:</b> {handoff.release.reason}</p>
+              <p className="mt-1 text-xs text-muted">Released anyway by {handoff.release.by} on {new Date(handoff.release.at).toLocaleString("en-US")}</p>
+            </section>
+          )}
+
           {handoff.type === "Check-out" && !!handoff.knownIssues?.length && (
             <section className={`${card} border-danger-line`} data-testid="known-issues">
               <SectionTitle icon={TriangleAlert} tone="warn">Known damages at release</SectionTitle>

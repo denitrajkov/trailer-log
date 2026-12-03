@@ -96,6 +96,7 @@ export interface Handoff {
   damageTags?: string[];
   comparison?: { tireChanges: string[]; newDamage: string[] };
   /** Check-out: open issues the trailer left with (acknowledged by the driver). */ knownIssues?: KnownIssue[]; issueAck?: boolean;
+  /** Check-out: released although a tire / brake was below the safe threshold (reason required) */ release?: { reason: string; items: string[]; by: string; at: string };
   /** ids of the issues created from this handoff */ issueIds?: string[];
   charges?: Charges; comments?: Comment[]; esign?: ESign;
 }

@@ -21,7 +21,7 @@ const UNITS = ["H19416", "H19417", "H19418"];
 const STATUSES: Trailer["status"][] = ["In Yard", "Checked Out", "In Yard"];
 export const trailers: Trailer[] = UNITS.map((unit, i) => {
   const status = STATUSES[i];
-  const driverNo = status === "Checked Out" ? 1 : 0; // H19417 is rented to driver d-1
+  const driverNo = status === "Checked Out" ? 2 : 0; // H19417 is rented to driver d-2 (one open rental per driver)
   const type = types[i % types.length];
   const make = makes[i % makes.length];
   const lowTire = i === 2 ? 3 : 0; // H19418 has one tire below 4/32

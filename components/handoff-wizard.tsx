@@ -15,7 +15,7 @@ import { compressImage } from "@/lib/image";
 import { checklistIssues, findOpenStartInspection, nextHandoffId, replacementText, specLabel } from "@/lib/compare";
 import { computeCharges } from "@/lib/charges";
 import { downloadHandoffPdf, downloadInvoicePdf } from "@/lib/pdf";
-import { issueLine, KNOWN_LABEL, openMajor, openMinor, syncIssuesFromHandoff, toKnown } from "@/lib/issues";
+import { issueLine, KNOWN_LABEL, LEGAL_MIN_ITEM, openMajor, openMinor, reportTireBelowLegal, syncIssuesFromHandoff, toKnown } from "@/lib/issues";
 import { itemSeverity } from "@/lib/data/defaults";
 import { damageRows, driverTotal, payerLabel, signatureText, withDamageCharges } from "@/lib/agreement";
 import { SeverityPill } from "./severity-pill";
@@ -56,13 +56,15 @@ const stepNames = ["Trailer", "Details", "Tires & brakes", "Checklist & photos",
 type Mode = "Check-out" | "Check-in";
 
 export function HandoffWizard({ mode }: { mode: Mode }) {
-  const presetId = useSearchParams().get("trailer");
+  const params = useSearchParams();
+  const presetId = params.get("trailer");
+  const presetDriver = params.get("driver");
   // bumping the run discards the draft: the wizard remounts empty at step 1
   const [run, setRun] = useState(0);
-  return <WizardInner key={`${mode}-${presetId}-${run}`} mode={mode} presetId={presetId} onReset={() => setRun((n) => n + 1)} />;
+  return <WizardInner key={`${mode}-${presetId}-${presetDriver}-${run}`} mode={mode} presetId={presetId} presetDriver={presetDriver} onReset={() => setRun((n) => n + 1)} />;
 }
 
-function WizardInner({ mode, presetId, onReset }: { mode: Mode; presetId: string | null; onReset: () => void }) {
+function WizardInner({ mode, presetId, presetDriver, onReset }: { mode: Mode; presetId: string | null; presetDriver: string | null; onReset: () => void }) {
   const router = useRouter();
   const settings = getSettings();
   const requiredAngles = settings.photoAngles;
@@ -91,7 +93,9 @@ function WizardInner({ mode, presetId, onReset }: { mode: Mode; presetId: string
   const [trailerId, setTrailerId] = useState(preset?.id ?? "");
   const [tires, setTires] = useState<TireReading[]>(() => cloneTires(preset));
   const [brakes, setBrakes] = useState<BrakeReading[]>(() => cloneBrakes());
-  const [driverId, setDriverId] = useState("");
+  // Check-out can start with a driver already chosen (?driver=, e.g. from the Check-in success screen)
+  const startDriver = !isIn && presetDriver && data.drivers().some((d) => d.id === presetDriver && d.status === "Active") ? presetDriver : "";
+  const [driverId, setDriverId] = useState(startDriver);
   const [when, setWhen] = useState(() => localDateTimeInput());
   const [location, setLocation] = useState(settings.yards[0] ?? settings.location);
   const [query, setQuery] = useState("");
@@ -161,11 +165,23 @@ function WizardInner({ mode, presetId, onReset }: { mode: Mode; presetId: string
   const effDepartment = DEPARTMENT;
   const effLocation = locked ? (previous.location ?? location) : location;
   const driverName = (id: string) => drivers.find((d) => d.id === id)?.name || id;
-  // Check-out: the driver may already have a trailer out. Allowed, but only after an explicit confirmation.
-  const driverOut = !isIn && effDriverId ? trailers.find((t) => t.status === "Checked Out" && t.currentDriverId === effDriverId && t.id !== trailerId) : undefined;
-  const driverOutSince = driverOut ? data.handoffs().find((h) => h.trailerId === driverOut.id && h.type === "Check-out" && h.state === "Open")?.date : undefined;
-  const driverOutDays = driverOutSince ? calDaysOut(driverOutSince, nowMs()) : undefined;
-  const [confirmedDriver, setConfirmedDriver] = useState("");
+  // Rule: one driver can have only ONE trailer out. Drivers with an open rental cannot be selected (the data layer enforces it too).
+  const driverBusy = !isIn && effDriverId ? data.openRental(effDriverId, trailerId) : undefined;
+  const busyText = driverBusy ? `${driverName(effDriverId)} already has ${driverBusy.trailer?.unit ?? "a trailer"}. Check it in first.` : "";
+  // Check-out safety: a tire / brake in the red is only released with a reason; a tire below the legal minimum is never released
+  const [releaseReason, setReleaseReason] = useState("");
+  const [releaseAck, setReleaseAck] = useState("");
+  const [askRelease, setAskRelease] = useState(false);
+  const [legalIssue, setLegalIssue] = useState<Issue | null>(null);
+  const illegalTires = !isIn ? tires.filter((t) => t.tread >= 0 && t.tread < TREAD.legalMin) : [];
+  const lowItems = !isIn
+    ? [
+        ...tires.filter((t) => t.tread >= TREAD.legalMin && treadLevel(t.tread, settings) === "low").map((t) => `${t.position} tire at ${t.tread}/32`),
+        ...brakes.filter((b) => b.lining >= 0 && brakeLevel(b.lining, settings) === "low").map((b) => `${b.position} brake at ${b.lining}/8`),
+      ]
+    : [];
+  const lowKey = lowItems.join("|");
+  const released = lowItems.length > 0 && releaseAck === lowKey;
 
   const selectTrailer = useCallback(
     (t: Trailer) => {
@@ -174,10 +190,10 @@ function WizardInner({ mode, presetId, onReset }: { mode: Mode; presetId: string
       setTrailerId(t.id);
       setTires(t.tires.map((x) => ({ ...x, history: [...x.history], gauge: undefined, tread: UNSET })));
       setBrakes(BRAKE_POSITIONS.map((p) => ({ position: p, lining: UNSET })));
-      setDriverId(isIn ? (t.currentDriverId ?? "") : "");
+      setDriverId(isIn ? (t.currentDriverId ?? "") : startDriver);
       setError("");
     },
-    [isIn, setError, setTires, setBrakes, setTrailerId, setDriverId],
+    [isIn, startDriver, setError, setTires, setBrakes, setTrailerId, setDriverId],
   );
 
   // QR scanner (camera)
@@ -303,7 +319,7 @@ function WizardInner({ mode, presetId, onReset }: { mode: Mode; presetId: string
     }
     if (s === 2) {
       if (!effDriverId) return "Select the driver.";
-      if (driverOut && confirmedDriver !== `${effDriverId}:${driverOut.id}`) return `${driverName(effDriverId)} already has ${driverOut.unit} out. Confirm to continue.`;
+      if (driverBusy) return busyText;
       if (!when) return isIn ? "Enter the return date and time." : "Enter the date and time.";
       if (!effDepartment || !effLocation) return "Choose a department and a location.";
       if (!isIn) {
@@ -315,6 +331,7 @@ function WizardInner({ mode, presetId, onReset }: { mode: Mode; presetId: string
       }
     }
     if (s === 3) {
+      if (illegalTires.length) return `${illegalTires.map((t) => `${t.position} tire at ${t.tread}/32`).join(", ")}: below the legal minimum of ${TREAD.legalMin}/32. The trailer cannot be released until it is fixed.`;
       if (readingsDone < readingsTotal) return `Enter every reading: ${tires.filter((t) => t.tread < 0).length} tire(s) and ${brakes.filter((b) => b.lining < 0).length} brake(s) still empty.`;
       const bad = tires.find((t) => treadProblem(t.tread) === "range");
       if (bad) return `Tread at ${bad.position} must be between 0 and ${TREAD.max}/32.`;
@@ -332,12 +349,25 @@ function WizardInner({ mode, presetId, onReset }: { mode: Mode; presetId: string
       if (!agreed) return "The lessee must tick the agreement checkbox.";
     }
     if (s === 5) {
+      if (illegalTires.length) return "A tire is below the legal minimum: the trailer cannot be released.";
+      if (lowItems.length && !released) return "Low tread / brake warning: go back and change the readings, or choose Release anyway and enter a reason.";
       if (!staffSig) return "Staff signature is required.";
       if (!driverSig && !esign) return "The driver must sign on screen, or choose eSign to send the report for remote signature.";
     }
     return "";
   };
+  /** A tire below the legal minimum: create the MAJOR damage (the trailer becomes Damaged) and stop. */
+  const blockLegal = () => {
+    if (!trailer) return;
+    const d = reportTireBelowLegal(trailer.id, illegalTires.map((t) => t.position).join(", "), { id: effDriverId, name: effDriverId ? driverName(effDriverId) : "—" });
+    setLegalIssue(d);
+    setTrailers(data.trailers());
+  };
   const next = () => {
+    if (step === 3 && illegalTires.length) {
+      blockLegal();
+      return setError(validate(3));
+    }
     const err = validate(step);
     setError(err);
     if (err) return;
@@ -437,6 +467,7 @@ function WizardInner({ mode, presetId, onReset }: { mode: Mode; presetId: string
       brakes: finalBrakes,
       photos: photos.map((p) => `${p.angle}|${p.src}`),
       video: video ? { ...video.meta, spinFrames: spinFrames || undefined } : undefined,
+      release: !isIn && lowItems.length ? { reason: releaseReason.trim(), items: lowItems, by: session.name, at: new Date().toISOString() } : undefined,
       damageTags,
       agreed,
       agreementText: signText,
@@ -492,6 +523,7 @@ function WizardInner({ mode, presetId, onReset }: { mode: Mode; presetId: string
       }),
     );
     audit(`${mode} completed`, `${trailer.unit} · ${driverName(effDriverId)}${damageReported ? " · damage reported" : ""}${chargesPreview ? ` · charges ${money(chargesPreview.total)}` : ""}`, `/handoffs/${id}`);
+    if (handoff.release) audit("Released with low tread / brakes", `${trailer.unit} · ${handoff.release.items.join(", ")} · reason: ${handoff.release.reason}`, `/handoffs/${id}`);
     if (handoff.esign) audit("eSign requested", `${id} · ${trailer.unit}`, `/handoffs/${id}`);
     setSaving(false);
     setSaved(handoff);
@@ -681,20 +713,19 @@ function WizardInner({ mode, presetId, onReset }: { mode: Mode; presetId: string
                     Driver name
                     <select value={driverId} onChange={(e) => setDriverId(e.target.value)} className={input}>
                       <option value="">Select driver</option>
-                      {drivers.filter((d) => d.status === "Active" || d.id === driverId).map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+                      {drivers.filter((d) => d.status === "Active" || d.id === driverId).map((d) => {
+                        const out = data.openRental(d.id, trailerId);
+                        return <option key={d.id} value={d.id} disabled={!!out}>{out ? `${d.name} — has ${out.trailer?.unit ?? "a trailer"} out` : d.name}</option>;
+                      })}
                     </select>
                   </label>
-                  {driverOut && (
-                    <div role="alert" data-testid="driver-out-warning" className="rounded-lg border border-warn-line bg-warn-soft p-3 text-sm text-warn-ink sm:col-span-2 lg:col-span-3">
-                      <p className="font-semibold">{driverName(effDriverId)} already has {driverOut.unit} out{driverOutDays !== undefined ? ` (${driverOutDays === 0 ? "today" : fmtDaysOut(driverOutDays)})` : ""}. Continue?</p>
-                      {confirmedDriver === `${effDriverId}:${driverOut.id}` ? (
-                        <p className="mt-1 text-xs font-semibold">Confirmed: a second trailer will be rented to this driver.</p>
-                      ) : (
-                        <div className="mt-2 flex gap-2">
-                          <button type="button" onClick={() => setConfirmedDriver(`${effDriverId}:${driverOut.id}`)} data-testid="driver-out-confirm" className="rounded-md bg-navy px-3 py-1.5 text-xs font-semibold text-white">Yes, continue</button>
-                          <button type="button" onClick={() => setDriverId("")} className="rounded-md border bg-white px-3 py-1.5 text-xs font-semibold">Choose another driver</button>
-                        </div>
-                      )}
+                  {driverBusy && (
+                    <div role="alert" data-testid="driver-busy" className="rounded-lg border border-danger-line bg-danger-soft p-3 text-sm text-danger-ink sm:col-span-2 lg:col-span-3">
+                      <p className="font-semibold">{busyText}</p>
+                      <div className="mt-2 flex flex-wrap gap-2">
+                        <button type="button" data-testid="busy-checkin" onClick={() => router.push(`/check-in?trailer=${driverBusy.handoff.trailerId}`)} className="rounded-md bg-navy px-3 py-1.5 text-xs font-semibold text-white">Check-in {driverBusy.trailer?.unit ?? "trailer"}</button>
+                        <button type="button" onClick={() => setDriverId("")} className="rounded-md border bg-white px-3 py-1.5 text-xs font-semibold">Choose another driver</button>
+                      </div>
                     </div>
                   )}
                   {!isIn && (
@@ -768,6 +799,26 @@ function WizardInner({ mode, presetId, onReset }: { mode: Mode; presetId: string
           <div className="grid gap-4 lg:grid-cols-[2fr_3fr] lg:items-start lg:gap-6">
             <div className="min-w-0">
             <h2 className="text-lg font-semibold">Tires & brakes</h2>
+            {(illegalTires.length > 0 || legalIssue) && (
+              <div role="alert" data-testid="legal-min-block" className="mt-3 rounded-lg border-2 border-danger bg-danger-soft p-3 text-sm text-danger-ink">
+                {illegalTires.length > 0 && (
+                  <p className="font-bold">{illegalTires.map((t) => `${t.position} tire at ${t.tread}/32`).join(", ")} — below the legal minimum of {TREAD.legalMin}/32. This trailer cannot be released: it must be fixed first.</p>
+                )}
+                {legalIssue && (
+                  <p className="mt-1">
+                    MAJOR damage “{LEGAL_MIN_ITEM}” was created automatically ({legalIssue.id}) and {trailer?.unit} is now {trailer?.status === "Damaged" ? "Damaged" : "blocked"}.{" "}
+                    <button type="button" onClick={() => router.push(`/damages/${legalIssue.id}`)} className="font-semibold underline">Open damage</button>
+                  </p>
+                )}
+                {!legalIssue && <p className="mt-1">Press Next to report it as a MAJOR damage and stop this check-out.</p>}
+              </div>
+            )}
+            {lowItems.length > 0 && !illegalTires.length && (
+              <div role="alert" data-testid="low-tread-step" className="mt-3 rounded-lg border-2 border-danger bg-danger-soft p-3 text-sm text-danger-ink">
+                {lowItems.map((x) => <p key={x} className="font-semibold">{x} — below the safe threshold.</p>)}
+                <p className="mt-1 text-xs">Replace before releasing? You can change the readings here, or decide at Review & sign.</p>
+              </div>
+            )}
             <p className="mt-1 text-sm text-muted">
               Tires: green ≥ {settings.greenThreshold}/32 · amber ≥ {settings.amberThreshold}/32. Brakes (8/8 = new): green ≥ {settings.brakeGreen}/8 · amber ≥ {settings.brakeAmber}/8.
             </p>
@@ -990,6 +1041,40 @@ function WizardInner({ mode, presetId, onReset }: { mode: Mode; presetId: string
           <div className="lg:grid lg:grid-cols-2 lg:items-start lg:gap-6">
             <div className="min-w-0">
             <h2 className="text-lg font-semibold">Review & sign</h2>
+            {lowItems.length > 0 && !saved && (
+              <div role="alert" data-testid="low-tread-warning" className="mt-3 rounded-lg border-2 border-danger bg-danger-soft p-3 text-sm text-danger-ink">
+                {lowItems.length === 1 ? (
+                  <p className="font-bold">{lowItems[0]} — below the safe threshold. Replace before releasing?</p>
+                ) : (
+                  <>
+                    {lowItems.map((x) => <p key={x} className="font-bold">{x} — below the safe threshold.</p>)}
+                    <p className="mt-1 font-bold">Replace before releasing?</p>
+                  </>
+                )}
+                {released ? (
+                  <p className="mt-2 text-xs font-semibold" data-testid="release-confirmed">
+                    Release anyway confirmed. Reason: {releaseReason.trim()}{" "}
+                    <button type="button" onClick={() => { setReleaseAck(""); setAskRelease(false); }} className="underline">Change</button>
+                  </p>
+                ) : (
+                  <>
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      <button type="button" data-testid="go-back-change" onClick={() => { setAskRelease(false); setError(""); setStep(3); }} className="rounded-md bg-navy px-3 py-1.5 text-xs font-semibold text-white">Go back and change</button>
+                      <button type="button" data-testid="release-anyway" onClick={() => setAskRelease(true)} className="rounded-md border border-danger-line bg-white px-3 py-1.5 text-xs font-semibold text-danger-ink">Release anyway</button>
+                    </div>
+                    {askRelease && (
+                      <div className="mt-2">
+                        <label className="block text-xs font-semibold">
+                          Reason for releasing anyway (saved in the report, PDF and Audit log)
+                          <input data-testid="release-reason" value={releaseReason} onChange={(e) => setReleaseReason(e.target.value)} maxLength={140} placeholder="e.g. Short local trip, tire replaced next week" className="mt-1 h-10 w-full rounded-lg border bg-white px-3 font-normal text-navy" />
+                        </label>
+                        <button type="button" data-testid="release-confirm" disabled={releaseReason.trim().length < 3} onClick={() => { setReleaseAck(lowKey); setError(""); }} className="mt-2 rounded-md bg-danger-solid px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50">Confirm release</button>
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+            )}
             <div className="mt-3 grid gap-3 sm:grid-cols-2">
               <div className="rounded-lg bg-panel p-4 text-sm">
                 <p className="text-xs text-muted">Trailer · driver</p>
@@ -1140,7 +1225,7 @@ function WizardInner({ mode, presetId, onReset }: { mode: Mode; presetId: string
             <span />
           )}
           {step === 3 && (
-            <span data-testid="step-summary" className="min-w-0 flex-1 text-center text-xs font-semibold text-secondary">{readingsDone} of {readingsTotal} readings entered</span>
+            <span data-testid="step-summary" className="min-w-0 flex-1 text-center text-xs font-semibold text-secondary">{readingsDone} of {readingsTotal} readings entered{illegalTires.length + lowItems.length > 0 ? ` · ${illegalTires.length + lowItems.length} below safe threshold` : ""}</span>
           )}
           {step === 4 && (
             <span data-testid="step-summary" className="min-w-0 flex-1 text-center text-xs font-semibold text-secondary">
@@ -1155,6 +1240,9 @@ function WizardInner({ mode, presetId, onReset }: { mode: Mode; presetId: string
           ) : saved ? (
             <div className="flex flex-wrap gap-2">
               <button onClick={() => router.push(`/handoffs/${saved.id}`)} className={`${btn} border bg-white`}>View report</button>
+              {isIn && drivers.some((d) => d.id === saved.driverId && d.status === "Active") && (
+                <button data-testid="checkout-another" onClick={() => router.push(`/check-out?driver=${saved.driverId}`)} className={`${btn} border border-info bg-info-soft text-info-ink`}>Check out another trailer to {driverName(saved.driverId)}</button>
+              )}
               {isIn && (
                 <>
                   <button onClick={invoice} className={`${btn} border bg-white`}>Rental invoice</button>

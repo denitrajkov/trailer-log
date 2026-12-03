@@ -27,6 +27,9 @@ export default function DriversPage() {
   const trailers = data.trailers();
   const selected = drivers.find((d) => d.id === selectedId) ?? null;
   const unitOf = (id?: string) => trailers.find((t) => t.id === id)?.unit;
+  /** One open rental per driver: the trailer comes from the open Check-out, not from a copied field. */
+  const rental = (id: string) => data.openRental(id);
+  const rentStatus = (d: Driver) => (rental(d.id) ? "On rent" : d.status === "Off duty" ? "Off duty" : "Available");
 
   const openForm = (d: Driver | null) => {
     setForm(d);
@@ -49,9 +52,10 @@ export default function DriversPage() {
   };
   const del = () => {
     if (!remove) return;
-    if (remove.currentTrailerId) {
+    const open = rental(remove.id);
+    if (open) {
       setRemove(null);
-      return toast(`${remove.name} still has ${unitOf(remove.currentTrailerId) ?? "a trailer"} checked out.`, "error");
+      return toast(`${remove.name} still has ${unitOf(open.handoff.trailerId) ?? "a trailer"} checked out.`, "error");
     }
     const next = drivers.filter((d) => d.id !== remove.id);
     if (!write("drivers", next)) return;
@@ -107,10 +111,10 @@ export default function DriversPage() {
                     <p className="mt-1 flex items-center gap-1 text-xs text-muted">
                       <Phone size={12} />
                       {d.phone}
-                      {d.currentTrailerId && <span className="ml-2">· {unitOf(d.currentTrailerId)}</span>}
+                      {rental(d.id) && <span className="ml-2">· {unitOf(rental(d.id)!.handoff.trailerId)}</span>}
                     </p>
                   </div>
-                  <span className={`rounded-full px-2 py-1 text-xs ${d.status === "Active" ? "bg-ok-soft text-ok-ink" : "bg-tint text-secondary"}`}>{d.status}</span>
+                  <span data-testid="driver-status" className={`rounded-full px-2 py-1 text-xs font-semibold ${rentStatus(d) === "On rent" ? "bg-info-soft text-info-ink" : rentStatus(d) === "Available" ? "bg-ok-soft text-ok-ink" : "bg-tint text-secondary"}`}>{rentStatus(d)}</span>
                 </button>
               ))
             ) : (
@@ -126,7 +130,7 @@ export default function DriversPage() {
                   <div className="grid h-12 w-12 place-items-center rounded-full bg-tint font-bold">{selected.initials}</div>
                   <div>
                     <h2 className="text-lg font-semibold">{selected.name}</h2>
-                    <p className="text-xs text-muted">{selected.status}</p>
+                    <p className="text-xs text-muted">{rentStatus(selected)}</p>
                   </div>
                 </div>
                 <div className="flex gap-1">
@@ -140,10 +144,10 @@ export default function DriversPage() {
               </div>
               <div className="mt-6 rounded-lg bg-panel p-4">
                 <p className="text-xs text-muted">Current trailer</p>
-                {selected.currentTrailerId ? (
-                  <button onClick={() => router.push(`/trailers/${selected.currentTrailerId}`)} className="mt-1 flex items-center gap-2 font-semibold underline">
+                {rental(selected.id) ? (
+                  <button data-testid="driver-trailer" onClick={() => router.push(`/trailers/${rental(selected.id)!.handoff.trailerId}`)} className="mt-1 flex items-center gap-2 font-semibold underline">
                     <Truck size={16} />
-                    {unitOf(selected.currentTrailerId) ?? "Assigned"}
+                    {unitOf(rental(selected.id)!.handoff.trailerId) ?? "Assigned"}
                   </button>
                 ) : (
                   <p className="mt-1 flex items-center gap-2 font-semibold">

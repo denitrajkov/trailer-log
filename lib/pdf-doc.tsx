@@ -361,6 +361,17 @@ export function ReportDocument({ d }: { d: ReportData }) {
           {rest.length ? <Table wrap cols={[{ label: "Item", flex: 2 }, { label: "Result", flex: 3 }]} rows={toRows(rest)} /> : <Text style={{ color: C.label }}>No checklist recorded.</Text>}
         </View>
 
+        {h.release && (
+          <View style={s.section} wrap={false}>
+            <SectionTitle mark="!" color="#dc2626" sub="below the safe threshold">
+              Released with low tread / brakes
+            </SectionTitle>
+            <Text style={{ fontWeight: 700, color: "#b91c1c" }}>{t(h.release.items.join(" · "))}</Text>
+            <Text style={{ marginTop: 2 }}>{t(`Reason: ${h.release.reason}`)}</Text>
+            <Text style={{ marginTop: 2, color: C.label, fontSize: 8 }}>{t(`Released anyway by ${h.release.by} on ${new Date(h.release.at).toLocaleString("en-US")}`)}</Text>
+          </View>
+        )}
+
         {!isIn && (h.knownIssues?.length ?? 0) > 0 && (
           <View style={s.section} wrap={false}>
             <SectionTitle mark="!" color="#d97706" sub={h.issueAck ? "acknowledged by the driver" : undefined}>

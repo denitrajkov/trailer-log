@@ -70,6 +70,32 @@ export function syncTrailerStatus(trailerId: string, issue?: Issue): "damaged" |
   return null;
 }
 
+/** Item name of the damage created automatically when a tire is below the legal minimum. */
+export const LEGAL_MIN_ITEM = "Tire below legal minimum";
+
+/**
+ * Check-out found a tire below the legal tread minimum: the trailer must be fixed first. Creates (or re-uses) an Open
+ * MAJOR damage on the trailer, which also makes it Damaged. Returns the damage.
+ */
+export function reportTireBelowLegal(trailerId: string, positions: string, driver: { id: string; name: string }, handoffId = ""): Issue {
+  const all = data.issues();
+  const note = `Tire ${positions} below the legal minimum tread, found at check-out`;
+  const existing = all.find((i) => i.trailerId === trailerId && i.item === LEGAL_MIN_ITEM && i.status === "Open");
+  if (existing) return existing;
+  const at = new Date().toISOString();
+  const by = getSession().name;
+  const issue: Issue = {
+    company_id: getSession().company_id, id: nextIssueId(all), trailerId, item: LEGAL_MIN_ITEM, note, photos: [], severity: "Major",
+    reportedBy: by, reportedAt: at, handoffId, handoffType: "Check-out", driverId: driver.id, driverName: driver.name, status: "Open",
+    history: [ev("reported", `MAJOR damage created automatically at check-out: ${note}`, { at, by })],
+  };
+  write("issues", [issue, ...all]);
+  const unit = data.trailers().find((t) => t.id === trailerId)?.unit ?? trailerId;
+  audit("Damage reported", `${issue.id} · ${unit} · MAJOR · ${LEGAL_MIN_ITEM}: ${note}`, `/damages/${issue.id}`);
+  syncTrailerStatus(trailerId, issue);
+  return issue;
+}
+
 /** The "who pays" decision recorded on a check-in checklist answer. */
 function respOf(h: Handoff, a: { payer?: Payer; payAmount?: number; payReason?: string }): Responsibility | undefined {
   if (h.type !== "Check-in" || !a.payer) return undefined;
