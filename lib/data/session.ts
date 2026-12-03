@@ -2,7 +2,9 @@ import type { DemoUser, UserRole } from "./types";
 import { users } from "./seed";
 import { FEATURES } from "../features";
 
-export const SESSION_KEY = "trailerlog-demo-v9:session";
+import { NS } from "./version";
+
+export const SESSION_KEY = `${NS}:session`;
 
 export function getSessionOrNull(): DemoUser | null {
   if (typeof window === "undefined") return null;

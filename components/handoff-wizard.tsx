@@ -24,6 +24,7 @@ import { FixDamageDialog } from "./fix-damage-dialog";
 import { getPosition } from "@/lib/geo";
 import { WalkAroundVideoSection, type VideoDraft } from "@/components/walkaround-video";
 import { videoStore, VideoStorageError, NO_SPACE_MESSAGE } from "@/lib/data/videos";
+import { DEPARTMENT } from "@/lib/data/defaults";
 import { createSpinView } from "@/lib/media/spin";
 import { fmtDuration, money } from "@/lib/format";
 import { lpLabel } from "@/lib/states";
@@ -86,7 +87,6 @@ function WizardInner({ mode, presetId, onReset }: { mode: Mode; presetId: string
   const [brakes, setBrakes] = useState<BrakeReading[]>(() => cloneBrakes(preset));
   const [driverId, setDriverId] = useState("");
   const [when, setWhen] = useState(() => localDateTimeInput());
-  const [department, setDepartment] = useState(settings.defaultDepartment);
   const [location, setLocation] = useState(settings.yards[0] ?? settings.location);
   const [query, setQuery] = useState("");
   const [scanning, setScanning] = useState(false);
@@ -152,7 +152,7 @@ function WizardInner({ mode, presetId, onReset }: { mode: Mode; presetId: string
   // Check-in: everything known from the open Check-out is read-only
   const locked = isIn && !!previous;
   const effDriverId = locked ? previous.driverId : driverId;
-  const effDepartment = locked ? (previous.department ?? department) : department;
+  const effDepartment = DEPARTMENT;
   const effLocation = locked ? (previous.location ?? location) : location;
   const driverName = (id: string) => drivers.find((d) => d.id === id)?.name || id;
 
@@ -560,7 +560,7 @@ function WizardInner({ mode, presetId, onReset }: { mode: Mode; presetId: string
             ))}
           </div>
           <p className="mt-1.5 text-xs text-secondary">
-            {previous.department ?? "—"} · truck {previous.rental?.driverTruck || "—"} · {money(previous.rental?.weeklyRent ?? 0)}/week{FEATURES.wearCharges ? ` · ${money(previous.rental?.tireRate ?? 0)} per 1/32 tire · ${money(previous.rental?.brakeRate ?? 0)} per 1/8 brake` : ""} (from {previous.id})
+            {DEPARTMENT} · truck {previous.rental?.driverTruck || "—"} · {money(previous.rental?.weeklyRent ?? 0)}/week{FEATURES.wearCharges ? ` · ${money(previous.rental?.tireRate ?? 0)} per 1/32 tire · ${money(previous.rental?.brakeRate ?? 0)} per 1/8 brake` : ""} (from {previous.id})
           </p>
         </div>
       )}
@@ -629,8 +629,8 @@ function WizardInner({ mode, presetId, onReset }: { mode: Mode; presetId: string
                 <>
                   <label className="text-sm font-medium">
                     Department
-                    <select value={department} onChange={(e) => setDepartment(e.target.value)} className={input}>
-                      {settings.departments.map((d) => <option key={d}>{d}</option>)}
+                    <select value={DEPARTMENT} disabled aria-readonly="true" title="Department is fixed" className={`${input} cursor-not-allowed bg-panel text-muted`}>
+                      <option>{DEPARTMENT}</option>
                     </select>
                   </label>
                   <label className="text-sm font-medium">

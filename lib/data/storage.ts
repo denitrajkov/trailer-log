@@ -3,16 +3,15 @@ import { trailers, issues, auditEvents, users, handoffs, drivers, customers } fr
 import { getSession } from "./session";
 import { videoStore } from "./videos";
 
-/** Bump this whenever the seed data or the stored shape changes: data from older versions is deleted on first load. */
-export const DATA_VERSION = 9;
-const PREFIX = "trailerlog-demo-";
-const NS = `${PREFIX}v${DATA_VERSION}`;
+import { DATA_VERSION, PREFIX, NS } from "./version";
+export { DATA_VERSION };
 
 if (typeof window !== "undefined") {
   try {
-    Object.keys(localStorage)
-      .filter((k) => k.startsWith(PREFIX) && !k.startsWith(`${NS}:`))
-      .forEach((k) => localStorage.removeItem(k));
+    const stale = Object.keys(localStorage).filter((k) => k.startsWith(PREFIX) && !k.startsWith(`${NS}:`));
+    stale.forEach((k) => localStorage.removeItem(k));
+    // the stored walk-around videos belonged to the deleted handoffs
+    if (stale.length) void videoStore.clear();
   } catch {
     /* storage unavailable */
   }

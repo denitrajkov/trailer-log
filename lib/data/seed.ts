@@ -24,7 +24,6 @@ export const trailers: Trailer[] = UNITS.map((unit, i) => {
   const driverNo = status === "Checked Out" ? 1 : 0; // H19417 is rented to driver d-1
   const type = types[i % types.length];
   const make = makes[i % makes.length];
-  const treadBase = 6 + ((i * 3) % 6); // 6..11
   const lowTire = i === 2 ? 3 : 0; // H19418 has one tire below 4/32
   return {
     company_id: company.id, id: `tr-${i + 1}`, unit, status, type, make,
@@ -33,10 +32,11 @@ export const trailers: Trailer[] = UNITS.map((unit, i) => {
     plate: String(5500000 + i * 37), plateState: plateStates[i % plateStates.length], length: 53, registrationExpiry: i % 9 === 0 ? "01/15/2027" : "04/30/2027",
     notes: i % 17 === 0 ? "Monitor rear door seal." : "No special notes.", currentDriverId: driverNo ? `d-${driverNo}` : undefined,
     tires: TIRE_POSITIONS.map((position, t) => {
-      const tread = lowTire && t === 6 ? lowTire : Math.max(5, treadBase - (t % 4 === 0 ? 1 : 0));
-      return { position, brand: ["Michelin", "Goodyear", "Bridgestone"][t % 3], size: "275/80R22.5", tread, history: [tread + 2, tread + 1, tread] };
+      // new-trailer defaults (Settings): every tire Michelin 12/32; H19418 keeps one worn tire for the low-tread demo
+      const tread = lowTire && t === 6 ? lowTire : DEFAULT_SETTINGS.defaultTread;
+      return { position, brand: DEFAULT_SETTINGS.defaultTireBrand, size: "275/80R22.5", tread, history: [tread] };
     }),
-    brakes: BRAKE_POSITIONS.map((position, k) => ({ position, lining: i % 17 === 4 && k === 0 ? 2 : 3 + ((i + k * 2) % 6) })),
+    brakes: BRAKE_POSITIONS.map((position) => ({ position, lining: DEFAULT_SETTINGS.defaultBrakeLining })),
   };
 });
 

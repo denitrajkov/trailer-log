@@ -11,6 +11,7 @@ import { ConfirmDialog } from "./confirm";
 import { TreadWarning } from "./tread-warning";
 import { TREAD, highKey, highTires, treadProblem } from "@/lib/tires";
 import { BRAKE_POSITIONS, TIRE_POSITIONS } from "@/lib/data/defaults";
+import { getSettings } from "@/lib/data/settings";
 import { US_STATES } from "@/lib/states";
 
 export function TrailerForm({
@@ -22,6 +23,7 @@ export function TrailerForm({
   onSave: (t: Trailer) => void;
   onClose: () => void;
 }) {
+  const defaults = getSettings();
   const [v, setV] = useState<Trailer>(() =>
     trailer ?? {
       id: "",
@@ -38,13 +40,13 @@ export function TrailerForm({
       registrationExpiry: "",
       notes: "",
       plateState: "ILLINOIS",
-      brakes: BRAKE_POSITIONS.map((p) => ({ position: p, lining: 8 })),
+      brakes: BRAKE_POSITIONS.map((p) => ({ position: p, lining: defaults.defaultBrakeLining })),
       tires: TIRE_POSITIONS.map((p) => ({
         position: p,
-        brand: "Michelin",
+        brand: defaults.defaultTireBrand,
         size: "275/80R22.5",
-        tread: 8,
-        history: [8],
+        tread: defaults.defaultTread,
+        history: [defaults.defaultTread],
       })),
     },
   );

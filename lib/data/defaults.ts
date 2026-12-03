@@ -1,15 +1,18 @@
 /** Pure defaults (no storage access) so the seed data and settings can share them. */
 export type ChecklistOption = { label: string; issue: boolean };
 export type ChecklistItem = { id: string; label: string; options: ChecklistOption[]; /** default damage severity when the item is marked Issue (the user can change it) */ severity?: "Major" | "Minor"; /** section header in the wizard, e.g. "Exterior" */ group?: string };
+/** The only department. Fixed: shown (locked) in the wizard and on every report. */
+export const DEPARTMENT = "Rental";
 export type VideoRule = "off" | "optional" | "required";
 export type RentRounding = "up" | "nearest" | "exact";
 
 export type DemoSettings = {
   companyName: string; location: string; timeZone: string; address: string; phone: string; email: string; invoiceFooter: string;
   greenThreshold: number; amberThreshold: number; brakeGreen: number; brakeAmber: number;
-  photoAngles: string[]; departments: string[]; defaultDepartment: string; yards: string[];
+  photoAngles: string[]; yards: string[];
   weeklyRent: number; tireRate: number; brakeRate: number; rentRounding: RentRounding;
   /** walk-around video rule per handoff type, and the recording limit in seconds */ walkAroundOut: VideoRule; walkAroundIn: VideoRule; maxVideoSec: number;
+  /** values pre-filled for a NEW trailer (tires and brakes); every value can be changed */ defaultTireBrand: string; defaultTread: number; defaultBrakeLining: number;
   agreementText: string; /** driver signature text when damages are decided later */ agreementPendingText: string; /** ... when the driver is charged; {total} is replaced */ agreementChargesText: string; checklist: ChecklistItem[];
 };
 
@@ -49,9 +52,10 @@ export const DEFAULT_SETTINGS: DemoSettings = {
   invoiceFooter: "Payment due within 15 days of invoice date. Thank you for renting with Yopo Expedite.",
   greenThreshold: 6, amberThreshold: 4, brakeGreen: 5, brakeAmber: 3,
   photoAngles: ["Front", "Rear / doors", "Left side", "Right side", "Interior", "Left tire group", "Right tire group"],
-  departments: ["Rental", "Internal", "Maintenance"], defaultDepartment: "Rental", yards: ["Chicago Yard"],
-  weeklyRent: 350, tireRate: 12, brakeRate: 25, rentRounding: "up",
+  yards: ["Chicago Yard"],
+  weeklyRent: 200, tireRate: 12, brakeRate: 25, rentRounding: "up",
   walkAroundOut: "optional", walkAroundIn: "optional", maxVideoSec: 120,
+  defaultTireBrand: "Michelin", defaultTread: 12, defaultBrakeLining: 5,
   agreementText: DEFAULT_AGREEMENT, agreementPendingText: DEFAULT_PENDING_TEXT, agreementChargesText: DEFAULT_CHARGES_TEXT, checklist: DEFAULT_CHECKLIST,
 };
 

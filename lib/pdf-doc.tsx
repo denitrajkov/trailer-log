@@ -3,7 +3,7 @@
 import React from "react";
 import { Document, Page, View, Text, Image, Svg, Rect, Path, StyleSheet, Font } from "@react-pdf/renderer";
 import type { Charges, Handoff, Trailer, Customer } from "./data/types";
-import type { DemoSettings } from "./data/defaults";
+import { DEPARTMENT, type DemoSettings } from "./data/defaults";
 import { brakeLevel, treadLevel, type Level } from "./data/settings";
 import { checklistIssues, compareBrakes, compareTires, fmtDelta, groupPhotos, specLabel } from "./compare";
 import { fmtDuration, money } from "./format";
@@ -229,7 +229,7 @@ function Summary({ d }: { d: ReportData }) {
     ["Customer", r?.customerName ?? "—"],
     ["Driver", r?.driverName ?? d.driverName],
     ["Driver truck #", r?.driverTruck || "—"],
-    ["Department", h.department ?? "—"],
+    ["Department", DEPARTMENT],
     ["Location", h.location ?? settings.location],
     ["Performed by", h.createdBy ?? "—"],
     ["Duration", fmtDuration(h.durationSec)],

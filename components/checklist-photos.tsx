@@ -5,6 +5,7 @@ import type { ChecklistAnswer, Issue, Payer, Severity } from "@/lib/data/types";
 import type { ChecklistItem, ChecklistOption } from "@/lib/data/defaults";
 import { compressImage } from "@/lib/image";
 import { toast } from "@/lib/data/actions";
+import { ConfirmDialog } from "@/components/confirm";
 import { fmtDay, KNOWN_LABEL, SEVERITY_HELP } from "@/lib/issues";
 
 export type Photo = { angle: string; src: string };
@@ -84,6 +85,7 @@ export function ChecklistPhotosStep({
   const [closed, setClosed] = useState<Record<string, boolean>>({});
   const [view, setView] = useState<number | null>(null);
   const [caption, setCaption] = useState("");
+  const [confirmClear, setConfirmClear] = useState<ChecklistItem[] | null>(null);
   const status = checklistStatus(items, checklist, photos, requiredAngles, payments);
 
   const groups: { name: string; items: ChecklistItem[] }[] = [];
@@ -116,17 +118,45 @@ export function ChecklistPhotosStep({
     const a = checklist[item.label];
     if (a) onChecklist({ ...checklist, [item.label]: { ...a, note } });
   };
-  /** every item to its OK answer, except items already marked as an issue; sections that are all OK fold away */
-  const markAllOk = () => {
+  /** The OK answer used by "Mark all OK" for an item (Dry Vans use N/A where the item offers it). */
+  const okOption = (it: ChecklistItem) => {
+    const okOpts = it.options.filter((o) => !o.issue);
+    return (trailerType === "Dry Van" ? okOpts.find((o) => o.label === "N/A") : undefined) ?? okOpts[0];
+  };
+  /** Items a bulk action can touch: known issues from check-out are locked and never change. */
+  const bulkItems = (list: ChecklistItem[]) => list.filter((it) => !checklist[it.label]?.known);
+  /** True when every touchable item is answered OK (at least one item). */
+  const allOk = (list: ChecklistItem[]) => {
+    const t = bulkItems(list);
+    return t.length > 0 && t.every((it) => checklist[it.label]?.ok);
+  };
+  const hasDetail = (it: ChecklistItem) => !!checklist[it.label]?.note?.trim() || photos.some((p) => p.angle === `${ISSUE_PREFIX}${it.label}`);
+
+  /** Mark OK: every item to its OK answer, except items already marked as an issue; folds the sections that are all OK. */
+  const markOk = (list: ChecklistItem[]) => {
     const next = { ...checklist };
-    for (const it of items) {
+    for (const it of bulkItems(list)) {
       if (next[it.label] && !next[it.label].ok) continue;
-      const okOpts = it.options.filter((o) => !o.issue);
-      const pick = (trailerType === "Dry Van" ? okOpts.find((o) => o.label === "N/A") : undefined) ?? okOpts[0];
+      const pick = okOption(it);
       if (pick) next[it.label] = { ok: true, value: pick.label, note: next[it.label]?.note ?? "" };
     }
     onChecklist(next);
-    setClosed(Object.fromEntries(groups.map((g) => [g.name, g.items.every((i) => next[i.label]?.ok)])));
+    setClosed((c) => ({ ...c, ...Object.fromEntries(groups.map((g) => [g.name, g.items.every((i) => next[i.label]?.ok)])) }));
+  };
+  /** Clear: every touchable item back to unanswered; the sections open again. */
+  const clear = (list: ChecklistItem[]) => {
+    const next = { ...checklist };
+    const gone = bulkItems(list);
+    for (const it of gone) delete next[it.label];
+    onChecklist(next);
+    onPhotos(photos.filter((p) => !gone.some((it) => p.angle === `${ISSUE_PREFIX}${it.label}`)));
+    setClosed((c) => ({ ...c, ...Object.fromEntries(groups.filter((g) => g.items.some((i) => list.includes(i))).map((g) => [g.name, false])) }));
+  };
+  /** One click toggles; clearing asks first only when a note or photo would be lost. */
+  const toggle = (list: ChecklistItem[]) => {
+    if (!allOk(list)) return markOk(list);
+    if (bulkItems(list).some(hasDetail)) return setConfirmClear(list);
+    clear(list);
   };
 
   const addPhoto = async (angle: string, e: React.ChangeEvent<HTMLInputElement>, replaceIndex?: number) => {
@@ -159,13 +189,29 @@ export function ChecklistPhotosStep({
 
   return (
     <div data-testid="checklist-step" className="lg:grid lg:grid-cols-[3fr_2fr] lg:items-start lg:gap-6">
+      <ConfirmDialog
+        open={!!confirmClear}
+        title="Clear these answers?"
+        detail="Some items have a note or an issue photo. Clearing resets their answers and removes those notes and issue photos."
+        confirmLabel="Clear"
+        onCancel={() => setConfirmClear(null)}
+        onConfirm={() => {
+          if (confirmClear) clear(confirmClear);
+          setConfirmClear(null);
+        }}
+      />
       <div className="min-w-0">
       {/* ---------- checklist ---------- */}
       <div className="flex items-center justify-between gap-2">
         <h2 className="text-xl font-semibold">Checklist</h2>
-        <button onClick={markAllOk} className="h-9 rounded-lg bg-ok-solid px-3 text-sm font-semibold text-white" title="Sets every item to OK; items already marked Issue stay as they are">
-          <Check size={14} className="mr-1 inline" />
-          Mark all OK
+        <button
+          onClick={() => toggle(items)}
+          data-testid="mark-all-toggle"
+          className={`h-9 rounded-lg px-3 text-sm font-semibold ${allOk(items) ? "border bg-white text-secondary" : "bg-ok-solid text-white"}`}
+          title={allOk(items) ? "Resets every item to unanswered" : "Sets every item to OK; items already marked Issue stay as they are"}
+        >
+          {allOk(items) ? <X size={14} className="mr-1 inline" /> : <Check size={14} className="mr-1 inline" />}
+          {allOk(items) ? "Clear all" : "Mark all OK"}
         </button>
       </div>
       <div className="mt-3 overflow-hidden rounded-lg border">
@@ -174,7 +220,8 @@ export function ChecklistPhotosStep({
           const isClosed = !!closed[g.name];
           return (
             <section key={g.name} aria-label={g.name} className="border-b last:border-0">
-              <button onClick={() => setClosed({ ...closed, [g.name]: !isClosed })} aria-expanded={!isClosed} className="flex h-10 w-full items-center justify-between bg-tint px-3 text-left text-sm font-semibold">
+              <div className="flex h-10 items-center bg-tint pr-2">
+              <button onClick={() => setClosed({ ...closed, [g.name]: !isClosed })} aria-expanded={!isClosed} className="flex h-10 min-w-0 flex-1 items-center justify-between px-3 text-left text-sm font-semibold">
                 <span className="flex items-center gap-1.5" data-testid={`group-${g.name}`}>
                   {isClosed ? <ChevronRight size={15} /> : <ChevronDown size={15} />}
                   <span>
@@ -183,6 +230,10 @@ export function ChecklistPhotosStep({
                   </span>
                 </span>
               </button>
+              <button onClick={() => toggle(g.items)} data-testid={`group-toggle-${g.name}`} aria-label={`${allOk(g.items) ? "Clear" : "All OK"}: ${g.name}`} className="h-7 shrink-0 rounded-md border bg-white px-2 text-xs font-semibold text-secondary">
+                {allOk(g.items) ? "Clear" : "All OK"}
+              </button>
+              </div>
               {!isClosed &&
                 g.items.map((it) => {
                   const a = checklist[it.label];

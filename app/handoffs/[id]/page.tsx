@@ -1,4 +1,5 @@
 "use client";
+import { DEPARTMENT } from "@/lib/data/defaults";
 import { useState } from "react";
 import { Shell } from "@/components/shell";
 import { HandoffComparison } from "@/components/handoff-comparison";
@@ -231,7 +232,7 @@ function HandoffDetailPageBody() {
           <section className={card}>
             <SectionTitle icon={Info} tone="info">General info</SectionTitle>
             <div className="mt-4 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-              {kv("Department", handoff.department ?? "—")}
+              {kv("Department", DEPARTMENT)}
               {kv("Type · status", `${handoff.type === "Check-out" ? "Check-out" : "Check-in"} · ${handoff.state ?? "—"}`)}
               {kv("Location", handoff.location ?? "—")}
               {kv("User", handoff.createdBy ?? "—")}

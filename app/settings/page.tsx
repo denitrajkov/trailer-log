@@ -74,7 +74,7 @@ export default function SettingsPage() {
     if (!(settings.greenThreshold > settings.amberThreshold && settings.amberThreshold >= 0 && settings.greenThreshold <= 20)) return toast("Tire: green must be higher than amber, within 0 to 20", "error");
     if (!(settings.brakeGreen > settings.brakeAmber && settings.brakeAmber >= 0 && settings.brakeGreen <= 8)) return toast("Brake: green must be higher than amber (0 to 8)", "error");
     if (!settings.photoAngles.length) return toast("Keep at least one required photo angle", "error");
-    if (!settings.departments.includes(settings.defaultDepartment)) return toast("The default department must be in the list", "error");
+    if (!settings.defaultTireBrand.trim() || !(settings.defaultTread >= 0 && settings.defaultTread <= 32) || !(settings.defaultBrakeLining >= 0 && settings.defaultBrakeLining <= 8)) return toast("Default tire brand is required, tread is 0 to 32 and brake lining 0 to 8", "error");
     if ([settings.weeklyRent, ...(FEATURES.wearCharges ? [settings.tireRate, settings.brakeRate] : [])].some((n) => !(n >= 0))) return toast("Rental rates must be 0 or more", "error");
     if (settings.checklist.some((i) => !i.label.trim() || !i.options.length || i.options.some((o) => !o.label.trim()))) return toast("Every checklist item needs a name and at least one answer option", "error");
     if (!settings.agreementText.trim() || !settings.agreementPendingText.trim() || !settings.agreementChargesText.trim()) return toast("The agreement and signature texts cannot be empty", "error");
@@ -242,14 +242,7 @@ export default function SettingsPage() {
             </label>
           </div>
         </section>
-        <StringList title="Departments" items={settings.departments} onChange={(v) => set("departments", v)} placeholder="Add a department" />
         <section className={card}>
-          <h2 className="text-lg font-semibold text-navy">Default department</h2>
-          <select value={settings.defaultDepartment} onChange={(e) => set("defaultDepartment", e.target.value)} className={field} aria-label="Default department">
-            {settings.departments.map((d) => (
-              <option key={d}>{d}</option>
-            ))}
-          </select>
           <div className="mt-6">
             <StringList title="Yards (locations)" items={settings.yards} onChange={(v) => set("yards", v)} placeholder="Add a yard" />
           </div>
@@ -272,6 +265,15 @@ export default function SettingsPage() {
               Max length (seconds)
               <input type="number" min={10} max={600} value={settings.maxVideoSec} onChange={(e) => set("maxVideoSec", Math.min(600, Math.max(10, Number(e.target.value) || 120)))} className={field} aria-label="Maximum video length in seconds" />
             </label>
+          </div>
+        </section>
+        <section className={card}>
+          <h2 className="text-lg font-semibold text-navy">Default tires &amp; brakes for new trailers</h2>
+          <p className="mt-1 text-sm text-muted">Pre-filled in the Add trailer form (all 8 tires and all 4 brakes). Each value can still be changed per trailer.</p>
+          <div className="mt-3 grid gap-4 sm:grid-cols-3">
+            <label className="text-sm font-medium">Default tire brand<input value={settings.defaultTireBrand} onChange={(e) => set("defaultTireBrand", e.target.value)} className={field} /></label>
+            <label className="text-sm font-medium">Default tread (/32)<input type="number" min={0} max={32} value={settings.defaultTread} onChange={num("defaultTread")} className={field} /></label>
+            <label className="text-sm font-medium">Default brake lining (/8)<input type="number" min={0} max={8} value={settings.defaultBrakeLining} onChange={num("defaultBrakeLining")} className={field} /></label>
           </div>
         </section>
         <StringList title="Required photo angles" items={settings.photoAngles} onChange={(v) => set("photoAngles", v)} placeholder="Add an angle, e.g. Landing gear" />
