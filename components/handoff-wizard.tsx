@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { data, write } from "@/lib/data/storage";
 import type { BrakeReading, ChecklistAnswer, Customer, Handoff, Issue, RentalInfo, TireEvent, TireReading, Trailer } from "@/lib/data/types";
-import { ClipboardCheck, PackageCheck, Camera, Check, ChevronLeft, ChevronRight, Download, QrCode, Search, TriangleAlert, Video, X } from "lucide-react";
+import { ClipboardCheck, PackageCheck, Camera, Check, ChevronLeft, ChevronRight, Download, QrCode, Search, TriangleAlert, X } from "lucide-react";
 import { getSession } from "@/lib/data/session";
 import { useRouter, useSearchParams } from "next/navigation";
 import { audit, toast } from "@/lib/data/actions";
@@ -22,7 +22,8 @@ import { SeverityPill } from "./severity-pill";
 import { MinorBadge } from "./severity-pill";
 import { FixDamageDialog } from "./fix-damage-dialog";
 import { getPosition } from "@/lib/geo";
-import { saveVideo, MAX_VIDEO_MB } from "@/lib/media";
+import { WalkAroundVideoSection, type VideoDraft } from "@/components/walkaround-video";
+import { videoStore, VideoStorageError, NO_SPACE_MESSAGE } from "@/lib/data/videos";
 import { fmtDuration, money } from "@/lib/format";
 import { lpLabel } from "@/lib/states";
 import { HandoffComparison } from "./handoff-comparison";
@@ -45,7 +46,6 @@ function knownChecklist(trailerId: string | undefined): Record<string, Checklist
   return out;
 }
 const stepNames = ["Trailer", "Details", "Tires & brakes", "Checklist & photos", "Review & sign"];
-type Clip = { blob: Blob; url: string; name: string };
 type Mode = "Check-out" | "Check-in";
 
 export function HandoffWizard({ mode }: { mode: Mode }) {
@@ -101,7 +101,7 @@ function WizardInner({ mode, presetId, onReset }: { mode: Mode; presetId: string
   const [checklist, setChecklist] = useState<Record<string, ChecklistAnswer>>(() => (isIn ? {} : knownChecklist(preset?.id)));
   const [agreed, setAgreed] = useState(false);
   const [photos, setPhotos] = useState<Photo[]>([]);
-  const [clips, setClips] = useState<Clip[]>([]);
+  const [video, setVideo] = useState<VideoDraft | null>(null);
   const [damageTags, setDamageTags] = useState<string[]>([]);
   const [tagAngle, setTagAngle] = useState(requiredAngles[0] ?? EXTRA_ANGLE);
   const [tagType, setTagType] = useState(damageTypes[0]);
@@ -145,6 +145,7 @@ function WizardInner({ mode, presetId, onReset }: { mode: Mode; presetId: string
   const knownOpen = !isIn && trailer ? openMinor(data.issues(), trailer.id) : [];
   // a MAJOR damage found now means the trailer cannot leave the yard
   const newMajor = Object.entries(checklist).filter(([, a]) => !a.ok && !a.known && (a.severity ?? "Minor") === "Major").map(([k]) => k);
+  const videoRule = isIn ? settings.walkAroundIn : settings.walkAroundOut;
   const previous = trailer && isIn ? findOpenStartInspection(data.handoffs(), trailer.id) : undefined;
   // Check-in: everything known from the open Check-out is read-only
   const locked = isIn && !!previous;
@@ -212,20 +213,13 @@ function WizardInner({ mode, presetId, onReset }: { mode: Mode; presetId: string
       toast("Could not read that image", "error");
     }
   };
-  const addClip = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const f = e.target.files?.[0];
-    e.target.value = "";
-    if (!f) return;
-    if (f.size > MAX_VIDEO_MB * 1024 * 1024) return toast(`Video is too large (limit ${MAX_VIDEO_MB} MB)`, "error");
-    if (clips.length >= 3) return toast("Up to 3 videos per inspection", "error");
-    setClips((c) => [...c, { blob: f, url: URL.createObjectURL(f), name: f.name }]);
-  };
   const addTag = () => {
     setDamageTags((t) => [...t, `${tagAngle}: ${tagType}${tagNote.trim() ? ` — ${tagNote.trim()}` : ""}`]);
     setTagNote("");
   };
 
   const ck = checklistStatus(settings.checklist, checklist, photos, requiredAngles, isIn);
+  const blocked4 = !ck.complete || !agreed || (videoRule === "required" && !video);
   // damages found at this check-in with their "who pays" decision, and the exact text the driver signs
   const rows = isIn ? damageRows(checklist) : [];
   const signText = signatureText(settings, rows);
@@ -296,6 +290,7 @@ function WizardInner({ mode, presetId, onReset }: { mode: Mode; presetId: string
       if (askB.length) return `Answer "Was this brake replaced?" for ${askB.map((b) => b.position).join(", ")}.`;
     }
     if (s === 4) {
+      if (videoRule === "required" && !video) return "Record the walk-around video before continuing.";
       if (!isIn && newMajor.length) return `${newMajor.join(", ")} marked as a MAJOR damage: the trailer cannot be checked out. Set it to MINOR, or cancel and use Fix damage.`;
       if (!ck.complete) return `Still missing: ${ck.problems.join("; ")}.`;
       if (!agreed) return "The lessee must tick the agreement checkbox.";
@@ -336,14 +331,6 @@ function WizardInner({ mode, presetId, onReset }: { mode: Mode; presetId: string
     setSaving(true);
     setError("");
     const geo = await getPosition();
-    const videos: string[] = [];
-    for (const c of clips) {
-      try {
-        videos.push(await saveVideo(c.blob));
-      } catch {
-        toast(`Could not store video ${c.name}`, "error");
-      }
-    }
     let rental = rentalDraft();
     if (!isIn && customerId === "__new" && rental) {
       const created: Customer = { company_id: session.company_id, id: newId("c"), name: newCustomer.trim(), contact: "", phone: "", email: "", address: "" };
@@ -355,6 +342,16 @@ function WizardInner({ mode, presetId, onReset }: { mode: Mode; presetId: string
     }
     const all = data.handoffs();
     const id = nextHandoffId(all);
+    if (video) {
+      try {
+        await videoStore.put(id, video.blob);
+      } catch (e) {
+        const msg = e instanceof VideoStorageError ? e.message : NO_SPACE_MESSAGE;
+        toast(msg, "error");
+        setError(`${msg}. Remove the video (or free up space) and save again.`);
+        return setSaving(false);
+      }
+    }
     // A tire counts as replaced when the toggle is on OR the brand/size differs from check-out; the flag is stored on the record.
     const finalTires: TireReading[] = tires.map((t) => {
       const b = isIn ? baseTire(t.position) : undefined;
@@ -392,7 +389,7 @@ function WizardInner({ mode, presetId, onReset }: { mode: Mode; presetId: string
       tires: finalTires,
       brakes: finalBrakes,
       photos: photos.map((p) => `${p.angle}|${p.src}`),
-      videos,
+      video: video?.meta,
       damageTags,
       agreed,
       agreementText: signText,
@@ -404,7 +401,10 @@ function WizardInner({ mode, presetId, onReset }: { mode: Mode; presetId: string
       charges: chargesPreview,
     };
     const next = [handoff, ...all.map((h) => (previous && h.id === previous.id ? { ...h, state: "Closed" as const, linkedId: id } : h))];
-    if (!write("handoffs", next)) return setSaving(false);
+    if (!write("handoffs", next)) {
+      if (video) void videoStore.remove(id);
+      return setSaving(false);
+    }
     const newIssues = syncIssuesFromHandoff(handoff, driverName(effDriverId), handoff.date);
     if (newIssues.length) {
       const ids = newIssues.map((i) => i.id);
@@ -854,40 +854,21 @@ function WizardInner({ mode, presetId, onReset }: { mode: Mode; presetId: string
           <div>
             <ChecklistPhotosStep items={settings.checklist} checklist={checklist} onChecklist={setChecklist} photos={photos} onPhotos={setPhotos} requiredAngles={requiredAngles} trailerType={trailer?.type} payments={isIn} knownAtCheckout={previous?.knownIssues?.map((k) => k.item) ?? []} known={Object.fromEntries(knownOpen.map((i) => [i.item, i]))} defaultSeverity={(label) => itemSeverity(settings.checklist, label)} />
 
+            <div className="mt-4">
+              <WalkAroundVideoSection rule={videoRule} unit={trailer?.unit ?? ""} maxSec={settings.maxVideoSec} recordedBy={session.name} draft={video} onChange={setVideo} />
+            </div>
+
             {isIn && (
               <div className="mt-4" data-testid="comparison">
                 <h3 className="font-semibold">Comparison with check-out</h3>
-                <HandoffComparison current={{ tires: previewTires, brakes, photos: photos.map((p) => `${p.angle}|${p.src}`), checklist, damageTags }} previous={previous} />
+                <HandoffComparison current={{ tires: previewTires, brakes, photos: photos.map((p) => `${p.angle}|${p.src}`), checklist, damageTags, video: video?.meta, videoBlob: video?.blob }} previous={previous} />
               </div>
             )}
 
             <div className="mt-4 grid items-start gap-4 lg:grid-cols-2">
             <details className="rounded-lg border">
-              <summary className="cursor-pointer px-4 py-3 text-sm font-semibold">Video & damage tags (optional)</summary>
+              <summary className="cursor-pointer px-4 py-3 text-sm font-semibold">Damage tags (optional)</summary>
               <div className="space-y-4 px-4 pb-4">
-            <div className="rounded-lg border p-4">
-              <p className="flex items-center gap-2 text-sm font-semibold"><Video size={16} /> Walk-around video <span className="font-normal text-muted">(optional · up to 3 clips · {MAX_VIDEO_MB} MB each)</span></p>
-              <div className="mt-3 flex flex-wrap gap-2">
-                <label className={`${btn} cursor-pointer border`}>
-                  <Video size={16} /> Record video
-                  <input type="file" accept="video/*" capture="environment" onChange={addClip} className="hidden" />
-                </label>
-                <label className={`${btn} cursor-pointer border`}>
-                  Upload video
-                  <input type="file" accept="video/*" data-testid="video-input" onChange={addClip} className="hidden" />
-                </label>
-              </div>
-              <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                {clips.map((c, i) => (
-                  <div key={c.url} className="relative">
-                    <video src={c.url} controls className="h-40 w-full rounded-lg bg-black" />
-                    <button aria-label="Remove video" onClick={() => setClips((cs) => cs.filter((_, j) => j !== i))} className="absolute right-1 top-1 rounded-full bg-white/90 p-1"><X size={12} /></button>
-                    <p className="mt-1 truncate text-xs text-muted">{c.name}</p>
-                  </div>
-                ))}
-              </div>
-            </div>
-
             <div className="rounded-lg border p-4">
               <p className="flex items-center gap-2 text-sm font-semibold"><TriangleAlert size={16} className="text-danger-ink" /> Damage tags</p>
               <div className="mt-3 grid gap-2 sm:grid-cols-[1fr_1fr_1.4fr_auto]">
@@ -940,8 +921,8 @@ function WizardInner({ mode, presetId, onReset }: { mode: Mode; presetId: string
               <div className="rounded-lg bg-panel p-4 text-sm">
                 <p className="text-xs text-muted">Handoff</p>
                 <p className="mt-1 font-semibold">{mode} → {isIn ? "In Yard (Closed)" : "Checked Out (Open)"}</p>
-                <p className="mt-3 text-xs text-muted">Photos · videos · damage tags · checklist issues</p>
-                <p className="mt-1 font-semibold">{photos.length} · {clips.length} · {damageTags.length} · {issues.length}</p>
+                <p className="mt-3 text-xs text-muted">Photos · video · damage tags · checklist issues</p>
+                <p className="mt-1 font-semibold">{photos.length} · {video ? 1 : 0} · {damageTags.length} · {issues.length}</p>
                 <p className="mt-3 text-xs text-muted">Damage</p>
                 <p className={`mt-1 font-semibold ${damageReported ? "text-danger-ink" : "text-ok-ink"}`}>{damageReported ? "Damage Reported" : "No Damage"}</p>
               </div>
@@ -1079,11 +1060,11 @@ function WizardInner({ mode, presetId, onReset }: { mode: Mode; presetId: string
           )}
           {step === 4 && (
             <span data-testid="step-summary" className="min-w-0 flex-1 text-center text-xs font-semibold text-secondary">
-              {ck.issues} issue{ck.issues === 1 ? "" : "s"} · {ck.photosDone}/{ck.photosTotal} photos
+              {ck.issues} issue{ck.issues === 1 ? "" : "s"} · {ck.photosDone}/{ck.photosTotal} photos{videoRule !== "off" ? ` · video ${video ? "✓" : videoRule === "required" ? "needed" : "—"}` : ""}
             </span>
           )}
           {step < 5 ? (
-            <button onClick={next} aria-disabled={step === 4 && (!ck.complete || !agreed)} className={`${btn} bg-navy text-white ${step === 4 && (!ck.complete || !agreed) ? "opacity-50" : ""}`}>
+            <button onClick={next} aria-disabled={step === 4 && blocked4} className={`${btn} bg-navy text-white ${step === 4 && blocked4 ? "opacity-50" : ""}`}>
               Next
               <ChevronRight size={16} />
             </button>

@@ -70,7 +70,7 @@ export async function buildHandoffPdf({ handoff: h, trailer, driverName, setting
 
   const blob = await pdf(
     <ReportDocument
-      d={{ handoff: h, trailer, driverName, settings, previous, photos, signature: await rasterize(h.signature), staffSignature: await rasterize(h.staffSignature), tz }}
+      d={{ handoff: h, trailer, driverName, settings, previous, photos, videoPoster: await rasterize(h.video?.poster), signature: await rasterize(h.signature), staffSignature: await rasterize(h.staffSignature), tz }}
     />,
   ).toBlob();
   return blob;

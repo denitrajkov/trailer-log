@@ -71,6 +71,12 @@ export interface ESign { token: string; requestedAt: string; requestedBy: string
 export type ReviewDecision = "no-damage" | "driver-charge" | "not-driver" | "maintenance";
 export interface Review { decision: ReviewDecision; /** driver-charge: amount in $ */ amount?: number; /** reason (required for charge / not driver) */ reason?: string; note?: string; by: string; at: string; }
 
+export interface WalkAroundVideo {
+  recordedAt: string; durationSec: number; sizeBytes: number; mimeType: string; recordedBy: string;
+  source: "recorded" | "uploaded"; geo?: { lat: number; lng: number; accuracy?: number } | null;
+  /** small JPEG data URL (a frame from the video): used as the poster and as the PDF thumbnail */ poster?: string;
+}
+
 export interface Handoff {
   company_id: string; id: string; trailerId: string; driverId: string; type: "Check-out" | "Check-in";
   date: string; /** review status */ status: "Completed" | "Pending review" | "Reviewed"; createdBy?: string;
@@ -82,7 +88,8 @@ export interface Handoff {
   geo?: { lat: number; lng: number; accuracy?: number } | null;
   rental?: RentalInfo;
   checklist?: Record<string, ChecklistAnswer>; tires?: TireReading[]; brakes?: BrakeReading[];
-  photos?: string[]; /** "idb:<id>" references to videos stored in IndexedDB */ videos?: string[];
+  photos?: string[];
+  /** Walk-around video: the file lives in the video store (lib/data/videos.ts) under this handoff's id; only metadata is kept here. */ video?: WalkAroundVideo;
   agreed?: boolean; agreementText?: string;
   signature?: string; staffSignature?: string;
   damageTags?: string[];

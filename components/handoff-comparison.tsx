@@ -1,10 +1,11 @@
 "use client";
-import type { Handoff } from "@/lib/data/types";
+import type { Handoff, WalkAroundVideo } from "@/lib/data/types";
+import { WalkAroundPlayer } from "@/components/walkaround-video";
 import { Disc3, Gauge } from "lucide-react";
 import { checklistIssues, compareBrakes, compareTires, fmtDelta, groupPhotos, specLabel } from "@/lib/compare";
 import { getSettings, treadLevel, treadClasses, brakeLevel } from "@/lib/data/settings";
 
-type Side = Pick<Handoff, "tires" | "brakes" | "photos" | "checklist" | "damageTags">;
+type Side = Pick<Handoff, "tires" | "brakes" | "photos" | "checklist" | "damageTags"> & { id?: string; video?: WalkAroundVideo; /** not saved yet (wizard) */ videoBlob?: Blob };
 
 const REPLACED_BADGE = "rounded-full bg-rep-soft px-2.5 py-0.5 text-xs font-semibold text-rep-ink";
 
@@ -29,6 +30,16 @@ export function HandoffComparison({ current, previous }: { current: Side; previo
       <p className="text-sm text-muted">
         Compared with check-out <b>{previous.id}</b> · {new Date(previous.date).toLocaleString("en-US")}
       </p>
+
+      {(previous.video || current.video) && (
+        <div data-testid="video-comparison">
+          <p className="mb-2 text-sm font-semibold text-navy">Walk-around video</p>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {previous.video ? <WalkAroundPlayer handoffId={previous.id} meta={previous.video} label="Check-out" /> : <p className="grid aspect-video place-items-center rounded-lg border bg-panel text-xs text-muted">No video at check-out</p>}
+            {current.video ? <WalkAroundPlayer handoffId={current.id} blob={current.videoBlob} meta={current.video} label="Check-in" /> : <p className="grid aspect-video place-items-center rounded-lg border bg-panel text-xs text-muted">No video at check-in</p>}
+          </div>
+        </div>
+      )}
 
       <div className="grid items-start gap-4 lg:grid-cols-2">
       <div className="min-w-0">

@@ -188,6 +188,7 @@ const LEVEL: Record<Level, { bg: string; ink: string; word: string }> = {
 
 // ---------------------------------------------------------------- report
 
+const fmtVideoDuration = (sec: number) => `${Math.floor(sec / 60)}:${String(Math.round(sec) % 60).padStart(2, "0")}`;
 export type PhotoItem = { src: string; caption: string; damage?: boolean };
 export type ReportData = {
   handoff: Handoff;
@@ -197,6 +198,7 @@ export type ReportData = {
   previous?: Handoff;
   /** every image already converted to PNG/JPEG data URLs */
   photos: PhotoItem[];
+  /** walk-around video thumbnail frame, converted to PNG/JPEG */ videoPoster?: string;
   signature?: string;
   staffSignature?: string;
   tz: (iso: string) => string;
@@ -409,6 +411,19 @@ export function ReportDocument({ d }: { d: ReportData }) {
         {h.review && <ReviewBlock h={h} tz={d.tz} />}
 
         {isIn && h.charges && <ChargesBlock charges={h.charges} />}
+
+        {h.video && (
+          <View style={s.section} wrap={false}>
+            <SectionTitle mark="V" color="#8b5cf6">Walk-around video</SectionTitle>
+            <View style={{ flexDirection: "row", alignItems: "center" }}>
+              {d.videoPoster && <Image src={d.videoPoster} style={{ width: 130, height: 73, objectFit: "cover", marginRight: 10, borderWidth: 0.75, borderColor: C.line, borderStyle: "solid" }} />}
+              <View style={{ flex: 1 }}>
+                <Text style={{ fontSize: 9, fontFamily: "Helvetica-Bold" }}>{t(`Walk-around video recorded (${fmtVideoDuration(h.video.durationSec)}) — view in TrailerLog`)}</Text>
+                <Text style={{ fontSize: 8, color: C.label, marginTop: 2 }}>{t(`${d.tz(h.video.recordedAt)} · ${h.video.recordedBy}`)}</Text>
+              </View>
+            </View>
+          </View>
+        )}
 
         {photoChunks.map((chunk, ci) => (
           <View key={ci} style={s.section} wrap={false} break={ci > 0}>

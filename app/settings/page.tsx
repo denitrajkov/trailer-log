@@ -142,8 +142,8 @@ export default function SettingsPage() {
     toast("User deleted");
     setRemove(null);
   };
-  const reset = () => {
-    data.reset();
+  const reset = async () => {
+    await data.reset();
     router.replace("/login");
   };
 
@@ -252,6 +252,26 @@ export default function SettingsPage() {
           </select>
           <div className="mt-6">
             <StringList title="Yards (locations)" items={settings.yards} onChange={(v) => set("yards", v)} placeholder="Add a yard" />
+          </div>
+        </section>
+        <section className={card}>
+          <h2 className="text-lg font-semibold text-navy">Walk-around video</h2>
+          <p className="mt-1 text-sm text-muted">A short video of the whole trailer, recorded in the &quot;Checklist &amp; photos&quot; step. If Required, Next stays disabled until a video exists.</p>
+          <div className="mt-3 grid gap-4 sm:grid-cols-3">
+            {([["walkAroundOut", "Check-out"], ["walkAroundIn", "Check-in"]] as const).map(([k, label]) => (
+              <label key={k} className="text-sm font-medium">
+                {label}
+                <select value={settings[k]} onChange={(e) => set(k, e.target.value as DemoSettings["walkAroundOut"])} className={field} aria-label={`Walk-around video at ${label}`}>
+                  <option value="off">Off</option>
+                  <option value="optional">Optional</option>
+                  <option value="required">Required</option>
+                </select>
+              </label>
+            ))}
+            <label className="text-sm font-medium">
+              Max length (seconds)
+              <input type="number" min={10} max={600} value={settings.maxVideoSec} onChange={(e) => set("maxVideoSec", Math.min(600, Math.max(10, Number(e.target.value) || 120)))} className={field} aria-label="Maximum video length in seconds" />
+            </label>
           </div>
         </section>
         <StringList title="Required photo angles" items={settings.photoAngles} onChange={(v) => set("photoAngles", v)} placeholder="Add an angle, e.g. Landing gear" />

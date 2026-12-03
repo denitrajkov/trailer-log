@@ -1,6 +1,7 @@
 import type { Trailer, Issue, AuditEvent, DemoUser, Handoff, Driver, Customer } from "./types";
 import { trailers, issues, auditEvents, users, handoffs, drivers, customers } from "./seed";
 import { getSession } from "./session";
+import { videoStore } from "./videos";
 
 /** Bump this whenever the seed data or the stored shape changes: data from older versions is deleted on first load. */
 export const DATA_VERSION = 9;
@@ -102,8 +103,11 @@ export const data = {
   handoffs: () => scoped<Handoff>("handoffs").sort((a, b) => b.date.localeCompare(a.date)),
   drivers: () => scoped<Driver>("drivers"),
   customers: () => scoped<Customer>("customers"),
-  reset: () => {
-    if (typeof window !== "undefined") Object.keys(localStorage).filter((k) => k.startsWith(NS)).forEach((k) => localStorage.removeItem(k));
+  /** Clears the demo data and the stored walk-around videos. Await it before leaving the page. */
+  reset: (): Promise<void> => {
+    if (typeof window === "undefined") return Promise.resolve();
+    Object.keys(localStorage).filter((k) => k.startsWith(NS)).forEach((k) => localStorage.removeItem(k));
+    return videoStore.clear();
   },
 };
 

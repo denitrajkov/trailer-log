@@ -4,7 +4,7 @@ import { Shell } from "@/components/shell";
 import { HandoffComparison } from "@/components/handoff-comparison";
 import { Lightbox } from "@/components/lightbox";
 import { GeoMap } from "@/components/geo-map";
-import { VideoPlayer } from "@/components/video-player";
+import { WalkAroundPlayer } from "@/components/walkaround-video";
 import { TrailerDiagram } from "@/components/trailer-diagram";
 import { ChargesSummary } from "@/components/charges-summary";
 import { useParams, useRouter } from "next/navigation";
@@ -469,7 +469,7 @@ function HandoffDetailPageBody() {
           <section className={card} id="photos-section">
             <div className="flex items-center justify-between">
               <SectionTitle icon={Camera} tone="info">Media ({photoCount + gauges.length})</SectionTitle>
-              <button onClick={media} disabled={zipping || (!photoCount && !gauges.length && !handoff.videos?.length)} className="flex items-center gap-2 rounded-lg border px-3 py-1.5 text-sm disabled:opacity-40 print:hidden">
+              <button onClick={media} disabled={zipping || (!photoCount && !gauges.length && !handoff.video)} className="flex items-center gap-2 rounded-lg border px-3 py-1.5 text-sm disabled:opacity-40 print:hidden">
                 <FileArchive size={14} />
                 {zipping ? "Preparing…" : "Download media (ZIP)"}
               </button>
@@ -515,15 +515,17 @@ function HandoffDetailPageBody() {
           </section>
 
           <section className={card}>
-            <SectionTitle icon={Video} tone="rep">Videos ({handoff.videos?.length ?? 0})</SectionTitle>
-            {handoff.videos?.length ? (
-              <div className="mt-3 space-y-3">
-                {handoff.videos.map((v, i) => (
-                  <VideoPlayer key={v} srcRef={v} label={`Walk-around video ${i + 1}`} />
-                ))}
+            <SectionTitle icon={Video} tone="rep">Walk-around video</SectionTitle>
+            {handoff.video ? (
+              <div className="mt-3 max-w-xl">
+                <WalkAroundPlayer handoffId={handoff.id} meta={handoff.video} />
+                <p className="mt-1 text-xs text-muted">
+                  {handoff.video.source === "uploaded" ? "Uploaded" : "Recorded"} by {handoff.video.recordedBy}
+                  {handoff.video.geo ? ` · GPS ${handoff.video.geo.lat.toFixed(4)}, ${handoff.video.geo.lng.toFixed(4)}` : ""}
+                </p>
               </div>
             ) : (
-              <p className="mt-3 text-sm text-muted">No videos recorded.</p>
+              <p className="mt-3 text-sm text-muted">No walk-around video recorded.</p>
             )}
           </section>
         </div>

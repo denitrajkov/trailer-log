@@ -1,5 +1,5 @@
 import { groupPhotos } from "./compare";
-import { getVideoBlob } from "./media";
+import { videoStore } from "./data/videos";
 import type { Handoff } from "./data/types";
 
 function parseDataUrl(src: string): { bytes: string | Uint8Array; ext: string } | null {
@@ -32,9 +32,9 @@ export async function downloadMediaZip(h: Handoff): Promise<number> {
     const p = t.gauge ? parseDataUrl(t.gauge) : null;
     if (p) { zip.file(`tire-gauges/${t.position}-${t.tread}of32.${p.ext}`, p.bytes); n++; }
   }
-  for (const [i, v] of (h.videos ?? []).entries()) {
-    const blob = await getVideoBlob(v).catch(() => null);
-    if (blob) { zip.file(`videos/video-${i + 1}.${blob.type.includes("quicktime") ? "mov" : "mp4"}`, blob); n++; }
+  if (h.video) {
+    const blob = await videoStore.get(h.id);
+    if (blob) { zip.file(`videos/walk-around.${blob.type.includes("mp4") ? "mp4" : blob.type.includes("quicktime") ? "mov" : "webm"}`, blob); n++; }
   }
   if (!n) return 0;
   const url = URL.createObjectURL(await zip.generateAsync({ type: "blob" }));
