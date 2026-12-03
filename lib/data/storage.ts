@@ -1,5 +1,5 @@
-import type { Trailer, DamageReport, AuditEvent, DemoUser, Handoff, Driver, Customer } from "./types";
-import { trailers, damages, auditEvents, users, handoffs, drivers, customers } from "./seed";
+import type { Trailer, Issue, AuditEvent, DemoUser, Handoff, Driver, Customer } from "./types";
+import { trailers, issues, auditEvents, users, handoffs, drivers, customers } from "./seed";
 import { getSession } from "./session";
 
 /** Bump this whenever the seed data or the stored shape changes: data from older versions is deleted on first load. */
@@ -18,7 +18,7 @@ if (typeof window !== "undefined") {
 }
 
 /** Collections whose records carry a company_id and are filtered per tenant. */
-const collections: Record<string, unknown[]> = { trailers, damages, audit: auditEvents, users, handoffs, drivers, customers };
+const collections: Record<string, unknown[]> = { trailers, issues, audit: auditEvents, users, handoffs, drivers, customers };
 
 export function read<T>(key: string, fallback: T): T {
   if (typeof window === "undefined") return fallback;
@@ -55,7 +55,7 @@ function scoped<T extends { company_id: string }>(key: string): T[] {
 
 export const data = {
   trailers: () => scoped<Trailer>("trailers"),
-  damages: () => scoped<DamageReport>("damages"),
+  issues: () => scoped<Issue>("issues"),
   audit: () => scoped<AuditEvent>("audit"),
   users: () => scoped<DemoUser>("users"),
   /** Newest first. */

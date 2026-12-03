@@ -1,10 +1,11 @@
 "use client";
 import { useState } from "react";
 import { Camera, Check, ChevronDown, ChevronRight, Plus, RefreshCw, Trash2, X } from "lucide-react";
-import type { ChecklistAnswer } from "@/lib/data/types";
+import type { ChecklistAnswer, Issue } from "@/lib/data/types";
 import type { ChecklistItem, ChecklistOption } from "@/lib/data/defaults";
 import { compressImage } from "@/lib/image";
 import { toast } from "@/lib/data/actions";
+import { fmtDay, KNOWN_LABEL } from "@/lib/issues";
 
 export type Photo = { angle: string; src: string };
 
@@ -19,9 +20,9 @@ const isExtraPhoto = (p: Photo, required: string[]) => !required.includes(p.angl
 /** Everything the step still needs, used by the step itself, the sticky bar and the Next button. */
 export function checklistStatus(items: ChecklistItem[], checklist: Record<string, ChecklistAnswer>, photos: Photo[], requiredAngles: string[]) {
   const unanswered = items.filter((i) => !checklist[i.label]).map((i) => i.label);
-  const missingNotes = items.filter((i) => checklist[i.label] && !checklist[i.label].ok && !checklist[i.label].note.trim()).map((i) => i.label);
+  const missingNotes = items.filter((i) => checklist[i.label] && !checklist[i.label].ok && !checklist[i.label].known && !checklist[i.label].note.trim()).map((i) => i.label);
   const missingPhotos = requiredAngles.filter((a) => !photos.some((p) => p.angle === a));
-  const issues = items.filter((i) => checklist[i.label] && !checklist[i.label].ok).length;
+  const issues = items.filter((i) => checklist[i.label] && !checklist[i.label].ok && !checklist[i.label].known).length;
   const problems: string[] = [];
   if (unanswered.length) problems.push(`${unanswered.length} checklist item${unanswered.length === 1 ? "" : "s"} not answered (${unanswered.slice(0, 3).join(", ")}${unanswered.length > 3 ? "…" : ""})`);
   if (missingNotes.length) problems.push(`a note is required for ${missingNotes.join(", ")}`);
@@ -52,6 +53,7 @@ export function ChecklistPhotosStep({
   onPhotos,
   requiredAngles,
   trailerType,
+  known = {},
 }: {
   items: ChecklistItem[];
   checklist: Record<string, ChecklistAnswer>;
@@ -60,6 +62,8 @@ export function ChecklistPhotosStep({
   onPhotos: (next: Photo[]) => void;
   requiredAngles: string[];
   trailerType?: string;
+  /** Check-out: open issues of the trailer by checklist item (shown locked as "Issue – known (open)"). */
+  known?: Record<string, Issue>;
 }) {
   const [closed, setClosed] = useState<Record<string, boolean>>({});
   const [view, setView] = useState<number | null>(null);
@@ -74,8 +78,10 @@ export function ChecklistPhotosStep({
   }
   const groupSummary = (g: { items: ChecklistItem[] }) => {
     const answered = g.items.filter((i) => checklist[i.label]);
-    const issues = answered.filter((i) => !checklist[i.label].ok).length;
+    const issues = answered.filter((i) => !checklist[i.label].ok && !checklist[i.label].known).length;
+    const knownN = answered.filter((i) => checklist[i.label].known).length;
     if (issues) return { text: `${issues} issue${issues === 1 ? "" : "s"}`, tone: "text-danger-ink" };
+    if (answered.length === g.items.length && knownN) return { text: `${g.items.length - knownN}/${g.items.length} OK · ${knownN} known`, tone: "text-warn-ink" };
     if (answered.length === g.items.length) return { text: `${g.items.length}/${g.items.length} OK`, tone: "text-ok-ink" };
     return { text: `${answered.length}/${g.items.length} answered`, tone: "text-muted" };
   };
@@ -155,13 +161,16 @@ export function ChecklistPhotosStep({
               {!isClosed &&
                 g.items.map((it) => {
                   const a = checklist[it.label];
-                  const issue = !!a && !a.ok;
+                  const kn = a?.known ? known[it.label] : undefined;
+                  const issue = !!a && !a.ok && !a.known;
                   const own = photos.map((p, i) => ({ p, i })).filter(({ p }) => p.angle === `${ISSUE_PREFIX}${it.label}`);
                   return (
                     <div key={it.id} data-item={it.label} className="border-t px-3">
                       <div className="flex min-h-12 items-center justify-between gap-3 py-1">
                         <span className="text-sm font-medium">{it.label}</span>
-                        {isSegmented(it) ? (
+                        {kn ? (
+                          <span data-testid={`known-${it.label}`} className="shrink-0 rounded-full border border-danger-line bg-danger-soft px-3 py-1 text-xs font-semibold text-danger-ink">{KNOWN_LABEL}</span>
+                        ) : isSegmented(it) ? (
                           <div role="group" aria-label={it.label} className="inline-flex shrink-0 overflow-hidden rounded-lg border">
                             {it.options.map((o) => (
                               <button
@@ -191,6 +200,20 @@ export function ChecklistPhotosStep({
                           </select>
                         )}
                       </div>
+                      {kn && (
+                        <div className="mb-2 rounded-lg border border-danger-line bg-danger-soft/50 p-2.5 text-sm">
+                          <p className="font-medium text-danger-ink">{kn.note}</p>
+                          <p className="mt-0.5 text-xs text-secondary">Open issue {kn.id}, reported {fmtDay(kn.reportedAt)} by {kn.reportedBy}. Not charged to this driver; the driver acknowledges it before signing.</p>
+                          {kn.photos.length > 0 && (
+                            <div className="mt-2 flex flex-wrap gap-2">
+                              {kn.photos.slice(0, 4).map((src, n) => (
+                                // eslint-disable-next-line @next/next/no-img-element
+                                <img key={n} src={src} alt={`${it.label} original issue photo`} className="h-12 w-16 rounded object-cover" />
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      )}
                       {issue && (
                         <div className="mb-2 rounded-lg bg-danger-soft/70 p-2.5" data-testid={`issue-${it.label}`}>
                           <input

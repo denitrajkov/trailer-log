@@ -3,6 +3,7 @@ import { Shell } from "@/components/shell";
 import { data } from "@/lib/data/storage";
 import { useState } from "react";
 import { Truck, LogOut, Circle, ArrowRightLeft, PieChart, TriangleAlert, History } from "lucide-react";
+import { daysOpen, openIssues } from "@/lib/issues";
 import { useRouter } from "next/navigation";
 import { getSession } from "@/lib/data/session";
 import { canReview } from "@/lib/review";
@@ -44,14 +45,14 @@ function DashboardBody() {
   const settings = getSettings();
   const [trailers] = useState(() => data.trailers());
   const [handoffs] = useState(() => data.handoffs());
-  const [damages] = useState(() => data.damages());
+  const [issues] = useState(() => data.issues());
   const [events] = useState(() => data.audit());
   const [drivers] = useState(() => data.drivers());
   const [now] = useState(() => Date.now());
 
   const count = (status: string) => trailers.filter((t) => t.status === status).length;
   const lowTires = trailers.flatMap((t) => t.tires.filter((x) => x.tread < settings.amberThreshold).map((x) => ({ t, x })));
-  const openDamage = FEATURES.damageReports ? damages.filter((d) => d.status !== "Resolved") : [];
+  const openIssueList = FEATURES.damageReports ? openIssues(issues) : [];
   const unit = (id: string) => trailers.find((t) => t.id === id)?.unit ?? id;
   const pct = (n: number) => (trailers.length ? Math.round((n / trailers.length) * 100) : 0);
 
@@ -60,6 +61,9 @@ function DashboardBody() {
     { label: "Total trailers", value: trailers.length, sub: "All fleet units", Icon: Truck, tone: "navy", href: "/trailers", top: "border-t-navy", accent: "text-navy" },
     { label: "In yard", value: count("In Yard"), sub: `${pct(count("In Yard"))}% of the fleet · available now`, Icon: Circle, tone: "ok", href: "/trailers?status=In%20Yard", top: "border-t-ok", accent: "text-ok-ink" },
     { label: "Checked out", value: count("Checked Out"), sub: `${pct(count("Checked Out"))}% of the fleet · on rent`, Icon: LogOut, tone: "info", href: "/trailers?status=Checked%20Out", top: "border-t-info", accent: "text-info-ink" },
+    ...(FEATURES.damageReports
+      ? [{ label: "Damage / Open issues", value: openIssueList.length, sub: `${new Set(openIssueList.map((i) => i.trailerId)).size} trailer${new Set(openIssueList.map((i) => i.trailerId)).size === 1 ? "" : "s"} with open issues`, Icon: TriangleAlert, tone: "danger", href: "/damages", top: "border-t-danger", accent: "text-danger-ink" } as const]
+      : []),
   ] as const;
 
   const statusRows = [
@@ -95,10 +99,10 @@ function DashboardBody() {
     .sort((a, b) => (a.out?.date ?? "").localeCompare(b.out?.date ?? ""));
 
   const attention: { title: string; detail: string; badge: string; tone: "red" | "orange" | "blue"; href: string }[] = [
-    ...openDamage
-      .filter((d) => d.severity === "High")
+    ...[...openIssueList]
+      .sort((x, y) => x.reportedAt.localeCompare(y.reportedAt))
       .slice(0, 2)
-      .map((d) => ({ title: "Open damage", detail: `${unit(d.trailerId)} · ${d.title}`, badge: "High", tone: "red" as const, href: "/damages" })),
+      .map((i) => ({ title: "Open issue", detail: `${unit(i.trailerId)} · ${i.item} · ${daysOpen(i, now)} day${daysOpen(i, now) === 1 ? "" : "s"} open`, badge: "High", tone: "red" as const, href: `/damages/${i.id}` })),
     ...lowTires.slice(0, 2).map(({ t, x }) => ({ title: "Low tire tread", detail: `${t.unit} · ${x.position} · ${x.tread}/32`, badge: "High", tone: "orange" as const, href: `/trailers/${t.id}` })),
     ...trailers
       .filter((t) => t.status === "Checked Out")
@@ -148,15 +152,15 @@ function DashboardBody() {
         </div>
       </div>
 
-      <section className="grid gap-6 sm:grid-cols-3" aria-label="Fleet totals">
+      <section className={`grid gap-6 sm:grid-cols-2 ${FEATURES.damageReports ? "lg:grid-cols-4" : "sm:grid-cols-3"}`} aria-label="Fleet totals">
         {kpis.map(({ label, value, sub, Icon, tone, href, top, accent }) => (
-          <button key={label} onClick={() => router.push(href)} className={`${card} border-t-4 ${top} p-6 text-left transition hover:-translate-y-0.5 hover:shadow-md`}>
+          <button key={label} data-testid={label === "Damage / Open issues" ? "kpi-open-issues" : undefined} onClick={() => router.push(href)} className={`${card} border-t-4 ${top} p-6 text-left transition hover:-translate-y-0.5 hover:shadow-md`}>
             <div className="flex items-start justify-between gap-3">
               <div>
                 <p className="text-sm font-semibold text-secondary">{label}</p>
                 <p className={`mt-2 text-4xl font-bold tracking-tight ${accent}`}>{value}</p>
               </div>
-              <span className={`grid h-11 w-11 place-items-center rounded-full ${tone === "navy" ? "bg-tint text-navy" : tone === "ok" ? "bg-ok-soft text-ok-solid" : "bg-info-soft text-info-solid"}`}>
+              <span className={`grid h-11 w-11 place-items-center rounded-full ${tone === "navy" ? "bg-tint text-navy" : tone === "ok" ? "bg-ok-soft text-ok-solid" : tone === "danger" ? "bg-danger-soft text-danger-solid" : "bg-info-soft text-info-solid"}`}>
                 <Icon size={20} />
               </span>
             </div>

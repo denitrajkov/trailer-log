@@ -206,8 +206,9 @@ const isEquipment = (settings: DemoSettings, label: string) => {
   return it?.group ? it.group === "Equipment" : /inflation|skirt|gps|box condition|reefer/i.test(label);
 };
 
-function resultCell(v: { ok: boolean; value?: string; note?: string }): CellObj {
+function resultCell(v: { ok: boolean; value?: string; note?: string; known?: boolean }): CellObj {
   const label = v.value ?? (v.ok ? "OK" : "Issue");
+  if (v.known) return { text: "KNOWN ISSUE (open)", bold: true, color: C.amberInk, note: v.note ? `"${v.note}"` : undefined };
   if (!v.ok) return { text: /^issue$/i.test(label) ? "ISSUE" : `ISSUE - ${label}`, bold: true, color: C.red, note: v.note ? `"${v.note}"` : undefined };
   if (/^n\/?a$/i.test(label)) return { text: "N/A", color: "#64748b" };
   return { text: label, bold: true, color: C.greenInk };
@@ -285,7 +286,7 @@ export function ReportDocument({ d }: { d: ReportData }) {
   const entries = Object.entries(h.checklist ?? {});
   const equip = entries.filter(([k]) => isEquipment(settings, k));
   const rest = entries.filter(([k]) => !isEquipment(settings, k));
-  const toRows = (list: typeof entries): Row[] => list.map(([k, v]) => ({ cells: [k, resultCell(v)], bg: v.ok ? undefined : C.redSoft }));
+  const toRows = (list: typeof entries): Row[] => list.map(([k, v]) => ({ cells: [k, resultCell(v)], bg: v.ok ? undefined : v.known ? C.amberSoft : C.redSoft }));
   const issues = checklistIssues(h.checklist).length;
 
   const photoChunks: PhotoItem[][] = [];
@@ -350,11 +351,36 @@ export function ReportDocument({ d }: { d: ReportData }) {
         )}
 
         <View style={s.section}>
-          <SectionTitle mark="C" color={C.green} sub={issues ? `${issues} issue${issues === 1 ? "" : "s"}` : "no issues"}>
+          <SectionTitle mark="C" color={C.green} sub={issues ? `${issues} new issue${issues === 1 ? "" : "s"}` : "no new issues"}>
             Checklist
           </SectionTitle>
           {rest.length ? <Table wrap cols={[{ label: "Item", flex: 2 }, { label: "Result", flex: 3 }]} rows={toRows(rest)} /> : <Text style={{ color: C.label }}>No checklist recorded.</Text>}
         </View>
+
+        {!isIn && (h.knownIssues?.length ?? 0) > 0 && (
+          <View style={s.section} wrap={false}>
+            <SectionTitle mark="!" color="#d97706" sub={h.issueAck ? "acknowledged by the driver" : undefined}>
+              Known issues at release
+            </SectionTitle>
+            <Table
+              cols={[{ label: "Item", flex: 1 }, { label: "Description", flex: 3 }, { label: "Reported", width: 80 }]}
+              rows={h.knownIssues!.map((k) => ({ bg: C.amberSoft, cells: [{ text: k.item, bold: true }, k.note, new Date(k.reportedAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })] }))}
+            />
+            <Text style={{ marginTop: 3, color: C.label, fontSize: 8 }}>{t("These issues were already open when the trailer left the yard. The driver is not charged for them.")}</Text>
+          </View>
+        )}
+
+        {issues > 0 && (
+          <View style={s.section} wrap={false}>
+            <SectionTitle mark="!" color="#dc2626" sub={isIn ? "found at check-in" : "found at check-out"}>
+              New issues
+            </SectionTitle>
+            <Table
+              cols={[{ label: "Item", flex: 1 }, { label: "Description", flex: 4 }]}
+              rows={checklistIssues(h.checklist).map((i) => ({ bg: C.redSoft, cells: [{ text: i.item, bold: true, color: C.red }, i.note || "-"] }))}
+            />
+          </View>
+        )}
 
         {equip.length > 0 && (
           <View style={s.section} wrap={false}>

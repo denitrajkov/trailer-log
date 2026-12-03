@@ -18,7 +18,7 @@ export interface TireEvent { id: string; at: string; position: string; source: "
 export interface BrakeReading { position: string; lining: number; /** Check-in: the brake at this position was replaced (no wear is calculated). */ replaced?: boolean; }
 /** A trailer sent to maintenance (from a check-in review) and the log of sending / returning it. */
 export interface MaintenanceStay { since: string; reason: string; handoffId?: string; by: string; }
-export interface MaintenanceEvent { id: string; at: string; kind: "sent" | "returned"; note: string; cost?: number; by: string; handoffId?: string; }
+export interface MaintenanceEvent { id: string; at: string; kind: "sent" | "returned"; note: string; cost?: number; by: string; handoffId?: string; /** returned automatically because all issues were resolved */ auto?: boolean; }
 export interface Trailer {
   company_id: string; id: string; unit: string; status: TrailerStatus; type: TrailerType;
   make: string; model: string; year: number; vin: string; plate: string; plateState?: string; length: number;
@@ -26,15 +26,29 @@ export interface Trailer {
 }
 export interface Driver { company_id: string; id: string; name: string; phone: string; status: "Active" | "Off duty"; currentTrailerId?: string; initials: string; }
 export interface Customer { company_id: string; id: string; name: string; contact: string; phone: string; email: string; address: string; }
-export interface DamageReport {
-  company_id: string; id: string; trailerId: string; title: string;
-  status: "Open" | "Under review" | "Resolved"; severity: "Low" | "Medium" | "High";
-  cost: number; reportedBy: string; date: string; description: string;
-  /** Handoff the report was created from (its photos are shown on the report). */
-  handoffId?: string;
+/** One entry in an issue's history timeline. */
+export interface IssueEvent {
+  id: string; at: string; by: string;
+  kind: "reported" | "seen-again" | "released" | "maintenance" | "repaired" | "closed";
+  text: string; photos?: string[]; handoffId?: string;
 }
+/** An open issue on a trailer: created from a checklist item marked "Issue" at Check-out or Check-in. */
+export interface Issue {
+  company_id: string; id: string; trailerId: string;
+  /** checklist item, e.g. "Lights" */ item: string; note: string; photos: string[];
+  reportedBy: string; reportedAt: string;
+  /** the handoff it came from, and who had the trailer at the time */
+  handoffId: string; handoffType: "Check-out" | "Check-in"; driverId: string; driverName: string;
+  status: "Open" | "Repaired" | "Closed";
+  /** set when the review sent the trailer to maintenance because of this issue */
+  inMaintenance?: boolean;
+  resolution?: { kind: "repaired" | "closed"; at: string; by: string; note: string; photos?: string[]; cost?: number; repairedBy?: string };
+  history: IssueEvent[];
+}
+/** Snapshot of an open issue that a trailer left the yard with (shown on the Check-out report / PDF). */
+export interface KnownIssue { id: string; item: string; note: string; reportedAt: string; }
 
-export interface ChecklistAnswer { ok: boolean; note: string; /** chosen option label */ value?: string; }
+export interface ChecklistAnswer { ok: boolean; note: string; /** chosen option label */ value?: string; /** Check-out: an already open issue the new driver is not blamed for. */ known?: boolean; issueId?: string; }
 export interface RentalInfo {
   customerId: string; customerName: string; dateOfRent: string; driverName: string; driverTruck: string;
   unit: string; vin: string; year: number; make: string; plate: string; plateState: string;
@@ -68,7 +82,9 @@ export interface Handoff {
   agreed?: boolean; agreementText?: string;
   signature?: string; staffSignature?: string;
   damageTags?: string[];
-  comparison?: { tireChanges: string[]; newDamage: string[] }; damageReportId?: string;
+  comparison?: { tireChanges: string[]; newDamage: string[] };
+  /** Check-out: open issues the trailer left with (acknowledged by the driver). */ knownIssues?: KnownIssue[]; issueAck?: boolean;
+  /** ids of the issues created from this handoff */ issueIds?: string[];
   charges?: Charges; comments?: Comment[]; esign?: ESign;
 }
 export interface AuditEvent { company_id: string; id: string; userId: string; userName: string; action: string; detail: string; timestamp: string; href?: string; }

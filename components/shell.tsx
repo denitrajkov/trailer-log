@@ -28,7 +28,7 @@ import { usePathname, useRouter } from "next/navigation";
 const navGroups = [
   { label: "Overview", items: [["Dashboard", "/dashboard", LayoutDashboard], ["Trailers", "/trailers", Truck]] },
   { label: "Inspections", items: [["Check-out", "/check-out", ClipboardCheck], ["Check-in", "/check-in", PackageCheck]] },
-  { label: "Manage", items: [["Damage reports", "/damages", TriangleAlert], ["Drivers", "/drivers", Users], ["Customers", "/customers", Building2], ["QR labels", "/qr-labels", QrCode]] },
+  { label: "Manage", items: [["Damage / Open issues", "/damages", TriangleAlert], ["Drivers", "/drivers", Users], ["Customers", "/customers", Building2], ["QR labels", "/qr-labels", QrCode]] },
   { label: "Admin", items: [["Reports", "/reports", BarChart3], ["Audit log", "/audit", ScrollText], ["Settings", "/settings", Settings]] },
 ] as const;
 

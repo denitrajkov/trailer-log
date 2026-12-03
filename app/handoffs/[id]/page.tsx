@@ -19,7 +19,7 @@ import { newId } from "@/lib/data/ids";
 import { checklistIssues, findMatchingStartInspection, groupPhotos, replacementText } from "@/lib/compare";
 import { downloadHandoffPdf, downloadInvoicePdf } from "@/lib/pdf";
 import { downloadMediaZip } from "@/lib/zip";
-import { createDamageFromHandoff } from "@/lib/damage";
+import { fmtDay, issueLine, issueStatusClass, markIssuesInMaintenance } from "@/lib/issues";
 import { sumCharges } from "@/lib/charges";
 import { fmtDateTime, fmtDuration, money } from "@/lib/format";
 import { lpLabel } from "@/lib/states";
@@ -82,7 +82,7 @@ function HandoffDetailPageBody() {
         findMatchingStartInspection(data.handoffs(), handoff.trailerId, undefined, handoff.id))
       : undefined;
   const checkout = handoff.type === "Check-in" ? previous : handoff;
-  const canReport = manager || handoff.createdBy === session.name;
+  const handoffIssues = data.issues().filter((i) => i.handoffId === handoff.id);
   const comments = handoff.comments ?? [];
   const activity = [
     ...data.audit().filter((e) => e.href === href),
@@ -140,15 +140,10 @@ function HandoffDetailPageBody() {
         ),
       );
       audit("Trailer sent to maintenance", `${trailer.unit} · from review of ${handoff.id}`, `/trailers/${trailer.id}`);
+      markIssuesInMaintenance(handoff.id, trailer.unit);
     }
     audit("Review completed", `${handoff.id} · ${trailer?.unit ?? handoff.trailerId} · ${reviewSummary(next, money)}${r.reason ? ` — ${r.reason}` : ""}${r.note ? ` (note: ${r.note.slice(0, 80)})` : ""}`, href);
     toast(`Review completed: ${decisionLabel(r.decision)}`);
-  };
-  const makeDamage = () => {
-    const r = createDamageFromHandoff(handoff);
-    if (!r) return;
-    setHandoff({ ...handoff, damageReportId: r.id });
-    toast(`Damage report ${r.id} created`);
   };
   const requestEsign = () => {
     if (!handoff.esign) {
@@ -210,14 +205,6 @@ function HandoffDetailPageBody() {
     setEdit(null);
     setEditLabel("");
   };
-  const refreshDamage = () => {
-    if (!handoff.charges) return;
-    const linked = data.damages().filter((d) => d.handoffId && [handoff.id, handoff.linkedId].includes(d.handoffId));
-    const kept = handoff.charges.lines.filter((l) => l.kind !== "damage");
-    const lines = [...kept, ...linked.map((d): ChargeLine => ({ id: `damage-${d.id}`, kind: "damage", label: `Damage ${d.id}: ${d.title}`, qty: 1, unit: "report", rate: d.cost, amount: d.cost }))];
-    withCharges(lines, "Damage charges refreshed", `${linked.length} damage report(s)`);
-  };
-
   const card = "rounded-xl border bg-white p-6";
   const kv = (k: string, v: React.ReactNode) => (
     <div key={k}>
@@ -242,13 +229,6 @@ function HandoffDetailPageBody() {
           <button onClick={() => setPanel(panel === "comments" ? null : "comments")} className={`${barBtn} ${panel === "comments" ? "border-navy" : ""}`}><MessageSquare size={15} />Comments ({comments.length})</button>
           <button onClick={() => setPanel(panel === "activity" ? null : "activity")} className={`${barBtn} ${panel === "activity" ? "border-navy" : ""}`}><History size={15} />Activity log</button>
           <button onClick={() => window.print()} className={barBtn}><Printer size={15} />Print</button>
-          {FEATURES.damageReports && handoff.type === "Check-in" && canReport && (
-            handoff.damageReportId ? (
-              <button onClick={() => router.push("/damages")} className={barBtn}>{handoff.damageReportId} · damage report</button>
-            ) : (
-              <button onClick={makeDamage} className={`${barBtn} border-danger-line text-danger-ink`}><TriangleAlert size={15} />Create damage report</button>
-            )
-          )}
         </div>
       </div>
 
@@ -331,7 +311,6 @@ function HandoffDetailPageBody() {
                 <SectionTitle icon={Receipt} tone="warn">Charges summary</SectionTitle>
                 {manager && handoff.charges && (
                   <div className="flex gap-2 text-sm print:hidden">
-                    <button onClick={refreshDamage} className="rounded-lg border px-3 py-1.5">Refresh damage charges</button>
                     <button onClick={() => { setEdit({ add: true }); setEditAmount(""); setEditReason(""); setEditLabel(""); }} className="rounded-lg border px-3 py-1.5">Add line</button>
                   </div>
                 )}
@@ -385,13 +364,13 @@ function HandoffDetailPageBody() {
           <section className={card}>
             <div className="flex items-center justify-between">
               <SectionTitle icon={ClipboardCheck} tone="navy">Checklist</SectionTitle>
-              <span className={`text-xs font-semibold ${issues ? "text-danger-ink" : "text-ok-ink"}`}>{issues} issue{issues === 1 ? "" : "s"}</span>
+              <span className={`text-xs font-semibold ${issues ? "text-danger-ink" : "text-ok-ink"}`}>{handoff.type === "Check-out" && handoff.knownIssues?.length ? `${handoff.knownIssues.length} known · ` : ""}{issues} new issue{issues === 1 ? "" : "s"}</span>
             </div>
             <div className="mt-3 overflow-hidden rounded-lg border">
               {Object.entries(handoff.checklist || {}).map(([item, v]) => (
-                <div key={item} className={`grid gap-2 border-b px-4 py-3 last:border-0 sm:grid-cols-[170px_190px_1fr] ${v.ok ? "" : "bg-danger-soft/60"}`}>
+                <div key={item} className={`grid gap-2 border-b px-4 py-3 last:border-0 sm:grid-cols-[170px_190px_1fr] ${v.ok ? "" : v.known ? "bg-warn-soft/60" : "bg-danger-soft/60"}`}>
                   <span className="font-medium">{item}</span>
-                  <span className={`flex items-center gap-1 text-sm font-semibold ${v.ok ? "text-ok-ink" : "text-danger-ink"}`}>
+                  <span className={`flex items-center gap-1 text-sm font-semibold ${v.ok ? "text-ok-ink" : v.known ? "text-warn-ink" : "text-danger-ink"}`}>
                     {v.ok ? <CheckCircle2 size={14} /> : <TriangleAlert size={14} />}
                     {v.value ?? (v.ok ? "OK" : "Issue")}
                   </span>
@@ -408,6 +387,38 @@ function HandoffDetailPageBody() {
               </div>
             )}
           </section>
+
+          {handoff.type === "Check-out" && !!handoff.knownIssues?.length && (
+            <section className={`${card} border-danger-line`} data-testid="known-issues">
+              <SectionTitle icon={TriangleAlert} tone="danger">Known issues at release</SectionTitle>
+              <p className="mt-1 text-xs text-muted">Open when the trailer left the yard{handoff.issueAck ? "; acknowledged by the driver" : ""}. The driver is not charged for these.</p>
+              <ul className="mt-3 space-y-2">
+                {handoff.knownIssues.map((k) => (
+                  <li key={k.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-warn-soft/60 px-3 py-2 text-sm">
+                    <span>{issueLine(k)}</span>
+                    <button onClick={() => router.push(`/damages/${k.id}`)} className="text-xs font-semibold text-link underline">{k.id}</button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+          {!!handoffIssues.length && (
+            <section className={`${card} border-danger-line`} data-testid="new-issues">
+              <SectionTitle icon={TriangleAlert} tone="danger">New issues found</SectionTitle>
+              <ul className="mt-3 space-y-2">
+                {handoffIssues.map((i) => (
+                  <li key={i.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-danger-soft/60 px-3 py-2 text-sm">
+                    <span><b>{i.item}</b> – {i.note} <span className="text-xs text-muted">(reported {fmtDay(i.reportedAt)})</span></span>
+                    <span className="flex items-center gap-2">
+                      <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${issueStatusClass[i.status]}`}>{i.status}</span>
+                      <button onClick={() => router.push(`/damages/${i.id}`)} className="text-xs font-semibold text-link underline">{i.id}</button>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+
 
           <section className={card}>
             <SectionTitle icon={PenLine} tone="rep">Agreement & signatures</SectionTitle>

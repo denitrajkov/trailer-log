@@ -1,4 +1,4 @@
-import type { BrakeReading, ChargeLine, Charges, DamageReport, RentalInfo, TireReading } from "./data/types";
+import type { BrakeReading, ChargeLine, Charges, RentalInfo, TireReading } from "./data/types";
 import type { DemoSettings } from "./data/defaults";
 import { FEATURES } from "./features";
 
@@ -21,7 +21,7 @@ export const sumCharges = (lines: ChargeLine[]) => Math.round(lines.filter((l) =
  */
 export function computeCharges(opts: {
   outDate: string; inDate: string; rental: RentalInfo; outTires?: TireReading[]; inTires?: TireReading[];
-  outBrakes?: BrakeReading[]; inBrakes?: BrakeReading[]; damages?: DamageReport[]; rounding: DemoSettings["rentRounding"];
+  outBrakes?: BrakeReading[]; inBrakes?: BrakeReading[]; rounding: DemoSettings["rentRounding"];
   /** Include tire and brake wear lines. Defaults to FEATURES.wearCharges. */
   wear?: boolean;
 }): Charges {
@@ -46,9 +46,6 @@ export function computeCharges(opts: {
     if (!before) continue;
     const worn = b.replaced ? 0 : Math.max(0, before.lining - b.lining);
     if (worn > 0) lines.push({ id: `brake-${b.position}`, kind: "brake", label: `Brake ${b.position} wear (${before.lining}/8 → ${b.lining}/8)`, qty: worn, unit: "1/8", rate: rental.brakeRate, amount: Math.round(worn * rental.brakeRate * 100) / 100 });
-  }
-  for (const d of opts.damages ?? []) {
-    lines.push({ id: `damage-${d.id}`, kind: "damage", label: `Damage ${d.id}: ${d.title}`, qty: 1, unit: "report", rate: d.cost, amount: d.cost });
   }
   return { lines, days, weeks, total: sumCharges(lines), computedAt: new Date().toISOString() };
 }

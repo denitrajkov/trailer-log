@@ -1,0 +1,298 @@
+"use client";
+import { Shell } from "@/components/shell";
+import { useState } from "react";
+import { useParams, useRouter } from "next/navigation";
+import { ArrowLeft, ArrowLeftRight, Camera, CheckCircle2, History, TriangleAlert, Wrench, XCircle, X } from "lucide-react";
+import { data } from "@/lib/data/storage";
+import type { Issue } from "@/lib/data/types";
+import { getSession } from "@/lib/data/session";
+import { canReview } from "@/lib/review";
+import { toast } from "@/lib/data/actions";
+import { nowMs } from "@/lib/data/ids";
+import { compressImage } from "@/lib/image";
+import { money, fmtDateTime } from "@/lib/format";
+import { daysOpen, fmtDay, issueStatusClass, resolveIssue } from "@/lib/issues";
+import { findOpenStartInspection } from "@/lib/compare";
+import { HandoffComparison } from "@/components/handoff-comparison";
+import { Lightbox } from "@/components/lightbox";
+import { SectionTitle } from "@/components/section-title";
+
+export default function IssuePage() {
+  return (
+    <Shell>
+      <IssueBody />
+    </Shell>
+  );
+}
+
+const kindIcon = { reported: TriangleAlert, "seen-again": TriangleAlert, released: ArrowLeftRight, maintenance: Wrench, repaired: CheckCircle2, closed: XCircle } as const;
+const kindTone = { reported: "text-danger-ink", "seen-again": "text-danger-ink", released: "text-info-ink", maintenance: "text-warn-ink", repaired: "text-ok-ink", closed: "text-secondary" } as const;
+
+function IssueBody() {
+  const router = useRouter();
+  const { id } = useParams<{ id: string }>();
+  const [issue, setIssue] = useState<Issue | null>(() => data.issues().find((i) => i.id === id) ?? null);
+  const [now] = useState(() => nowMs());
+  const [zoom, setZoom] = useState<{ src: string; label: string } | null>(null);
+  const [dialog, setDialog] = useState<"repair" | "close" | null>(null);
+  const [note, setNote] = useState("");
+  const [photos, setPhotos] = useState<string[]>([]);
+  const [date, setDate] = useState("");
+  const [cost, setCost] = useState("");
+  const [repairedBy, setRepairedBy] = useState("");
+  const [error, setError] = useState("");
+  const allowed = canReview(getSession().role);
+
+  if (!issue)
+    return (
+      <div className="rounded-xl border bg-white p-12 text-center">
+        <p className="font-semibold">Issue not found</p>
+        <button onClick={() => router.push("/damages")} className="mt-4 text-sm text-link">Back to Damage / Open issues</button>
+      </div>
+    );
+
+  const trailer = data.trailers().find((t) => t.id === issue.trailerId);
+  const handoffs = data.handoffs();
+  const origin = handoffs.find((h) => h.id === issue.handoffId);
+  // "before": the inspection that preceded the one the issue was found in
+  const previous = origin
+    ? origin.type === "Check-in"
+      ? (handoffs.find((h) => h.id === origin.linkedId) ?? findOpenStartInspection(handoffs, origin.trailerId))
+      : handoffs.find((h) => h.trailerId === origin.trailerId && h.date < origin.date)
+    : undefined;
+  const beforeAnswer = previous?.checklist?.[issue.item];
+  const afterAnswer = origin?.checklist?.[issue.item];
+  const history = [...issue.history].sort((a, b) => a.at.localeCompare(b.at));
+
+  const open = (kind: "repair" | "close") => {
+    setNote("");
+    setPhotos([]);
+    setCost("");
+    setRepairedBy(getSession().name);
+    setDate(new Date(nowMs()).toISOString().slice(0, 10));
+    setError("");
+    setDialog(kind);
+  };
+  const addPhotos = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files ?? []);
+    e.target.value = "";
+    try {
+      const done = await Promise.all(files.map((f) => compressImage(f)));
+      setPhotos((p) => [...p, ...done]);
+    } catch {
+      toast("Could not read that image", "error");
+    }
+  };
+  const submit = () => {
+    if (!allowed || issue.status !== "Open") return;
+    let res;
+    if (dialog === "repair") {
+      if (!note.trim()) return setError("Enter the repair note (required).");
+      if (!photos.length) return setError("Add at least one repair photo (required).");
+      if (!date) return setError("Pick the repair date.");
+      const c = cost.trim() === "" ? undefined : Number(cost);
+      if (c !== undefined && (!Number.isFinite(c) || c < 0)) return setError("The cost must be 0 or more.");
+      res = resolveIssue(issue, { kind: "repaired", note: note.trim(), photos, date, cost: c, repairedBy: repairedBy.trim() || getSession().name });
+    } else {
+      if (!note.trim()) return setError("Enter the reason (required).");
+      res = resolveIssue(issue, { kind: "closed", note: note.trim() });
+    }
+    if (!res) return;
+    setIssue(res.issue);
+    setDialog(null);
+    toast(res.returned ? `${trailer?.unit} is back in the yard: all issues resolved` : dialog === "repair" ? "Issue marked as repaired" : "Issue closed");
+  };
+
+  const card = "rounded-xl border bg-white p-6";
+  const thumb = (src: string, label: string) => (
+    <button key={src.slice(-24) + label} onClick={() => setZoom({ src, label })} aria-label={`Enlarge ${label}`} className="overflow-hidden rounded-lg border">
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={src} alt={label} className="h-28 w-full object-cover" />
+    </button>
+  );
+
+  return (
+    <>
+      <button onClick={() => router.push("/damages")} className="mb-6 flex items-center gap-2 text-sm text-muted">
+        <ArrowLeft size={16} />
+        Damage / Open issues
+      </button>
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <p className="text-xs font-semibold text-muted">ISSUE · {issue.id}</p>
+          <h1 className="mt-1 flex flex-wrap items-center gap-3 text-[28px] font-bold text-navy">
+            {issue.item}
+            <span data-testid="issue-status" className={`rounded-full px-3 py-1 text-xs font-semibold ${issueStatusClass[issue.status]}`}>{issue.status}</span>
+            {issue.inMaintenance && issue.status === "Open" && <span className="rounded-full bg-warn-soft px-3 py-1 text-xs font-semibold text-warn-ink">In maintenance</span>}
+          </h1>
+          <p className="mt-1 text-sm text-muted">
+            <button onClick={() => router.push(`/trailers/${issue.trailerId}`)} className="font-semibold text-link underline">{trailer?.unit ?? issue.trailerId}</button>
+            {issue.status === "Open" ? ` · open for ${daysOpen(issue, now)} day${daysOpen(issue, now) === 1 ? "" : "s"}` : ""}
+          </p>
+        </div>
+        {allowed && issue.status === "Open" && (
+          <div className="flex flex-wrap gap-2">
+            <button onClick={() => open("repair")} className="flex items-center gap-2 rounded-lg bg-ok-solid px-4 py-2 text-sm font-semibold text-white"><Wrench size={15} />Mark as repaired</button>
+            <button onClick={() => open("close")} className="flex items-center gap-2 rounded-lg border bg-white px-4 py-2 text-sm font-semibold"><XCircle size={15} />Not an issue / Close</button>
+          </div>
+        )}
+      </div>
+      {!allowed && issue.status === "Open" && <p className="mt-3 text-xs text-muted">Only admins and dispatchers can repair or close issues.</p>}
+
+      <div className="mt-6 grid gap-6 xl:grid-cols-[1.3fr_1fr]">
+        <div className="min-w-0 space-y-6">
+          <section className={card}>
+            <SectionTitle icon={TriangleAlert} tone="danger">Description</SectionTitle>
+            <p className="mt-3 text-sm">{issue.note}</p>
+            <div className="mt-4 grid gap-4 text-sm sm:grid-cols-2 lg:grid-cols-3">
+              {(
+                [
+                  ["Reported by", issue.reportedBy],
+                  ["Reported at", fmtDateTime(issue.reportedAt)],
+                  ["Driver at the time", issue.driverName],
+                  ["Found at", origin ? `${issue.handoffType} ${issue.handoffId}` : issue.handoffId],
+                ] as const
+              ).map(([k, v]) => (
+                <div key={k}>
+                  <p className="label">{k}</p>
+                  <p className="mt-1 font-semibold">{k === "Found at" && origin ? <button onClick={() => router.push(`/handoffs/${origin.id}`)} className="text-link underline">{v}</button> : v}</p>
+                </div>
+              ))}
+            </div>
+            <h3 className="mt-6 flex items-center gap-2 text-sm font-semibold"><Camera size={15} />Original photos</h3>
+            {issue.photos.length ? (
+              <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3">{issue.photos.map((p, n) => thumb(p, `${issue.item} original photo ${n + 1}`))}</div>
+            ) : (
+              <p className="mt-2 text-sm text-muted">No photos were taken for this item.</p>
+            )}
+          </section>
+
+          {issue.resolution && (
+            <section className={card} data-testid="resolution">
+              <SectionTitle icon={issue.resolution.kind === "repaired" ? CheckCircle2 : XCircle} tone={issue.resolution.kind === "repaired" ? "ok" : "navy"}>
+                {issue.resolution.kind === "repaired" ? "Repair" : "Closed as not an issue"}
+              </SectionTitle>
+              <p className="mt-3 text-sm">{issue.resolution.note}</p>
+              <p className="mt-2 text-xs text-muted">
+                {fmtDay(issue.resolution.at)} · recorded by {issue.resolution.by}
+                {issue.resolution.repairedBy ? ` · repaired by ${issue.resolution.repairedBy}` : ""}
+                {issue.resolution.cost !== undefined ? ` · cost ${money(issue.resolution.cost)}` : ""}
+              </p>
+              {!!issue.resolution.photos?.length && <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">{issue.resolution.photos.map((p, n) => thumb(p, `Repair photo ${n + 1}`))}</div>}
+            </section>
+          )}
+
+          <section className={card}>
+            <SectionTitle icon={ArrowLeftRight} tone="info">Before / after</SectionTitle>
+            {origin ? (
+              <>
+                <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                  <div className="rounded-lg bg-panel p-3 text-sm">
+                    <p className="text-xs font-semibold text-muted">BEFORE · {previous ? `${previous.type} ${previous.id}` : "no earlier inspection"}</p>
+                    <p className="mt-1 font-semibold">{beforeAnswer ? (beforeAnswer.value ?? (beforeAnswer.ok ? "OK" : "Issue")) : "—"}</p>
+                    {beforeAnswer?.note && <p className="text-xs text-muted">{beforeAnswer.note}</p>}
+                  </div>
+                  <div className="rounded-lg bg-danger-soft/60 p-3 text-sm">
+                    <p className="text-xs font-semibold text-muted">AFTER · {origin.type} {origin.id}</p>
+                    <p className="mt-1 font-semibold text-danger-ink">{afterAnswer?.value ?? "Issue"}</p>
+                    {afterAnswer?.note && <p className="text-xs text-secondary">{afterAnswer.note}</p>}
+                  </div>
+                </div>
+                {origin.type === "Check-in" && (
+                  <details className="mt-4 rounded-lg border" open>
+                    <summary className="cursor-pointer px-4 py-3 text-sm font-semibold">Full check-in comparison with the check-out</summary>
+                    <div className="px-4 pb-4">
+                      <HandoffComparison current={origin} previous={previous} />
+                    </div>
+                  </details>
+                )}
+              </>
+            ) : (
+              <p className="mt-3 text-sm text-muted">The original inspection is no longer available.</p>
+            )}
+          </section>
+        </div>
+
+        <aside className={`${card} h-fit`}>
+          <SectionTitle icon={History} tone="navy">History</SectionTitle>
+          <ol className="mt-4 space-y-4" data-testid="issue-history">
+            {history.map((e) => {
+              const Icon = kindIcon[e.kind];
+              return (
+                <li key={e.id} className="flex gap-3">
+                  <Icon size={16} className={`mt-0.5 shrink-0 ${kindTone[e.kind]}`} />
+                  <div className="min-w-0 text-sm">
+                    <p className="font-medium">{e.text}</p>
+                    <p className="text-xs text-muted">{fmtDateTime(e.at)} · {e.by}</p>
+                    {!!e.photos?.length && (
+                      <div className="mt-1 flex gap-1">
+                        {e.photos.slice(0, 3).map((p, n) => (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img key={n} src={p} alt="Repair photo" className="h-10 w-14 rounded object-cover" />
+                        ))}
+                      </div>
+                    )}
+                    {e.handoffId && <button onClick={() => router.push(`/handoffs/${e.handoffId}`)} className="text-xs text-link underline">{e.handoffId}</button>}
+                  </div>
+                </li>
+              );
+            })}
+          </ol>
+        </aside>
+      </div>
+
+      {dialog && (
+        <div className="fixed inset-0 z-[70] grid place-items-center overflow-y-auto bg-navy/30 p-4" role="dialog" aria-label={dialog === "repair" ? "Mark as repaired" : "Close issue"}>
+          <div className="w-full max-w-md rounded-xl bg-white p-6">
+            <h2 className="text-lg font-semibold">{dialog === "repair" ? `Mark ${issue.item} as repaired` : "Not an issue / Close"}</h2>
+            <label className="mt-4 block text-sm font-medium">
+              {dialog === "repair" ? "Repair note *" : "Reason *"}
+              <textarea aria-label={dialog === "repair" ? "Repair note" : "Close reason"} value={note} onChange={(e) => setNote(e.target.value)} rows={3} className="mt-1 w-full rounded-lg border px-3 py-2 text-sm" placeholder={dialog === "repair" ? "What was repaired?" : "Why is this not an issue?"} />
+            </label>
+            {dialog === "repair" && (
+              <>
+                <div className="mt-3">
+                  <p className="text-sm font-medium">Repair photos *</p>
+                  <div className="mt-1 flex flex-wrap items-center gap-2">
+                    <label className="flex h-10 cursor-pointer items-center gap-1.5 rounded-lg border px-3 text-sm font-medium">
+                      <Camera size={15} />
+                      Add photo
+                      <input type="file" accept="image/*" multiple aria-label="Repair photo" onChange={addPhotos} className="hidden" />
+                    </label>
+                    {photos.map((p, n) => (
+                      <span key={n} className="relative">
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={p} alt={`Repair photo ${n + 1}`} className="h-10 w-14 rounded object-cover" />
+                        <button aria-label="Remove repair photo" onClick={() => setPhotos((x) => x.filter((_, j) => j !== n))} className="absolute -right-1 -top-1 rounded-full bg-white p-0.5 shadow"><X size={10} /></button>
+                      </span>
+                    ))}
+                  </div>
+                </div>
+                <div className="mt-3 grid grid-cols-2 gap-3">
+                  <label className="block text-sm font-medium">
+                    Repair date
+                    <input type="date" aria-label="Repair date" value={date} onChange={(e) => setDate(e.target.value)} className="mt-1 h-10 w-full rounded-lg border px-3" />
+                  </label>
+                  <label className="block text-sm font-medium">
+                    Cost ($, optional)
+                    <input type="number" min="0" step="0.01" inputMode="decimal" aria-label="Repair cost" value={cost} onChange={(e) => setCost(e.target.value)} className="mt-1 h-10 w-full rounded-lg border px-3" />
+                  </label>
+                </div>
+                <label className="mt-3 block text-sm font-medium">
+                  Repaired by
+                  <input aria-label="Repaired by" value={repairedBy} onChange={(e) => setRepairedBy(e.target.value)} className="mt-1 h-10 w-full rounded-lg border px-3" />
+                </label>
+              </>
+            )}
+            {error && <p role="alert" className="mt-3 rounded-lg bg-danger-soft px-3 py-2 text-sm text-danger-ink">{error}</p>}
+            <div className="mt-5 flex justify-end gap-3">
+              <button onClick={() => setDialog(null)} className="rounded-lg border px-4 py-2 text-sm">Cancel</button>
+              <button onClick={submit} className="rounded-lg bg-navy px-4 py-2 text-sm font-semibold text-white">{dialog === "repair" ? "Mark as repaired" : "Close issue"}</button>
+            </div>
+          </div>
+        </div>
+      )}
+      <Lightbox src={zoom?.src ?? null} label={zoom?.label} onClose={() => setZoom(null)} />
+    </>
+  );
+}

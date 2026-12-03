@@ -1,7 +1,7 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { data, write } from "@/lib/data/storage";
-import type { BrakeReading, ChecklistAnswer, Customer, Handoff, RentalInfo, TireEvent, TireReading, Trailer } from "@/lib/data/types";
+import type { BrakeReading, ChecklistAnswer, Customer, Handoff, Issue, RentalInfo, TireEvent, TireReading, Trailer } from "@/lib/data/types";
 import { ClipboardCheck, PackageCheck, Camera, Check, ChevronLeft, ChevronRight, Download, QrCode, Search, TriangleAlert, Video, X } from "lucide-react";
 import { getSession } from "@/lib/data/session";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -15,7 +15,7 @@ import { compressImage } from "@/lib/image";
 import { checklistIssues, findOpenStartInspection, nextHandoffId, replacementText, specLabel } from "@/lib/compare";
 import { computeCharges, rentalDays } from "@/lib/charges";
 import { downloadHandoffPdf, downloadInvoicePdf } from "@/lib/pdf";
-import { createDamageFromHandoff } from "@/lib/damage";
+import { issueLine, KNOWN_LABEL, openIssues, syncIssuesFromHandoff, toKnown } from "@/lib/issues";
 import { getPosition } from "@/lib/geo";
 import { saveVideo, MAX_VIDEO_MB } from "@/lib/media";
 import { fmtDuration, money } from "@/lib/format";
@@ -31,16 +31,26 @@ import { ChargesSummary } from "./charges-summary";
 
 const damageTypes = ["Dent", "Puncture", "Scratch / scrape", "Crack", "Rust", "Missing part", "Door / latch damage", "Tire damage", "Other"];
 const EXTRA_ANGLE = "Damage close-up";
+/** Check-out: every open issue on the trailer is pre-marked in the checklist, so the new driver is not blamed for it. */
+function knownChecklist(trailerId: string | undefined): Record<string, ChecklistAnswer> {
+  if (!trailerId) return {};
+  const out: Record<string, ChecklistAnswer> = {};
+  const labels = getSettings().checklist.map((c) => c.label);
+  for (const i of openIssues(data.issues(), trailerId)) if (labels.includes(i.item)) out[i.item] = { ok: false, known: true, issueId: i.id, value: KNOWN_LABEL, note: i.note };
+  return out;
+}
 const stepNames = ["Trailer", "Details", "Tires & brakes", "Checklist & photos", "Review & sign"];
 type Clip = { blob: Blob; url: string; name: string };
 type Mode = "Check-out" | "Check-in";
 
 export function HandoffWizard({ mode }: { mode: Mode }) {
   const presetId = useSearchParams().get("trailer");
-  return <WizardInner key={`${mode}-${presetId}`} mode={mode} presetId={presetId} />;
+  // bumping the run discards the draft: the wizard remounts empty at step 1
+  const [run, setRun] = useState(0);
+  return <WizardInner key={`${mode}-${presetId}-${run}`} mode={mode} presetId={presetId} onReset={() => setRun((n) => n + 1)} />;
 }
 
-function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }) {
+function WizardInner({ mode, presetId, onReset }: { mode: Mode; presetId: string | null; onReset: () => void }) {
   const router = useRouter();
   const settings = getSettings();
   const requiredAngles = settings.photoAngles;
@@ -82,7 +92,7 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
   const [tireRate, setTireRate] = useState(String(settings.tireRate));
   const [brakeRate, setBrakeRate] = useState(String(settings.brakeRate));
   // checklist, media, signatures
-  const [checklist, setChecklist] = useState<Record<string, ChecklistAnswer>>({});
+  const [checklist, setChecklist] = useState<Record<string, ChecklistAnswer>>(() => (isIn ? {} : knownChecklist(preset?.id)));
   const [agreed, setAgreed] = useState(false);
   const [photos, setPhotos] = useState<Photo[]>([]);
   const [clips, setClips] = useState<Clip[]>([]);
@@ -96,13 +106,39 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState<Handoff | null>(null);
-  const [damageId, setDamageId] = useState("");
+  const [created, setCreated] = useState<Issue[]>([]);
+  // Check-out of a trailer with open issues: release confirmation + driver acknowledgement
+  const [releaseOk, setReleaseOk] = useState(false);
+  const [askRelease, setAskRelease] = useState(false);
+  const [issueAck, setIssueAck] = useState(false);
   // tires: positions where the user said "No, not replaced", and high values already confirmed
   const [dismissed, setDismissed] = useState<string[]>([]);
   const [confirmedHigh, setConfirmedHigh] = useState<string[]>([]);
   const [askHigh, setAskHigh] = useState(false);
 
+  // Draft: Next keeps this page's state alive (hidden) when the user navigates away. Coming back must not silently
+  // reopen the last step: ask whether to continue, or start over. A saved wizard is cleared on return.
+  const [touched, setTouched] = useState(false);
+  const [askResume, setAskResume] = useState(false);
+  const wasHidden = useRef(false);
+  const latest = useRef({ touched, saved: false });
+  useEffect(() => {
+    latest.current = { touched, saved: !!saved };
+  });
+  useEffect(() => {
+    if (wasHidden.current) {
+      wasHidden.current = false;
+      if (latest.current.saved) onReset();
+      else if (latest.current.touched) setAskResume(true);
+    }
+    return () => {
+      wasHidden.current = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const trailer = trailers.find((t) => t.id === trailerId);
+  const knownOpen = !isIn && trailer ? openIssues(data.issues(), trailer.id) : [];
   const previous = trailer && isIn ? findOpenStartInspection(data.handoffs(), trailer.id) : undefined;
   // Check-in: everything known from the open Check-out is read-only
   const locked = isIn && !!previous;
@@ -113,6 +149,10 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
 
   const selectTrailer = useCallback(
     (t: Trailer) => {
+      setTouched(true);
+      setReleaseOk(false);
+      setIssueAck(false);
+      setChecklist(isIn ? {} : knownChecklist(t.id));
       setTrailerId(t.id);
       setTires(t.tires.map((x) => ({ ...x, history: [...x.history], gauge: undefined })));
       setBrakes(BRAKE_POSITIONS.map((p) => ({ position: p, lining: t.brakes?.find((b) => b.position === p)?.lining ?? 8 })));
@@ -254,6 +294,7 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
     }
     if (s === 5) {
       if (!staffSig) return "Staff signature is required.";
+      if (knownOpen.length && !issueAck) return "The driver must acknowledge the open issue" + (knownOpen.length === 1 ? "" : "s") + " listed on this check-out.";
       if (!driverSig && !esign) return "The driver must sign on screen, or choose eSign to send the report for remote signature.";
     }
     return "";
@@ -262,7 +303,9 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
     const err = validate(step);
     setError(err);
     if (err) return;
+    if (knownOpen.length && !releaseOk) return setAskRelease(true);
     if (step === 3 && highTires(tires).some((t) => !confirmedHigh.includes(highKey(t)))) return setAskHigh(true);
+    setTouched(true);
     setStep(step + 1);
   };
 
@@ -337,6 +380,8 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
       geo,
       rental,
       checklist,
+      knownIssues: knownOpen.length ? knownOpen.map(toKnown) : undefined,
+      issueAck: knownOpen.length ? true : undefined,
       tires: finalTires,
       brakes: finalBrakes,
       photos: photos.map((p) => `${p.angle}|${p.src}`),
@@ -353,6 +398,12 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
     };
     const next = [handoff, ...all.map((h) => (previous && h.id === previous.id ? { ...h, state: "Closed" as const, linkedId: id } : h))];
     if (!write("handoffs", next)) return setSaving(false);
+    const newIssues = syncIssuesFromHandoff(handoff, driverName(effDriverId), handoff.date);
+    if (newIssues.length) {
+      const ids = newIssues.map((i) => i.id);
+      write("handoffs", data.handoffs().map((h) => (h.id === id ? { ...h, issueIds: ids } : h)));
+      setCreated(newIssues);
+    }
     const holder = trailer.currentDriverId;
     // Check-in: every replaced tire becomes a timeline event and updates the trailer record
     const swaps: TireEvent[] = isIn
@@ -398,15 +449,6 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
     downloadInvoicePdf({ handoff: saved, trailer, customer: customers.find((c) => c.id === saved.rental?.customerId), settings, checkout: previous }).catch(() => toast("Could not create the PDF", "error"));
     audit("Invoice downloaded", `${saved.id} · ${trailer.unit}`, `/handoffs/${saved.id}`);
   };
-  const makeDamage = () => {
-    if (!saved) return;
-    const r = createDamageFromHandoff(saved);
-    if (r) {
-      setDamageId(r.id);
-      toast(`Damage report ${r.id} created`);
-    }
-  };
-
   const helper: Record<number, string> = {
     1: isIn ? "Pick the returning trailer; only trailers that are currently out are listed." : "Scan the trailer's QR label or search for it; only trailers that are in the yard can be selected (trailers in maintenance are shown grayed out).",
     2: isIn ? "Check the rental summary, then confirm the return date and time." : "Enter who is renting the trailer and the rental rates; trailer details are filled in for you.",
@@ -436,6 +478,25 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
         </div>
         {trailer && <span className={`rounded-full bg-white px-3 py-1 text-sm font-bold ${isIn ? "text-ok-ink" : "text-info-ink"}`}>{trailer.unit}</span>}
       </div>
+      {knownOpen.length > 0 && (
+        <div role="alert" data-testid="open-issues-banner" className="mb-3 flex items-start gap-3 rounded-xl border border-danger-line bg-danger-soft px-4 py-3 text-danger-ink">
+          <TriangleAlert size={20} className="mt-0.5 shrink-0" />
+          <div className="text-sm">
+            <p className="font-bold">
+              This trailer has {knownOpen.length} open issue{knownOpen.length === 1 ? "" : "s"}{knownOpen.length === 1 ? ": " : ":"}
+              {knownOpen.length === 1 && issueLine(knownOpen[0])}
+            </p>
+            {knownOpen.length > 1 && (
+              <ul className="mt-1 list-disc pl-5">
+                {knownOpen.map((i) => (
+                  <li key={i.id}>{issueLine(i)}</li>
+                ))}
+              </ul>
+            )}
+            <p className="mt-1 text-xs">These are marked as known in the checklist, so the new driver is not blamed for them.</p>
+          </div>
+        </div>
+      )}
       <ol className="mb-3 flex items-center gap-2" aria-label="Progress">
         {stepNames.map((l, i) => {
           const done = step > i + 1;
@@ -770,7 +831,7 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
         )}
         {step === 4 && (
           <div>
-            <ChecklistPhotosStep items={settings.checklist} checklist={checklist} onChecklist={setChecklist} photos={photos} onPhotos={setPhotos} requiredAngles={requiredAngles} trailerType={trailer?.type} />
+            <ChecklistPhotosStep items={settings.checklist} checklist={checklist} onChecklist={setChecklist} photos={photos} onPhotos={setPhotos} requiredAngles={requiredAngles} trailerType={trailer?.type} known={Object.fromEntries(knownOpen.map((i) => [i.item, i]))} />
 
             {isIn && (
               <div className="mt-4" data-testid="comparison">
@@ -891,6 +952,20 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
             )}
             {!saved && (
               <div className="space-y-4">
+                {knownOpen.length > 0 && (
+                  <div data-testid="issue-ack" className="rounded-lg border border-danger-line bg-danger-soft p-3 text-sm text-danger-ink">
+                    <p className="font-semibold">Known issues at release</p>
+                    <ul className="mt-1 list-disc pl-5">
+                      {knownOpen.map((i) => (
+                        <li key={i.id}>{issueLine(i)}</li>
+                      ))}
+                    </ul>
+                    <label className="mt-2 flex cursor-pointer items-start gap-3 font-medium">
+                      <input type="checkbox" checked={issueAck} onChange={(e) => setIssueAck(e.target.checked)} className="mt-0.5 h-5 w-5" />
+                      <span>The driver acknowledges the open issue{knownOpen.length === 1 ? "" : "s"} above (signing below confirms it) and is not responsible for {knownOpen.length === 1 ? "it" : "them"}.</span>
+                    </label>
+                  </div>
+                )}
                 <SignaturePad label="Driver signature" value={driverSig} onChange={setDriverSig} />
                 <label className="flex cursor-pointer items-start gap-3 rounded-lg border p-3 text-sm">
                   <input type="checkbox" checked={esign} onChange={(e) => setEsign(e.target.checked)} className="mt-0.5 h-5 w-5" />
@@ -905,6 +980,17 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
               <div className="mt-6 space-y-2 rounded-lg border border-ok-line bg-ok-soft p-4">
                 <p className="font-semibold text-ok-ink">{saved.id} saved · {trailer.unit} is now {isIn ? "In Yard" : "Checked Out"} · duration {fmtDuration(saved.durationSec)}</p>
                 <p className="text-sm text-ok-ink">{saved.geo ? `GPS captured: ${saved.geo.lat.toFixed(4)}, ${saved.geo.lng.toFixed(4)}` : "Location unavailable (permission denied or not supported)."}</p>
+                {created.length > 0 && (
+                  <p className="text-sm text-danger-ink" data-testid="issues-created">
+                    {created.length} open issue{created.length === 1 ? "" : "s"} logged on {trailer.unit}:{" "}
+                    {created.map((i, n) => (
+                      <span key={i.id}>
+                        {n > 0 && ", "}
+                        <button onClick={() => router.push(`/damages/${i.id}`)} className="font-semibold underline">{i.item} ({i.id})</button>
+                      </span>
+                    ))}
+                  </p>
+                )}
                 {saved.status === "Pending review" && <p className="text-sm text-warn-ink">Issues were reported, so this handoff is marked Pending review.</p>}
                 {saved.esign && <p className="text-sm">eSign requested. Open the report and use the <b>eSign</b> button to copy the signing link.</p>}
               </div>
@@ -913,6 +999,33 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
           </div>
         )}
       </div>
+      {askRelease && (
+        <div className="fixed inset-0 z-[90] grid place-items-center bg-navy/30 p-4">
+          <div role="alertdialog" aria-label="Release trailer with open issue" className="w-full max-w-md rounded-xl bg-white p-6 shadow-2xl">
+            <h3 className="flex items-center gap-2 text-lg font-semibold text-danger-ink"><TriangleAlert size={18} /> Release trailer with open issue</h3>
+            <p className="mt-2 text-sm text-muted">{trailer?.unit} still has {knownOpen.length} open issue{knownOpen.length === 1 ? "" : "s"}:</p>
+            <ul className="mt-2 list-disc pl-5 text-sm">
+              {knownOpen.map((i) => (
+                <li key={i.id}>{issueLine(i)}</li>
+              ))}
+            </ul>
+            <p className="mt-2 text-xs text-muted">The issue stays open and is pre-marked in the checklist; the driver acknowledges it before signing.</p>
+            <div className="mt-6 flex justify-end gap-3">
+              <button onClick={() => setAskRelease(false)} className="rounded-lg border px-4 py-2 text-sm">Cancel</button>
+              <button
+                onClick={() => {
+                  setReleaseOk(true);
+                  setAskRelease(false);
+                  setStep(step + 1);
+                }}
+                className="rounded-lg bg-danger px-4 py-2 text-sm font-semibold text-white"
+              >
+                Release trailer with open issue
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       <ConfirmDialog
         open={askHigh}
         title="Unusually high tread"
@@ -925,6 +1038,20 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
           setStep(4);
         }}
       />
+      {askResume && (
+        <div className="fixed inset-0 z-[90] grid place-items-center bg-navy/30 p-4">
+          <div role="alertdialog" aria-label={`Unfinished ${mode}`} className="w-full max-w-md rounded-xl bg-white p-6 shadow-2xl">
+            <h3 className="text-lg font-semibold text-navy">Unfinished {mode}</h3>
+            <p className="mt-2 text-sm text-muted">
+              You have an unfinished {mode}{trailer ? ` for ${trailer.unit}` : ""} (step {step} of 5, started {new Date(startedAt).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}).
+            </p>
+            <div className="mt-6 flex justify-end gap-3">
+              <button onClick={onReset} className="rounded-lg border px-4 py-2 text-sm">Start new</button>
+              <button onClick={() => setAskResume(false)} className="rounded-lg bg-navy px-4 py-2 text-sm font-semibold text-white">Continue</button>
+            </div>
+          </div>
+        </div>
+      )}
       {error && <p role="alert" className="mt-3 rounded-lg bg-danger-soft px-4 py-3 text-sm text-danger-ink">{error}</p>}
       <div className="fixed inset-x-0 bottom-0 z-30 border-t bg-white/95 px-4 py-2.5 backdrop-blur sm:px-6 lg:left-[248px] lg:px-8">
         <div className="mx-auto flex max-w-[1400px] flex-wrap items-center justify-between gap-2">
@@ -952,12 +1079,6 @@ function WizardInner({ mode, presetId }: { mode: Mode; presetId: string | null }
               {isIn && (
                 <>
                   <button onClick={invoice} className={`${btn} border bg-white`}>Rental invoice</button>
-                  {FEATURES.damageReports &&
-                    (damageId ? (
-                      <button onClick={() => router.push("/damages")} className={`${btn} border bg-white`}>{damageId} created · open</button>
-                    ) : (
-                      <button onClick={makeDamage} className={`${btn} border border-danger-line bg-white text-danger-ink`}>Create damage report</button>
-                    ))}
                 </>
               )}
               <button onClick={download} className={`${btn} bg-navy text-white`}>

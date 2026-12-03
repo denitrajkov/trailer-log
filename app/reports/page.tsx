@@ -88,13 +88,13 @@ function ReportsBody({ initialFrom, initialTo, initialStatus }: { initialFrom: s
     toast(`Exported ${filtered.length} handoffs`);
   };
   const exportDamages = () => {
-    const d = data.damages();
-    downloadCsv("trailerlog-damage-reports.csv", [
-      ["Report", "Trailer", "Title", "Status", "Severity", "Cost estimate", "Reported by", "Date", "Description"],
-      ...d.map((r) => [r.id, unit(r.trailerId), r.title, r.status, r.severity, r.cost, r.reportedBy, r.date, r.description]),
+    const d = data.issues();
+    downloadCsv("trailerlog-issues.csv", [
+      ["Issue", "Trailer", "Item", "Note", "Status", "Reported by", "Reported at", "Driver at the time", "Found at", "Resolved at", "Resolution", "Repair cost"],
+      ...d.map((r) => [r.id, unit(r.trailerId), r.item, r.note, r.status, r.reportedBy, r.reportedAt, r.driverName, r.handoffId, r.resolution?.at ?? "", r.resolution?.note ?? "", r.resolution?.cost ?? ""]),
     ]);
-    audit("CSV report exported", `${d.length} damage reports`);
-    toast(`Exported ${d.length} damage reports`);
+    audit("CSV report exported", `${d.length} issues`);
+    toast(`Exported ${d.length} issues`);
   };
   const sel = "h-10 rounded-lg border px-3 text-sm";
   const reset = <T,>(set: (v: T) => void) => (v: T) => {
@@ -113,7 +113,7 @@ function ReportsBody({ initialFrom, initialTo, initialStatus }: { initialFrom: s
           {FEATURES.damageReports && (
             <button onClick={exportDamages} className="flex items-center gap-2 rounded-lg border bg-white px-4 py-2.5 text-sm font-semibold">
               <Download size={16} />
-              Damage CSV
+              Issues CSV
             </button>
           )}
           <button onClick={exportCsv} className="flex items-center gap-2 rounded-lg bg-navy px-4 py-2.5 text-sm font-semibold text-white">

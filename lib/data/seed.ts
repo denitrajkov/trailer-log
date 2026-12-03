@@ -1,4 +1,4 @@
-import type { AuditEvent, BrakeReading, ChecklistAnswer, Company, Customer, DamageReport, DemoUser, Driver, Handoff, RentalInfo, TireReading, Trailer, ActivityEvent } from "./types";
+import type { AuditEvent, BrakeReading, ChecklistAnswer, Company, Customer, DemoUser, Driver, Handoff, Issue, RentalInfo, TireReading, Trailer, ActivityEvent } from "./types";
 import { DEFAULT_AGREEMENT, DEFAULT_CHECKLIST, DEFAULT_SETTINGS, BRAKE_POSITIONS, TIRE_POSITIONS } from "./defaults";
 import { computeCharges, sumCharges } from "../charges";
 import { gaugeSvg, photoSvg, signatureSvg } from "./placeholders";
@@ -59,12 +59,6 @@ export const customers: Customer[] = [
   ["Hoosier Express", "Grace Oyelaran", "(260) 555-0188", "grace@hoosierexpress.com", "301 W Main St, Fort Wayne, IN"],
   ["River City Trucking", "Dan Kowalski", "(563) 555-0109", "dan@rivercitytrucking.com", "44 Harbor Dr, Davenport, IA"],
 ].map(([name, contact, phone, email, address], i) => ({ company_id: company.id, id: `c-${i + 1}`, name, contact, phone, email, address }));
-
-export const damages: DamageReport[] = [
-  { company_id: company.id, id: "DMG-1042", trailerId: "tr-3", title: "Right wall puncture", status: "Open", severity: "High", cost: 2850, reportedBy: "Jordan Smith", date: "11/28/2026", description: "12-inch puncture in right wall near rear axle." },
-  { company_id: company.id, id: "DMG-1038", trailerId: "tr-1", title: "Rear door latch damage", status: "Under review", severity: "Medium", cost: 740, reportedBy: "Maria Garcia", date: "11/26/2026", description: "Latch housing bent after return." },
-  { company_id: company.id, id: "DMG-1031", trailerId: "tr-2", title: "Roof panel dent", status: "Open", severity: "Low", cost: 420, reportedBy: "Darius Cole", date: "11/19/2026", description: "Dent above front curb-side corner." },
-];
 
 const answers = (issue?: Record<string, string>): Record<string, ChecklistAnswer> =>
   Object.fromEntries(
@@ -137,8 +131,22 @@ const open: Handoff[] = trailers.filter((t) => t.status === "Checked Out").map((
 });
 export const handoffs: Handoff[] = [...open, ...closed];
 
+// Open issues: every seeded check-in that came back with a checklist issue
+export const issues: Issue[] = closed
+  .filter((h) => h.type === "Check-in" && Object.values(h.checklist ?? {}).some((v) => !v.ok))
+  .flatMap((h, n) =>
+    Object.entries(h.checklist ?? {})
+      .filter(([, v]) => !v.ok)
+      .map(([item, v]) => ({
+        company_id: company.id, id: `ISS-${1001 + n}`, trailerId: h.trailerId, item, note: v.note, photos: [],
+        reportedBy: h.createdBy ?? "Alex Rivera", reportedAt: h.date, handoffId: h.id, handoffType: "Check-in" as const,
+        driverId: h.driverId, driverName: drivers.find((d) => d.id === h.driverId)?.name ?? h.driverId, status: "Open" as const,
+        history: [{ id: `ise-${1001 + n}`, at: h.date, by: h.createdBy ?? "Alex Rivera", kind: "reported" as const, text: `Found at check-in ${h.id}: ${v.note}`, handoffId: h.id }],
+      })),
+  );
+
 export const auditEvents: AuditEvent[] = [
-  { company_id: company.id, id: "a-1", userId: "u-safety", userName: "Alex Rivera", action: "Damage report created", detail: "DMG-1042 — H19418", timestamp: "Nov 28, 2026, 10:42 AM", href: "/damages" },
+  { company_id: company.id, id: "a-1", userId: "u-safety", userName: "Alex Rivera", action: "Issue reported", detail: "ISS-1001 — H19418 · Lights", timestamp: "Nov 28, 2026, 10:42 AM", href: "/damages" },
   { company_id: company.id, id: "a-2", userId: "u-admin", userName: "Morgan Blake", action: "Trailer updated", detail: "H19416 tire threshold changed", timestamp: "Nov 28, 2026, 9:18 AM", href: "/trailers/tr-1" },
   { company_id: company.id, id: "a-3", userId: "u-driver", userName: "Jordan Smith", action: "Check-in completed", detail: "H19417 signed and submitted", timestamp: "Nov 27, 2026, 4:31 PM", href: "/trailers/tr-2" },
 ];

@@ -17,7 +17,7 @@ import { lpLabel } from "@/lib/states";
 import { trailerStatusClass } from "@/lib/status";
 import { specLabel } from "@/lib/compare";
 import { withEditReplacements } from "@/lib/tires";
-import { FEATURES } from "@/lib/features";
+import { issueStatusClass, fmtDay, ALL_RESOLVED } from "@/lib/issues";
 import { trailerQrValue } from "@/lib/data/qr";
 import { groupPhotos } from "@/lib/compare";
 import { QRCodeSVG } from "qrcode.react";
@@ -62,15 +62,17 @@ function TrailerDetailBody() {
     );
 
   const handoffs = data.handoffs().filter((h) => h.trailerId === trailer.id);
-  const damages = data.damages().filter((d) => d.trailerId === trailer.id);
+  const issues = data.issues().filter((d) => d.trailerId === trailer.id);
+  const openList = issues.filter((i) => i.status === "Open");
+  const resolved = issues.filter((i) => i.status !== "Open").sort((a, b) => (b.resolution?.at ?? "").localeCompare(a.resolution?.at ?? ""));
   const driver = data.drivers().find((d) => d.id === trailer.currentDriverId);
   const timeline = [
     ...handoffs.map((h) => ({ key: h.id, at: h.date, title: `${h.type} ${h.status === "Completed" ? "completed" : h.status === "Reviewed" ? "reviewed" : "pending review"}`, href: `/handoffs/${h.id}`, kind: "handoff" as const })),
-    ...damages.map((d) => ({ key: d.id, at: new Date(d.date).toISOString(), title: `${d.id} · ${d.title}`, href: "/damages", kind: "damage" as const })),
+    ...issues.flatMap((i) => i.history.filter((e) => e.kind === "reported" || e.kind === "repaired" || e.kind === "closed").map((e) => ({ key: `${i.id}-${e.id}`, at: e.at, title: `${i.id} · ${i.item} ${e.kind === "reported" ? "issue reported" : e.kind === "repaired" ? "repaired" : "closed"}`, detail: e.text, href: `/damages/${i.id}`, kind: (e.kind === "reported" ? "damage" : "returned") as "damage" | "returned" }))),
     ...(trailer.maintenanceLog ?? []).map((e) => ({
       key: e.id,
       at: e.at,
-      title: e.kind === "returned" ? "Returned from maintenance" : "Sent to maintenance",
+      title: e.auto ? ALL_RESOLVED : e.kind === "returned" ? "Returned from maintenance" : "Sent to maintenance",
       detail: `${e.note}${e.cost !== undefined ? ` · cost ${money(e.cost)}` : ""} · ${e.by}`,
       href: e.handoffId ? `/handoffs/${e.handoffId}` : "",
       kind: e.kind === "returned" ? ("returned" as const) : ("maintenance" as const),
@@ -153,6 +155,26 @@ function TrailerDetailBody() {
         <ArrowLeft size={16} />
         Trailers
       </button>
+      {openList.length > 0 && (
+        <section data-testid="open-issues" className="mb-6 rounded-xl border border-danger-line bg-danger-soft p-5 text-danger-ink">
+          <h2 className="flex items-center gap-2 font-bold">
+            <TriangleAlert size={18} />
+            Open issues ({openList.length})
+          </h2>
+          <ul className="mt-3 space-y-2">
+            {openList.map((i) => (
+              <li key={i.id}>
+                <button onClick={() => router.push(`/damages/${i.id}`)} className="flex w-full flex-wrap items-center justify-between gap-2 rounded-lg bg-white px-4 py-2.5 text-left text-sm text-ink hover:bg-accent-soft">
+                  <span>
+                    <b>{i.item}</b> – {i.note} <span className="text-xs text-muted">(reported {fmtDay(i.reportedAt)})</span>
+                  </span>
+                  <span className="text-xs font-semibold text-link underline">{i.id}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       {stay && (
         <div data-testid="maintenance-banner" className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-warn-line bg-warn-soft px-5 py-4 text-warn-ink">
           <div className="flex items-start gap-3">
@@ -294,19 +316,23 @@ function TrailerDetailBody() {
               </div>
             )}
           </section>
-          {FEATURES.damageReports && damages.length > 0 && (
-            <section className="rounded-xl border bg-white p-6">
-              <h2 className="flex items-center gap-2 font-semibold">
-                <TriangleAlert size={16} className="text-danger-ink" />
-                Damage reports
-              </h2>
+          {resolved.length > 0 && (
+            <section className="rounded-xl border bg-white p-6" data-testid="resolved-issues">
+              <h2 className="text-lg font-semibold text-navy">Resolved issues</h2>
               <div className="mt-3 space-y-2">
-                {damages.map((d) => (
-                  <button key={d.id} onClick={() => router.push("/damages")} className="flex w-full items-center justify-between rounded-lg border p-3 text-left text-sm hover:bg-accent-soft">
-                    <span>
-                      <b>{d.id}</b> · {d.title}
+                {resolved.map((i) => (
+                  <button key={i.id} onClick={() => router.push(`/damages/${i.id}`)} className="flex w-full items-center justify-between gap-3 rounded-lg border p-3 text-left text-sm hover:bg-accent-soft">
+                    <span className="min-w-0">
+                      <b>{i.item}</b> – {i.note}
+                      <span className="block text-xs text-muted">{i.status} {i.resolution ? fmtDay(i.resolution.at) : ""}{i.resolution?.note ? ` · ${i.resolution.note}` : ""}</span>
                     </span>
-                    <span className="text-xs text-muted">{d.status}</span>
+                    <span className="flex shrink-0 items-center gap-2">
+                      {i.resolution?.photos?.[0] && (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={i.resolution.photos[0]} alt={`${i.item} repair photo`} className="h-10 w-14 rounded object-cover" />
+                      )}
+                      <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${issueStatusClass[i.status]}`}>{i.status}</span>
+                    </span>
                   </button>
                 ))}
               </div>
