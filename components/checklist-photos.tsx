@@ -1,11 +1,11 @@
 "use client";
 import { useState } from "react";
 import { Camera, Check, ChevronDown, ChevronRight, Plus, RefreshCw, Trash2, X } from "lucide-react";
-import type { ChecklistAnswer, Issue } from "@/lib/data/types";
+import type { ChecklistAnswer, Issue, Severity } from "@/lib/data/types";
 import type { ChecklistItem, ChecklistOption } from "@/lib/data/defaults";
 import { compressImage } from "@/lib/image";
 import { toast } from "@/lib/data/actions";
-import { fmtDay, KNOWN_LABEL } from "@/lib/issues";
+import { fmtDay, KNOWN_LABEL, SEVERITY_HELP } from "@/lib/issues";
 
 export type Photo = { angle: string; src: string };
 
@@ -54,6 +54,7 @@ export function ChecklistPhotosStep({
   requiredAngles,
   trailerType,
   known = {},
+  defaultSeverity = () => "Minor",
 }: {
   items: ChecklistItem[];
   checklist: Record<string, ChecklistAnswer>;
@@ -64,6 +65,8 @@ export function ChecklistPhotosStep({
   trailerType?: string;
   /** Check-out: open issues of the trailer by checklist item (shown locked as "Issue – known (open)"). */
   known?: Record<string, Issue>;
+  /** default severity of an item when it is marked Issue (Settings) */
+  defaultSeverity?: (label: string) => Severity;
 }) {
   const [closed, setClosed] = useState<Record<string, boolean>>({});
   const [view, setView] = useState<number | null>(null);
@@ -86,7 +89,12 @@ export function ChecklistPhotosStep({
     return { text: `${answered.length}/${g.items.length} answered`, tone: "text-muted" };
   };
 
-  const choose = (item: ChecklistItem, o: ChecklistOption) => onChecklist({ ...checklist, [item.label]: { ok: !o.issue, value: o.label, note: checklist[item.label]?.note ?? "" } });
+  const choose = (item: ChecklistItem, o: ChecklistOption) =>
+    onChecklist({ ...checklist, [item.label]: { ok: !o.issue, value: o.label, note: checklist[item.label]?.note ?? "", severity: o.issue ? (checklist[item.label]?.severity ?? defaultSeverity(item.label)) : undefined } });
+  const setSeverity = (item: ChecklistItem, severity: Severity) => {
+    const a = checklist[item.label];
+    if (a) onChecklist({ ...checklist, [item.label]: { ...a, severity } });
+  };
   const setNote = (item: ChecklistItem, note: string) => {
     const a = checklist[item.label];
     if (a) onChecklist({ ...checklist, [item.label]: { ...a, note } });
@@ -169,7 +177,7 @@ export function ChecklistPhotosStep({
                       <div className="flex min-h-12 items-center justify-between gap-3 py-1">
                         <span className="text-sm font-medium">{it.label}</span>
                         {kn ? (
-                          <span data-testid={`known-${it.label}`} className="shrink-0 rounded-full border border-danger-line bg-danger-soft px-3 py-1 text-xs font-semibold text-danger-ink">{KNOWN_LABEL}</span>
+                          <span data-testid={`known-${it.label}`} className="shrink-0 rounded-full border border-warn-line bg-warn-soft px-3 py-1 text-xs font-semibold text-warn-ink">{KNOWN_LABEL}</span>
                         ) : isSegmented(it) ? (
                           <div role="group" aria-label={it.label} className="inline-flex shrink-0 overflow-hidden rounded-lg border">
                             {it.options.map((o) => (
@@ -201,9 +209,9 @@ export function ChecklistPhotosStep({
                         )}
                       </div>
                       {kn && (
-                        <div className="mb-2 rounded-lg border border-danger-line bg-danger-soft/50 p-2.5 text-sm">
-                          <p className="font-medium text-danger-ink">{kn.note}</p>
-                          <p className="mt-0.5 text-xs text-secondary">Open issue {kn.id}, reported {fmtDay(kn.reportedAt)} by {kn.reportedBy}. Not charged to this driver; the driver acknowledges it before signing.</p>
+                        <div className="mb-2 rounded-lg border border-warn-line bg-warn-soft/60 p-2.5 text-sm">
+                          <p className="font-medium text-warn-ink">{kn.note}</p>
+                          <p className="mt-0.5 text-xs text-secondary"><span className="mr-1 rounded-full border border-warn-line bg-warn-soft px-1.5 py-0.5 text-[10px] font-bold text-warn-ink">MINOR</span>{kn.id}, reported {fmtDay(kn.reportedAt)} by {kn.reportedBy}. Not charged to this driver; the driver&apos;s signature acknowledges it.</p>
                           {kn.photos.length > 0 && (
                             <div className="mt-2 flex flex-wrap gap-2">
                               {kn.photos.slice(0, 4).map((src, n) => (
@@ -216,6 +224,26 @@ export function ChecklistPhotosStep({
                       )}
                       {issue && (
                         <div className="mb-2 rounded-lg bg-danger-soft/70 p-2.5" data-testid={`issue-${it.label}`}>
+                          <div role="group" aria-label={`${it.label} severity`} className="mb-2 flex flex-wrap items-center gap-2">
+                            <span className="text-xs font-semibold text-secondary">Severity</span>
+                            {(["Major", "Minor"] as const).map((sv) => {
+                              const on = (a.severity ?? defaultSeverity(it.label)) === sv;
+                              return (
+                                <button
+                                  key={sv}
+                                  type="button"
+                                  aria-pressed={on}
+                                  onClick={() => setSeverity(it, sv)}
+                                  className={`h-8 rounded-full border px-3 text-xs font-bold ${on ? (sv === "Major" ? "border-danger-solid bg-danger-solid text-white" : "border-warn-solid bg-warn-solid text-white") : sv === "Major" ? "border-danger-line bg-white text-danger-ink" : "border-warn-line bg-white text-warn-ink"}`}
+                                >
+                                  {sv.toUpperCase()}
+                                </button>
+                              );
+                            })}
+                            <span className="basis-full text-[11px] leading-snug text-secondary">
+                              <b>{SEVERITY_HELP[a.severity ?? defaultSeverity(it.label)].title}.</b> e.g. {SEVERITY_HELP[a.severity ?? defaultSeverity(it.label)].examples}.
+                            </span>
+                          </div>
                           <input
                             aria-label={`${it.label} note`}
                             placeholder="What is wrong? (required)"

@@ -1,6 +1,6 @@
 /** Pure defaults (no storage access) so the seed data and settings can share them. */
 export type ChecklistOption = { label: string; issue: boolean };
-export type ChecklistItem = { id: string; label: string; options: ChecklistOption[]; /** section header in the wizard, e.g. "Exterior" */ group?: string };
+export type ChecklistItem = { id: string; label: string; options: ChecklistOption[]; /** default damage severity when the item is marked Issue (the user can change it) */ severity?: "Major" | "Minor"; /** section header in the wizard, e.g. "Exterior" */ group?: string };
 export type RentRounding = "up" | "nearest" | "exact";
 
 export type DemoSettings = {
@@ -23,7 +23,10 @@ export const BOX_CONDITION: ChecklistOption[] = [
   { label: "Damaged", issue: true },
 ];
 export const OK_ISSUE_NA: ChecklistOption[] = [{ label: "OK", issue: false }, { label: "Issue", issue: true }, { label: "N/A", issue: false }];
-const item = (label: string, group: string, options: ChecklistOption[] = OK_ISSUE): ChecklistItem => ({ id: label.toLowerCase().replace(/[^a-z0-9]+/g, "-"), label, options, group });
+const MAJOR = new Set(["Lights", "Doors", "Seals / locks", "Landing gear", "Brakes / air lines", "Reefer unit"]);
+const item = (label: string, group: string, options: ChecklistOption[] = OK_ISSUE): ChecklistItem => ({ id: label.toLowerCase().replace(/[^a-z0-9]+/g, "-"), label, options, group, severity: MAJOR.has(label) ? "Major" : "Minor" });
+/** Default severity of a checklist item (older saved checklists have none: fall back to the built-in default, else Minor). */
+export const itemSeverity = (items: ChecklistItem[], label: string): "Major" | "Minor" => items.find((i) => i.label === label)?.severity ?? (MAJOR.has(label) ? "Major" : "Minor");
 
 export const DEFAULT_CHECKLIST: ChecklistItem[] = [
   item("Lights", "Exterior"), item("Roof", "Exterior"), item("Walls", "Exterior"), item("Mud flaps", "Exterior"), item("Reflective tape", "Exterior"),

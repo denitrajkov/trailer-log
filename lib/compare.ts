@@ -82,7 +82,7 @@ export function compareBrakes(out: BrakeReading[] | undefined, inn: BrakeReading
 
 /** NEW issues found in this inspection (items already tracked as an open issue are "known", not new). */
 export function checklistIssues(checklist?: Handoff["checklist"]) {
-  return Object.entries(checklist ?? {}).filter(([, v]) => !v.ok && !v.known).map(([item, v]) => ({ item, note: v.note }));
+  return Object.entries(checklist ?? {}).filter(([, v]) => !v.ok && !v.known).map(([item, v]) => ({ item, note: v.note, severity: v.severity }));
 }
 
 export function nextHandoffId(all: Handoff[]) {

@@ -11,6 +11,8 @@ import { getSession, canManage } from "@/lib/data/session";
 import { getSettings } from "@/lib/data/settings";
 import { lpLabel } from "@/lib/states";
 import { trailerStatusClass } from "@/lib/status";
+import { openMinor } from "@/lib/issues";
+import { MinorBadge } from "@/components/severity-pill";
 import { withEditReplacements } from "@/lib/tires";
 import { Search, SlidersHorizontal, ChevronLeft, ChevronRight, Pencil, Trash2, ArrowUpDown } from "lucide-react";
 
@@ -34,6 +36,7 @@ function TrailersFromUrl() {
 function TrailersList({ initialStatus, initialLow }: { initialStatus: string; initialLow: boolean }) {
   const router = useRouter();
   const [trailers, setTrailers] = useState<Trailer[]>(() => data.trailers());
+  const [allIssues] = useState(() => data.issues());
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState(initialStatus);
   const [lowOnly, setLowOnly] = useState(initialLow);
@@ -142,7 +145,7 @@ function TrailersList({ initialStatus, initialLow }: { initialStatus: string; in
               className="w-full text-sm outline-none"
             />
           </div>
-          {filterSelect(status, setStatus, ["In Yard", "Checked Out", "In Maintenance", "Out of Service"], "Status")}
+          {filterSelect(status, setStatus, ["In Yard", "Checked Out", "Damaged"], "Status")}
           {filterSelect(type, setType, ["Dry Van", "Reefer"], "Type")}
           {filterSelect(make, setMake, makes, "Make")}
         </div>
@@ -189,6 +192,7 @@ function TrailersList({ initialStatus, initialLow }: { initialStatus: string; in
                     <td>{lpLabel(t.plate, t.plateState)}</td>
                     <td>
                       <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${trailerStatusClass[t.status]}`}>{t.status}</span>
+                      <span className="ml-2"><MinorBadge count={openMinor(allIssues, t.id).length} /></span>
                     </td>
                     <td className="font-mono text-xs text-secondary">{t.vin}</td>
                     <td>{isLow(t) ? <span className="text-xs font-semibold text-danger-ink">Low tread</span> : <span className="text-xs text-muted">Clear</span>}</td>

@@ -206,10 +206,10 @@ const isEquipment = (settings: DemoSettings, label: string) => {
   return it?.group ? it.group === "Equipment" : /inflation|skirt|gps|box condition|reefer/i.test(label);
 };
 
-function resultCell(v: { ok: boolean; value?: string; note?: string; known?: boolean }): CellObj {
+function resultCell(v: { ok: boolean; value?: string; note?: string; known?: boolean; severity?: string }): CellObj {
   const label = v.value ?? (v.ok ? "OK" : "Issue");
-  if (v.known) return { text: "KNOWN ISSUE (open)", bold: true, color: C.amberInk, note: v.note ? `"${v.note}"` : undefined };
-  if (!v.ok) return { text: /^issue$/i.test(label) ? "ISSUE" : `ISSUE - ${label}`, bold: true, color: C.red, note: v.note ? `"${v.note}"` : undefined };
+  if (v.known) return { text: "KNOWN MINOR DAMAGE", bold: true, color: C.amberInk, note: v.note ? `"${v.note}"` : undefined };
+  if (!v.ok) return { text: `${(v.severity ?? "Minor").toUpperCase()} - ${/^issue$/i.test(label) ? "ISSUE" : label}`, bold: true, color: C.red, note: v.note ? `"${v.note}"` : undefined };
   if (/^n\/?a$/i.test(label)) return { text: "N/A", color: "#64748b" };
   return { text: label, bold: true, color: C.greenInk };
 }
@@ -351,7 +351,7 @@ export function ReportDocument({ d }: { d: ReportData }) {
         )}
 
         <View style={s.section}>
-          <SectionTitle mark="C" color={C.green} sub={issues ? `${issues} new issue${issues === 1 ? "" : "s"}` : "no new issues"}>
+          <SectionTitle mark="C" color={C.green} sub={issues ? `${issues} new damage${issues === 1 ? "" : "s"}` : "no new damages"}>
             Checklist
           </SectionTitle>
           {rest.length ? <Table wrap cols={[{ label: "Item", flex: 2 }, { label: "Result", flex: 3 }]} rows={toRows(rest)} /> : <Text style={{ color: C.label }}>No checklist recorded.</Text>}
@@ -360,24 +360,24 @@ export function ReportDocument({ d }: { d: ReportData }) {
         {!isIn && (h.knownIssues?.length ?? 0) > 0 && (
           <View style={s.section} wrap={false}>
             <SectionTitle mark="!" color="#d97706" sub={h.issueAck ? "acknowledged by the driver" : undefined}>
-              Known issues at release
+              Known damages at release
             </SectionTitle>
             <Table
-              cols={[{ label: "Item", flex: 1 }, { label: "Description", flex: 3 }, { label: "Reported", width: 80 }]}
-              rows={h.knownIssues!.map((k) => ({ bg: C.amberSoft, cells: [{ text: k.item, bold: true }, k.note, new Date(k.reportedAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })] }))}
+              cols={[{ label: "Item", flex: 1 }, { label: "Severity", width: 60 }, { label: "Description", flex: 3 }, { label: "Reported", width: 80 }]}
+              rows={h.knownIssues!.map((k) => ({ bg: C.amberSoft, cells: [{ text: k.item, bold: true }, { text: "MINOR", bold: true, color: C.amberInk }, k.note, new Date(k.reportedAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })] }))}
             />
-            <Text style={{ marginTop: 3, color: C.label, fontSize: 8 }}>{t("These issues were already open when the trailer left the yard. The driver is not charged for them.")}</Text>
+            <Text style={{ marginTop: 3, color: C.label, fontSize: 8 }}>{t("These minor damages were already open when the trailer left the yard. The driver is not charged for them.")}</Text>
           </View>
         )}
 
         {issues > 0 && (
           <View style={s.section} wrap={false}>
             <SectionTitle mark="!" color="#dc2626" sub={isIn ? "found at check-in" : "found at check-out"}>
-              New issues
+              New damages
             </SectionTitle>
             <Table
-              cols={[{ label: "Item", flex: 1 }, { label: "Description", flex: 4 }]}
-              rows={checklistIssues(h.checklist).map((i) => ({ bg: C.redSoft, cells: [{ text: i.item, bold: true, color: C.red }, i.note || "-"] }))}
+              cols={[{ label: "Item", flex: 1 }, { label: "Severity", width: 60 }, { label: "Description", flex: 4 }]}
+              rows={checklistIssues(h.checklist).map((i) => ({ bg: (i.severity ?? "Minor") === "Major" ? C.redSoft : C.amberSoft, cells: [{ text: i.item, bold: true, color: C.red }, { text: (i.severity ?? "Minor").toUpperCase(), bold: true, color: (i.severity ?? "Minor") === "Major" ? C.red : C.amberInk }, i.note || "-"] }))}
             />
           </View>
         )}

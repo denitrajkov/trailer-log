@@ -3,7 +3,7 @@ import { Shell } from "@/components/shell";
 import { data } from "@/lib/data/storage";
 import { useState } from "react";
 import { Truck, LogOut, Circle, ArrowRightLeft, PieChart, TriangleAlert, History } from "lucide-react";
-import { daysOpen, openIssues } from "@/lib/issues";
+import { daysOpen, openIssues, sevOf } from "@/lib/issues";
 import { useRouter } from "next/navigation";
 import { getSession } from "@/lib/data/session";
 import { canReview } from "@/lib/review";
@@ -53,6 +53,9 @@ function DashboardBody() {
   const count = (status: string) => trailers.filter((t) => t.status === status).length;
   const lowTires = trailers.flatMap((t) => t.tires.filter((x) => x.tread < settings.amberThreshold).map((x) => ({ t, x })));
   const openIssueList = FEATURES.damageReports ? openIssues(issues) : [];
+  // Damaged = trailers with an open MAJOR damage; trailers with only minor damage are still available
+  const damagedTrailers = Array.from(new Set(openIssueList.filter((i) => sevOf(i) === "Major").map((i) => i.trailerId)));
+  const minorOnly = Array.from(new Set(openIssueList.map((i) => i.trailerId))).filter((id) => !damagedTrailers.includes(id)).length;
   const unit = (id: string) => trailers.find((t) => t.id === id)?.unit ?? id;
   const pct = (n: number) => (trailers.length ? Math.round((n / trailers.length) * 100) : 0);
 
@@ -62,15 +65,14 @@ function DashboardBody() {
     { label: "In yard", value: count("In Yard"), sub: `${pct(count("In Yard"))}% of the fleet · available now`, Icon: Circle, tone: "ok", href: "/trailers?status=In%20Yard", top: "border-t-ok", accent: "text-ok-ink" },
     { label: "Checked out", value: count("Checked Out"), sub: `${pct(count("Checked Out"))}% of the fleet · on rent`, Icon: LogOut, tone: "info", href: "/trailers?status=Checked%20Out", top: "border-t-info", accent: "text-info-ink" },
     ...(FEATURES.damageReports
-      ? [{ label: "Damage / Open issues", value: openIssueList.length, sub: `${new Set(openIssueList.map((i) => i.trailerId)).size} trailer${new Set(openIssueList.map((i) => i.trailerId)).size === 1 ? "" : "s"} with open issues`, Icon: TriangleAlert, tone: "danger", href: "/damages", top: "border-t-danger", accent: "text-danger-ink" } as const]
+      ? [{ label: "Damaged", value: damagedTrailers.length, sub: `+ ${minorOnly} with minor damage`, Icon: TriangleAlert, tone: "danger", href: "/damages", top: "border-t-danger", accent: "text-danger-ink" } as const]
       : []),
   ] as const;
 
   const statusRows = [
     { name: "In Yard", n: count("In Yard"), color: "var(--color-ok)", dot: "bg-ok" },
     { name: "Checked Out", n: count("Checked Out"), color: "var(--color-info)", dot: "bg-info" },
-    // shown even though the maintenance KPI card is hidden
-    ...(count("In Maintenance") > 0 ? [{ name: "In Maintenance", n: count("In Maintenance"), color: "var(--color-warn)", dot: "bg-warn" }] : []),
+    ...(count("Damaged") > 0 ? [{ name: "Damaged", n: count("Damaged"), color: "var(--color-danger)", dot: "bg-danger" }] : []),
   ];
   let acc = 0;
   const total = Math.max(1, trailers.length);
@@ -100,9 +102,10 @@ function DashboardBody() {
 
   const attention: { title: string; detail: string; badge: string; tone: "red" | "orange" | "blue"; href: string }[] = [
     ...[...openIssueList]
+      .filter((i) => sevOf(i) === "Major")
       .sort((x, y) => x.reportedAt.localeCompare(y.reportedAt))
       .slice(0, 2)
-      .map((i) => ({ title: "Open issue", detail: `${unit(i.trailerId)} · ${i.item} · ${daysOpen(i, now)} day${daysOpen(i, now) === 1 ? "" : "s"} open`, badge: "High", tone: "red" as const, href: `/damages/${i.id}` })),
+      .map((i) => ({ title: "Major damage", detail: `${unit(i.trailerId)} · ${i.item} · ${daysOpen(i, now)} day${daysOpen(i, now) === 1 ? "" : "s"} open`, badge: "High", tone: "red" as const, href: `/damages/${i.id}` })),
     ...lowTires.slice(0, 2).map(({ t, x }) => ({ title: "Low tire tread", detail: `${t.unit} · ${x.position} · ${x.tread}/32`, badge: "High", tone: "orange" as const, href: `/trailers/${t.id}` })),
     ...trailers
       .filter((t) => t.status === "Checked Out")
@@ -154,7 +157,7 @@ function DashboardBody() {
 
       <section className={`grid gap-6 sm:grid-cols-2 ${FEATURES.damageReports ? "lg:grid-cols-4" : "sm:grid-cols-3"}`} aria-label="Fleet totals">
         {kpis.map(({ label, value, sub, Icon, tone, href, top, accent }) => (
-          <button key={label} data-testid={label === "Damage / Open issues" ? "kpi-open-issues" : undefined} onClick={() => router.push(href)} className={`${card} border-t-4 ${top} p-6 text-left transition hover:-translate-y-0.5 hover:shadow-md`}>
+          <button key={label} data-testid={label === "Damaged" ? "kpi-damaged" : undefined} onClick={() => router.push(href)} className={`${card} border-t-4 ${top} p-6 text-left transition hover:-translate-y-0.5 hover:shadow-md`}>
             <div className="flex items-start justify-between gap-3">
               <div>
                 <p className="text-sm font-semibold text-secondary">{label}</p>

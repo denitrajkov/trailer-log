@@ -161,8 +161,7 @@ export function TrailerForm({
             >
               <option>In Yard</option>
               <option>Checked Out</option>
-              <option>In Maintenance</option>
-              <option>Out of Service</option>
+              {v.status === "Damaged" && <option>Damaged</option>}
             </select>
           </label>
           <label className="sm:col-span-2 text-sm font-medium">

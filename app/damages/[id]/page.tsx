@@ -11,7 +11,8 @@ import { toast } from "@/lib/data/actions";
 import { nowMs } from "@/lib/data/ids";
 import { compressImage } from "@/lib/image";
 import { money, fmtDateTime } from "@/lib/format";
-import { daysOpen, fmtDay, issueStatusClass, resolveIssue } from "@/lib/issues";
+import { changeSeverity, daysOpen, fmtDay, issueStatusClass, resolveIssue, sevOf, statusLabel } from "@/lib/issues";
+import { SeverityPill } from "@/components/severity-pill";
 import { findOpenStartInspection } from "@/lib/compare";
 import { HandoffComparison } from "@/components/handoff-comparison";
 import { Lightbox } from "@/components/lightbox";
@@ -25,8 +26,8 @@ export default function IssuePage() {
   );
 }
 
-const kindIcon = { reported: TriangleAlert, "seen-again": TriangleAlert, released: ArrowLeftRight, maintenance: Wrench, repaired: CheckCircle2, closed: XCircle } as const;
-const kindTone = { reported: "text-danger-ink", "seen-again": "text-danger-ink", released: "text-info-ink", maintenance: "text-warn-ink", repaired: "text-ok-ink", closed: "text-secondary" } as const;
+const kindIcon = { reported: TriangleAlert, "seen-again": TriangleAlert, released: ArrowLeftRight, severity: Wrench, repaired: CheckCircle2, closed: XCircle } as const;
+const kindTone = { reported: "text-danger-ink", "seen-again": "text-danger-ink", released: "text-info-ink", severity: "text-warn-ink", repaired: "text-ok-ink", closed: "text-secondary" } as const;
 
 function IssueBody() {
   const router = useRouter();
@@ -100,7 +101,7 @@ function IssueBody() {
     if (!res) return;
     setIssue(res.issue);
     setDialog(null);
-    toast(res.returned ? `${trailer?.unit} is back in the yard: all issues resolved` : dialog === "repair" ? "Issue marked as repaired" : "Issue closed");
+    toast(res.returned ? `${trailer?.unit} is back in the yard: damage fixed` : dialog === "repair" ? "Damage marked as fixed" : "Damage closed");
   };
 
   const card = "rounded-xl border bg-white p-6";
@@ -119,11 +120,11 @@ function IssueBody() {
       </button>
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <p className="text-xs font-semibold text-muted">ISSUE · {issue.id}</p>
+          <p className="text-xs font-semibold text-muted">DAMAGE · {issue.id}</p>
           <h1 className="mt-1 flex flex-wrap items-center gap-3 text-[28px] font-bold text-navy">
             {issue.item}
-            <span data-testid="issue-status" className={`rounded-full px-3 py-1 text-xs font-semibold ${issueStatusClass[issue.status]}`}>{issue.status}</span>
-            {issue.inMaintenance && issue.status === "Open" && <span className="rounded-full bg-warn-soft px-3 py-1 text-xs font-semibold text-warn-ink">In maintenance</span>}
+            <span data-testid="issue-status" className={`rounded-full px-3 py-1 text-xs font-semibold ${issueStatusClass[issue.status]}`}>{statusLabel(issue.status)}</span>
+            <SeverityPill severity={sevOf(issue)} />
           </h1>
           <p className="mt-1 text-sm text-muted">
             <button onClick={() => router.push(`/trailers/${issue.trailerId}`)} className="font-semibold text-link underline">{trailer?.unit ?? issue.trailerId}</button>
@@ -132,18 +133,38 @@ function IssueBody() {
         </div>
         {allowed && issue.status === "Open" && (
           <div className="flex flex-wrap gap-2">
-            <button onClick={() => open("repair")} className="flex items-center gap-2 rounded-lg bg-ok-solid px-4 py-2 text-sm font-semibold text-white"><Wrench size={15} />Mark as repaired</button>
-            <button onClick={() => open("close")} className="flex items-center gap-2 rounded-lg border bg-white px-4 py-2 text-sm font-semibold"><XCircle size={15} />Not an issue / Close</button>
+            <button onClick={() => open("repair")} className="flex items-center gap-2 rounded-lg bg-ok-solid px-4 py-2 text-sm font-semibold text-white"><Wrench size={15} />Mark as fixed</button>
+            <button onClick={() => open("close")} className="flex items-center gap-2 rounded-lg border bg-white px-4 py-2 text-sm font-semibold"><XCircle size={15} />Not a damage / Close</button>
           </div>
         )}
       </div>
-      {!allowed && issue.status === "Open" && <p className="mt-3 text-xs text-muted">Only admins and dispatchers can repair or close issues.</p>}
+      {!allowed && issue.status === "Open" && <p className="mt-3 text-xs text-muted">Only admins and dispatchers can fix or close damages.</p>}
 
       <div className="mt-6 grid gap-6 xl:grid-cols-[1.3fr_1fr]">
         <div className="min-w-0 space-y-6">
           <section className={card}>
             <SectionTitle icon={TriangleAlert} tone="danger">Description</SectionTitle>
             <p className="mt-3 text-sm">{issue.note}</p>
+            {allowed && issue.status === "Open" && (
+              <label className="mt-3 flex items-center gap-2 text-sm font-medium">
+                Severity
+                <select
+                  aria-label="Change severity"
+                  value={sevOf(issue)}
+                  onChange={(e) => {
+                    const r = changeSeverity(issue, e.target.value as "Major" | "Minor");
+                    if (r) {
+                      setIssue(r.issue);
+                      toast(r.status === "damaged" ? `${trailer?.unit} is now Damaged` : r.status === "returned" ? `${trailer?.unit} is back in the yard` : "Severity changed");
+                    }
+                  }}
+                  className="h-9 rounded-lg border px-2 text-sm font-semibold"
+                >
+                  <option value="Major">MAJOR</option>
+                  <option value="Minor">MINOR</option>
+                </select>
+              </label>
+            )}
             <div className="mt-4 grid gap-4 text-sm sm:grid-cols-2 lg:grid-cols-3">
               {(
                 [
@@ -170,15 +191,20 @@ function IssueBody() {
           {issue.resolution && (
             <section className={card} data-testid="resolution">
               <SectionTitle icon={issue.resolution.kind === "repaired" ? CheckCircle2 : XCircle} tone={issue.resolution.kind === "repaired" ? "ok" : "navy"}>
-                {issue.resolution.kind === "repaired" ? "Repair" : "Closed as not an issue"}
+                {issue.resolution.kind === "repaired" ? "Fixed" : "Closed as not a damage"}
               </SectionTitle>
               <p className="mt-3 text-sm">{issue.resolution.note}</p>
               <p className="mt-2 text-xs text-muted">
                 {fmtDay(issue.resolution.at)} · recorded by {issue.resolution.by}
-                {issue.resolution.repairedBy ? ` · repaired by ${issue.resolution.repairedBy}` : ""}
+                {issue.resolution.repairedBy ? ` · fixed by ${issue.resolution.repairedBy}` : ""}
                 {issue.resolution.cost !== undefined ? ` · cost ${money(issue.resolution.cost)}` : ""}
               </p>
-              {!!issue.resolution.photos?.length && <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">{issue.resolution.photos.map((p, n) => thumb(p, `Repair photo ${n + 1}`))}</div>}
+              {!!issue.resolution.photos?.length && (
+                <div className="mt-3 grid gap-3 sm:grid-cols-2" data-testid="before-after">
+                  <div><p className="mb-1 text-xs font-semibold text-danger-ink">BEFORE (damage)</p><div className="grid grid-cols-2 gap-2">{issue.photos.length ? issue.photos.map((p, n) => thumb(p, `Damage photo ${n + 1}`)) : <p className="text-xs text-muted">No photo</p>}</div></div>
+                  <div><p className="mb-1 text-xs font-semibold text-ok-ink">AFTER (repair)</p><div className="grid grid-cols-2 gap-2">{issue.resolution.photos.map((p, n) => thumb(p, `Repair photo ${n + 1}`))}</div></div>
+                </div>
+              )}
             </section>
           )}
 
@@ -242,9 +268,9 @@ function IssueBody() {
       </div>
 
       {dialog && (
-        <div className="fixed inset-0 z-[70] grid place-items-center overflow-y-auto bg-navy/30 p-4" role="dialog" aria-label={dialog === "repair" ? "Mark as repaired" : "Close issue"}>
+        <div className="fixed inset-0 z-[70] grid place-items-center overflow-y-auto bg-navy/30 p-4" role="dialog" aria-label={dialog === "repair" ? "Mark as fixed" : "Close damage"}>
           <div className="w-full max-w-md rounded-xl bg-white p-6">
-            <h2 className="text-lg font-semibold">{dialog === "repair" ? `Mark ${issue.item} as repaired` : "Not an issue / Close"}</h2>
+            <h2 className="text-lg font-semibold">{dialog === "repair" ? `Mark ${issue.item} as fixed` : "Not a damage / Close"}</h2>
             <label className="mt-4 block text-sm font-medium">
               {dialog === "repair" ? "Repair note *" : "Reason *"}
               <textarea aria-label={dialog === "repair" ? "Repair note" : "Close reason"} value={note} onChange={(e) => setNote(e.target.value)} rows={3} className="mt-1 w-full rounded-lg border px-3 py-2 text-sm" placeholder={dialog === "repair" ? "What was repaired?" : "Why is this not an issue?"} />
@@ -270,8 +296,8 @@ function IssueBody() {
                 </div>
                 <div className="mt-3 grid grid-cols-2 gap-3">
                   <label className="block text-sm font-medium">
-                    Repair date
-                    <input type="date" aria-label="Repair date" value={date} onChange={(e) => setDate(e.target.value)} className="mt-1 h-10 w-full rounded-lg border px-3" />
+                    Fixed date
+                    <input type="date" aria-label="Fixed date" value={date} onChange={(e) => setDate(e.target.value)} className="mt-1 h-10 w-full rounded-lg border px-3" />
                   </label>
                   <label className="block text-sm font-medium">
                     Cost ($, optional)
@@ -279,15 +305,15 @@ function IssueBody() {
                   </label>
                 </div>
                 <label className="mt-3 block text-sm font-medium">
-                  Repaired by
-                  <input aria-label="Repaired by" value={repairedBy} onChange={(e) => setRepairedBy(e.target.value)} className="mt-1 h-10 w-full rounded-lg border px-3" />
+                  Fixed by
+                  <input aria-label="Fixed by" value={repairedBy} onChange={(e) => setRepairedBy(e.target.value)} className="mt-1 h-10 w-full rounded-lg border px-3" />
                 </label>
               </>
             )}
             {error && <p role="alert" className="mt-3 rounded-lg bg-danger-soft px-3 py-2 text-sm text-danger-ink">{error}</p>}
             <div className="mt-5 flex justify-end gap-3">
               <button onClick={() => setDialog(null)} className="rounded-lg border px-4 py-2 text-sm">Cancel</button>
-              <button onClick={submit} className="rounded-lg bg-navy px-4 py-2 text-sm font-semibold text-white">{dialog === "repair" ? "Mark as repaired" : "Close issue"}</button>
+              <button onClick={submit} className="rounded-lg bg-navy px-4 py-2 text-sm font-semibold text-white">{dialog === "repair" ? "Mark as fixed" : "Close damage"}</button>
             </div>
           </div>
         </div>

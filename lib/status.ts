@@ -4,6 +4,5 @@ import type { TrailerStatus } from "./data/types";
 export const trailerStatusClass: Record<TrailerStatus, string> = {
   "In Yard": "bg-ok-soft text-ok-ink",
   "Checked Out": "bg-info-soft text-info-ink",
-  "In Maintenance": "bg-warn-soft text-warn-ink",
-  "Out of Service": "bg-danger-soft text-danger-ink",
+  Damaged: "bg-danger-soft text-danger-ink",
 };

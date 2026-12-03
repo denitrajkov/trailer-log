@@ -4,7 +4,7 @@ import { useState } from "react";
 import { data, write } from "@/lib/data/storage";
 import type { DemoUser, UserRole } from "@/lib/data/types";
 import { getSettings, saveSettings, type DemoSettings } from "@/lib/data/settings";
-import type { ChecklistItem } from "@/lib/data/defaults";
+import { itemSeverity, type ChecklistItem } from "@/lib/data/defaults";
 import { DEFAULT_AGREEMENT, DEFAULT_CHECKLIST } from "@/lib/data/defaults";
 import { audit, toast } from "@/lib/data/actions";
 import { getSession, setSession } from "@/lib/data/session";
@@ -287,6 +287,10 @@ export default function SettingsPage() {
               <div className="flex items-center gap-2">
                 <input value={it.label} aria-label={`Item ${i + 1} name`} onChange={(e) => patchItem(i, { label: e.target.value })} className="h-9 flex-1 rounded border px-2 text-sm font-medium" />
                 <input value={it.group ?? ""} list="checklist-groups" placeholder="Section" aria-label={`${it.label} section`} onChange={(e) => patchItem(i, { group: e.target.value })} className="h-9 w-32 rounded border px-2 text-xs" />
+                <select aria-label={`${it.label} default severity`} title="Default damage severity when marked Issue" value={itemSeverity(items, it.label)} onChange={(e) => patchItem(i, { severity: e.target.value as "Major" | "Minor" })} className={`h-9 rounded border px-2 text-xs font-semibold ${itemSeverity(items, it.label) === "Major" ? "border-danger-line text-danger-ink" : "border-warn-line text-warn-ink"}`}>
+                  <option value="Major">MAJOR</option>
+                  <option value="Minor">MINOR</option>
+                </select>
                 <button aria-label={`Move ${it.label} up`} disabled={i === 0} onClick={() => move(i, -1)} className="rounded p-1.5 hover:bg-tint disabled:opacity-30"><ArrowUp size={15} /></button>
                 <button aria-label={`Move ${it.label} down`} disabled={i === items.length - 1} onClick={() => move(i, 1)} className="rounded p-1.5 hover:bg-tint disabled:opacity-30"><ArrowDown size={15} /></button>
                 <button aria-label={`Remove ${it.label}`} onClick={() => setItems(items.filter((_, j) => j !== i))} className="rounded p-1.5 text-danger-ink hover:bg-danger-soft"><Trash2 size={15} /></button>

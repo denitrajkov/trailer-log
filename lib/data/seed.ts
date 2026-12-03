@@ -65,7 +65,7 @@ const answers = (issue?: Record<string, string>): Record<string, ChecklistAnswer
     DEFAULT_CHECKLIST.map((c) => {
       const note = issue?.[c.label];
       const opt = note ? c.options.find((o) => o.issue) ?? c.options[0] : c.options.find((o) => o.label === "N/A") ?? c.options[0];
-      return [c.label, { ok: !opt.issue, note: note ?? "", value: opt.label }];
+      return [c.label, { ok: !opt.issue, note: note ?? "", value: opt.label, severity: opt.issue ? ("Minor" as const) : undefined }];
     }),
   );
 const rentalFor = (t: Trailer, n: number, driverName: string, dateOfRent: string): RentalInfo => {
@@ -138,10 +138,10 @@ export const issues: Issue[] = closed
     Object.entries(h.checklist ?? {})
       .filter(([, v]) => !v.ok)
       .map(([item, v]) => ({
-        company_id: company.id, id: `ISS-${1001 + n}`, trailerId: h.trailerId, item, note: v.note, photos: [],
+        company_id: company.id, id: `ISS-${1001 + n}`, trailerId: h.trailerId, item, note: v.note, severity: "Minor" as const, photos: [],
         reportedBy: h.createdBy ?? "Alex Rivera", reportedAt: h.date, handoffId: h.id, handoffType: "Check-in" as const,
         driverId: h.driverId, driverName: drivers.find((d) => d.id === h.driverId)?.name ?? h.driverId, status: "Open" as const,
-        history: [{ id: `ise-${1001 + n}`, at: h.date, by: h.createdBy ?? "Alex Rivera", kind: "reported" as const, text: `Found at check-in ${h.id}: ${v.note}`, handoffId: h.id }],
+        history: [{ id: `ise-${1001 + n}`, at: h.date, by: h.createdBy ?? "Alex Rivera", kind: "reported" as const, text: `MINOR damage found at check-in ${h.id}: ${v.note}`, handoffId: h.id }],
       })),
   );
 

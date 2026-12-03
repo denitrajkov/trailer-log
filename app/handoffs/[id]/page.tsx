@@ -19,7 +19,8 @@ import { newId } from "@/lib/data/ids";
 import { checklistIssues, findMatchingStartInspection, groupPhotos, replacementText } from "@/lib/compare";
 import { downloadHandoffPdf, downloadInvoicePdf } from "@/lib/pdf";
 import { downloadMediaZip } from "@/lib/zip";
-import { fmtDay, issueLine, issueStatusClass, markIssuesInMaintenance } from "@/lib/issues";
+import { fmtDay, issueLine, issueStatusClass, sevOf, statusLabel } from "@/lib/issues";
+import { SeverityPill } from "@/components/severity-pill";
 import { sumCharges } from "@/lib/charges";
 import { fmtDateTime, fmtDuration, money } from "@/lib/format";
 import { lpLabel } from "@/lib/states";
@@ -123,25 +124,6 @@ function HandoffDetailPageBody() {
     }
     const next: Handoff = { ...handoff, status: "Reviewed", review, charges };
     if (!save(next)) return;
-    if (r.decision === "maintenance" && trailer && trailer.status !== "In Maintenance") {
-      const reason = [r.note, r.reason].filter(Boolean).join(" · ") || "Sent to maintenance after review";
-      const at = new Date().toISOString();
-      write(
-        "trailers",
-        data.trailers().map((t) =>
-          t.id === trailer.id
-            ? {
-                ...t,
-                status: "In Maintenance" as const,
-                maintenance: { since: at, reason, handoffId: handoff.id, by: session.name },
-                maintenanceLog: [...(t.maintenanceLog ?? []), { id: newId("mnt"), at, kind: "sent" as const, note: reason, by: session.name, handoffId: handoff.id }],
-              }
-            : t,
-        ),
-      );
-      audit("Trailer sent to maintenance", `${trailer.unit} · from review of ${handoff.id}`, `/trailers/${trailer.id}`);
-      markIssuesInMaintenance(handoff.id, trailer.unit);
-    }
     audit("Review completed", `${handoff.id} · ${trailer?.unit ?? handoff.trailerId} · ${reviewSummary(next, money)}${r.reason ? ` — ${r.reason}` : ""}${r.note ? ` (note: ${r.note.slice(0, 80)})` : ""}`, href);
     toast(`Review completed: ${decisionLabel(r.decision)}`);
   };
@@ -390,12 +372,12 @@ function HandoffDetailPageBody() {
 
           {handoff.type === "Check-out" && !!handoff.knownIssues?.length && (
             <section className={`${card} border-danger-line`} data-testid="known-issues">
-              <SectionTitle icon={TriangleAlert} tone="danger">Known issues at release</SectionTitle>
+              <SectionTitle icon={TriangleAlert} tone="warn">Known damages at release</SectionTitle>
               <p className="mt-1 text-xs text-muted">Open when the trailer left the yard{handoff.issueAck ? "; acknowledged by the driver" : ""}. The driver is not charged for these.</p>
               <ul className="mt-3 space-y-2">
                 {handoff.knownIssues.map((k) => (
                   <li key={k.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-warn-soft/60 px-3 py-2 text-sm">
-                    <span>{issueLine(k)}</span>
+                    <span className="flex flex-wrap items-center gap-2"><SeverityPill severity={k.severity ?? "Minor"} />{issueLine(k)}</span>
                     <button onClick={() => router.push(`/damages/${k.id}`)} className="text-xs font-semibold text-link underline">{k.id}</button>
                   </li>
                 ))}
@@ -404,13 +386,13 @@ function HandoffDetailPageBody() {
           )}
           {!!handoffIssues.length && (
             <section className={`${card} border-danger-line`} data-testid="new-issues">
-              <SectionTitle icon={TriangleAlert} tone="danger">New issues found</SectionTitle>
+              <SectionTitle icon={TriangleAlert} tone="danger">New damages found</SectionTitle>
               <ul className="mt-3 space-y-2">
                 {handoffIssues.map((i) => (
                   <li key={i.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-danger-soft/60 px-3 py-2 text-sm">
-                    <span><b>{i.item}</b> – {i.note} <span className="text-xs text-muted">(reported {fmtDay(i.reportedAt)})</span></span>
+                    <span className="flex flex-wrap items-center gap-2"><SeverityPill severity={sevOf(i)} /><b>{i.item}</b> – {i.note} <span className="text-xs text-muted">(reported {fmtDay(i.reportedAt)})</span></span>
                     <span className="flex items-center gap-2">
-                      <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${issueStatusClass[i.status]}`}>{i.status}</span>
+                      <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${issueStatusClass[i.status]}`}>{statusLabel(i.status)}</span>
                       <button onClick={() => router.push(`/damages/${i.id}`)} className="text-xs font-semibold text-link underline">{i.id}</button>
                     </span>
                   </li>

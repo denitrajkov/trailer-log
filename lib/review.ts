@@ -7,11 +7,10 @@ export const DECISIONS: { id: ReviewDecision; label: string; short: string; hint
   { id: "no-damage", label: "No damage – normal wear", short: "No damage", hint: "No charge to the driver." },
   { id: "driver-charge", label: "Driver responsible – charge", short: "Driver charged", hint: "Enter the amount to charge and the reason." },
   { id: "not-driver", label: "Not driver's fault", short: "Not driver's fault", hint: "No charge. Say why." },
-  { id: "maintenance", label: "Send to maintenance", short: "Maintenance", hint: "Sets the trailer status to In Maintenance." },
 ];
 export const NOT_DRIVER_REASONS = ["Pre-existing", "Road hazard", "Other"] as const;
 
-export const decisionLabel = (d: ReviewDecision) => DECISIONS.find((x) => x.id === d)?.short ?? d;
+export const decisionLabel = (d: ReviewDecision) => DECISIONS.find((x) => x.id === d)?.short ?? (d === "maintenance" ? "Maintenance (old)" : d);
 
 /** Soft pill colours (text is the dark variant, so they pass AA). */
 export const decisionClass: Record<ReviewDecision, string> = {
