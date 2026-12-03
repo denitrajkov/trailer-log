@@ -149,3 +149,26 @@ textarea:focus {
     background: transparent;
   }
 }
+
+/* ---------- shared validation look (components/field.tsx) ---------- */
+/* a field the user tried to submit without: 2px red-600 border + light red tint */
+[aria-invalid="true"]:not([type="checkbox"]):not([type="radio"]) {
+  border: 2px solid #dc2626 !important;
+  background-color: #fef2f2 !important;
+}
+input[type="checkbox"][aria-invalid="true"] {
+  outline: 2px solid #dc2626;
+  outline-offset: 2px;
+}
+/* a group (segmented control, quick-picks, photo tile list, signature, picker) that is still missing */
+[data-invalid="true"] {
+  outline: 2px solid #dc2626;
+  outline-offset: 3px;
+  border-radius: 0.5rem;
+}
+/* an empty required photo tile: red dashed border instead of an outline */
+[data-invalid="true"][data-tile] {
+  outline: none;
+  border: 2px dashed #dc2626 !important;
+  background-color: #fef2f2 !important;
+}

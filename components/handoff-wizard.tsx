@@ -29,6 +29,7 @@ import { createSpinView } from "@/lib/media/spin";
 import { fmtDuration, money, daysOut as calDaysOut, fmtDaysOut, FLEET_TZ } from "@/lib/format";
 import { lpLabel } from "@/lib/states";
 import { HandoffComparison } from "./handoff-comparison";
+import { Field, InvalidGroup, InvalidSummary, jumpToInvalid, MSG, Req } from "./field";
 import { ChecklistPhotosStep, checklistStatus, visibleChecklist, type Photo } from "./checklist-photos";
 import { TreadWarning } from "./tread-warning";
 import { ConfirmDialog } from "./confirm";
@@ -122,6 +123,8 @@ function WizardInner({ mode, presetId, presetDriver, onReset }: { mode: Mode; pr
   const [esign, setEsign] = useState(false);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  // the step the user last tried to leave: errors are only shown for it (nothing is red on load)
+  const [attemptStep, setAttemptStep] = useState(0);
   const [spinProgress, setSpinProgress] = useState<[number, number] | null>(null);
   const [saved, setSaved] = useState<Handoff | null>(null);
   const [created, setCreated] = useState<Issue[]>([]);
@@ -312,7 +315,53 @@ function WizardInner({ mode, presetId, presetDriver, onReset }: { mode: Mode; pr
   const readingsTotal = tires.length + brakes.length;
   const outBrake = (pos: string) => previous?.brakes?.find((b) => b.position === pos)?.lining;
 
-  const validate = (s: number): string => {
+  const showErr = attemptStep === step;
+  /** Per-field errors of the CURRENT step, derived from the values: a field turns normal as soon as it is correct. */
+  const E: Record<string, string> = {};
+  if (step === 1 && !trailer) E.trailer = "Select a trailer or scan its QR label";
+  if (step === 2) {
+    if (!effDriverId) E.driver = "Driver is required";
+    else if (driverBusy) E.driverBusy = busyText;
+    if (!when) E.when = isIn ? "Return date and time are required" : "Date and time are required";
+    if (!effLocation) E.location = "Location is required";
+    if (!isIn) {
+      if (!customerId) E.customer = "Customer is required";
+      if (customerId === "__new" && !newCustomer.trim()) E.newCustomer = "Enter the new customer name";
+      if (!dateOfRent) E.dateOfRent = "Date of rent is required";
+      if (!driverTruck.trim()) E.truck = "Driver truck # is required";
+      const rate = (v: string) => v === "" || !(Number(v) >= 0);
+      if (rate(weeklyRent)) E.weeklyRent = "Enter the weekly rent (0 or more)";
+      if (FEATURES.wearCharges && rate(tireRate)) E.tireRate = "Enter the tire rate (0 or more)";
+      if (FEATURES.wearCharges && rate(brakeRate)) E.brakeRate = "Enter the brake rate (0 or more)";
+    }
+  }
+  if (step === 3) {
+    for (const t of tires) {
+      if (t.tread < 0) E[`tread:${t.position}`] = "Enter the tread";
+      else if (treadProblem(t.tread) === "range") E[`tread:${t.position}`] = `Tread must be 0 to ${TREAD.max}/32`;
+      else if (!isIn && t.tread < TREAD.legalMin) E[`tread:${t.position}`] = `Below the legal minimum of ${TREAD.legalMin}/32`;
+      if (t.replaced && (!t.brand.trim() || !t.size.trim())) E[`new:${t.position}`] = "Enter the brand and size of the new tire";
+      if (needsAsk(t)) E[`ask:${t.position}`] = "Answer: was this tire replaced?";
+    }
+    for (const b of brakes) {
+      if (b.lining < 0) E[`brake:${b.position}`] = "Select the lining";
+      else if (brakeNeedsAsk(b)) E[`bask:${b.position}`] = "Answer: was this brake replaced?";
+    }
+  }
+  if (step === 4) {
+    if (videoRule === "required" && !video) E.video = "Record the walk-around video";
+    if (!agreed) E.agree = "Tick Agree to continue";
+  }
+  if (step === 5 && !saved) {
+    if (lowItems.length && !released) E.release = "Choose Release anyway (with a reason) or go back and change";
+    if (!driverSig && !esign) E.driverSig = "Driver signature is required, or choose eSign";
+    if (!staffSig) E.staffSig = "Staff signature is required";
+  }
+  const err = (k: string) => (showErr ? E[k] : undefined);
+  const fieldCount = Object.keys(E).length + (step === 4 ? ck.fieldCount : 0);
+  const liveError = showErr ? validate(step) : "";
+
+  function validate(s: number): string {
     if (s === 1) {
       if (!trailer) return "Scan a QR label or pick a trailer.";
       if (!eligible(trailer)) return `${trailer.unit} is ${trailer.status}; ${isIn ? "only trailers that are Checked Out can be checked in" : "only trailers that are In Yard can be rented out"}.`;
@@ -364,13 +413,14 @@ function WizardInner({ mode, presetId, presetDriver, onReset }: { mode: Mode; pr
     setTrailers(data.trailers());
   };
   const next = () => {
+    setAttemptStep(step);
     if (step === 3 && illegalTires.length) {
       blockLegal();
-      return setError(validate(3));
+      return jumpToInvalid();
     }
-    const err = validate(step);
-    setError(err);
-    if (err) return;
+    const problem = validate(step);
+    if (problem) return jumpToInvalid();
+    setError("");
     if (step === 3 && highTires(tires).some((t) => !confirmedHigh.includes(highKey(t)))) return setAskHigh(true);
     setTouched(true);
     setStep(step + 1);
@@ -392,8 +442,12 @@ function WizardInner({ mode, presetId, presetDriver, onReset }: { mode: Mode; pr
       : undefined;
 
   const save = async () => {
-    const err = validate(5) || validate(1) || validate(2) || validate(4);
-    if (err || !trailer) return setError(err || "Select a trailer.");
+    setAttemptStep(5);
+    const problem = validate(5) || validate(1) || validate(2) || validate(4);
+    if (problem || !trailer) {
+      jumpToInvalid();
+      return setError(problem || "Select a trailer.");
+    }
     setSaving(true);
     setError("");
     const geo = await getPosition();
@@ -645,7 +699,8 @@ function WizardInner({ mode, presetId, presetDriver, onReset }: { mode: Mode; pr
               </div>
             </div>
             {scanning && <div id="qr-reader" className="mt-4 overflow-hidden rounded-lg border" />}
-            <div className="mt-3 grid max-h-[55vh] content-start gap-2 overflow-y-auto sm:grid-cols-2 xl:grid-cols-3">
+            <InvalidGroup error={err("trailer")} className="mt-3 rounded-lg">
+            <div className="grid max-h-[55vh] content-start gap-2 overflow-y-auto sm:grid-cols-2 xl:grid-cols-3">
               {trailerList.map((t) =>
                 eligible(t) ? (
                   <button
@@ -679,6 +734,7 @@ function WizardInner({ mode, presetId, presetDriver, onReset }: { mode: Mode; pr
                 <p className="py-6 text-center text-sm text-muted sm:col-span-2 xl:col-span-3">{isIn ? "No trailers are currently checked out." : "No trailers in the yard match."}</p>
               )}
             </div>
+            </InvalidGroup>
           </div>
         )}
         {step === 2 && trailer && (
@@ -687,30 +743,25 @@ function WizardInner({ mode, presetId, presetDriver, onReset }: { mode: Mode; pr
             {isIn && !previous && <p className="mt-3 rounded-lg border border-warn-line bg-warn-soft p-3 text-sm text-warn-ink">No open Check-out was found for this trailer, so no wear charges can be calculated. Enter the details below.</p>}
             <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {isIn && previous ? (
-                <label className="text-sm font-medium">
-                  Return date & time
+                <Field label="Return date & time" required error={err("when")}>
                   <input type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} className={input} />
-                </label>
+                </Field>
               ) : (
                 <>
-                  <label className="text-sm font-medium">
-                    Department
+                  <Field label="Department">
                     <select value={DEPARTMENT} disabled aria-readonly="true" title="Department is fixed" className={`${input} cursor-not-allowed bg-panel text-muted`}>
                       <option>{DEPARTMENT}</option>
                     </select>
-                  </label>
-                  <label className="text-sm font-medium">
-                    Location (yard)
+                  </Field>
+                  <Field label="Location (yard)" required error={err("location")}>
                     <select value={location} onChange={(e) => setLocation(e.target.value)} className={input}>
                       {settings.yards.map((d) => <option key={d}>{d}</option>)}
                     </select>
-                  </label>
-                  <label className="text-sm font-medium">
-                    Created at
+                  </Field>
+                  <Field label="Created at" required error={err("when")}>
                     <input type="datetime-local" value={when} onChange={(e) => setWhen(e.target.value)} className={input} />
-                  </label>
-                  <label className="text-sm font-medium">
-                    Driver name
+                  </Field>
+                  <Field label="Driver name" required error={err("driver")}>
                     <select value={driverId} onChange={(e) => setDriverId(e.target.value)} className={input}>
                       <option value="">Select driver</option>
                       {drivers.filter((d) => d.status === "Active" || d.id === driverId).map((d) => {
@@ -718,9 +769,9 @@ function WizardInner({ mode, presetId, presetDriver, onReset }: { mode: Mode; pr
                         return <option key={d.id} value={d.id} disabled={!!out}>{out ? `${d.name} — has ${out.trailer?.unit ?? "a trailer"} out` : d.name}</option>;
                       })}
                     </select>
-                  </label>
+                  </Field>
                   {driverBusy && (
-                    <div role="alert" data-testid="driver-busy" className="rounded-lg border border-danger-line bg-danger-soft p-3 text-sm text-danger-ink sm:col-span-2 lg:col-span-3">
+                    <div role="alert" data-testid="driver-busy" data-invalid={showErr ? "true" : undefined} className="rounded-lg border border-danger-line bg-danger-soft p-3 text-sm text-danger-ink sm:col-span-2 lg:col-span-3">
                       <p className="font-semibold">{busyText}</p>
                       <div className="mt-2 flex flex-wrap gap-2">
                         <button type="button" data-testid="busy-checkin" onClick={() => router.push(`/check-in?trailer=${driverBusy.handoff.trailerId}`)} className="rounded-md bg-navy px-3 py-1.5 text-xs font-semibold text-white">Check-in {driverBusy.trailer?.unit ?? "trailer"}</button>
@@ -730,43 +781,36 @@ function WizardInner({ mode, presetId, presetDriver, onReset }: { mode: Mode; pr
                   )}
                   {!isIn && (
                     <>
-                      <label className="text-sm font-medium">
-                        Driver truck #
+                      <Field label="Driver truck #" required error={err("truck")}>
                         <input value={driverTruck} onChange={(e) => setDriverTruck(e.target.value)} className={input} />
-                      </label>
-                      <label className="text-sm font-medium">
-                        Customer name (lessee)
+                      </Field>
+                      <Field label="Customer name (lessee)" required error={err("customer")}>
                         <select value={customerId} onChange={(e) => setCustomerId(e.target.value)} className={input}>
                           <option value="">Select customer</option>
                           {customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
                           <option value="__new">+ Add new customer…</option>
                         </select>
-                      </label>
+                      </Field>
                       {customerId === "__new" && (
-                        <label className="text-sm font-medium sm:col-span-2 lg:col-span-3">
-                          New customer name
+                        <Field label="New customer name" required error={err("newCustomer")} className="sm:col-span-2 lg:col-span-3">
                           <input value={newCustomer} onChange={(e) => setNewCustomer(e.target.value)} placeholder="Company name (add contact details later in Customers)" className={input} />
-                        </label>
+                        </Field>
                       )}
                       {chosenCustomer && <p className="text-xs text-muted sm:col-span-2 lg:col-span-3">{chosenCustomer.contact} · {chosenCustomer.phone}</p>}
-                      <label className="text-sm font-medium">
-                        Date of rent
+                      <Field label="Date of rent" required error={err("dateOfRent")}>
                         <input type="date" value={dateOfRent} onChange={(e) => setDateOfRent(e.target.value)} className={input} />
-                      </label>
-                      <label className="text-sm font-medium">
-                        Weekly rent ($)
+                      </Field>
+                      <Field label="Weekly rent ($)" required error={err("weeklyRent")}>
                         <input type="number" min="0" step="0.01" value={weeklyRent} onChange={(e) => setWeeklyRent(e.target.value)} className={input} />
-                      </label>
+                      </Field>
                       {FEATURES.wearCharges && (
                         <>
-                          <label className="text-sm font-medium">
-                            Charge per 1/32 of tire wear ($)
+                          <Field label="Charge per 1/32 of tire wear ($)" required error={err("tireRate")}>
                             <input type="number" min="0" step="0.01" value={tireRate} onChange={(e) => setTireRate(e.target.value)} className={input} />
-                          </label>
-                          <label className="text-sm font-medium">
-                            Charge per 1/8 of brake wear ($)
+                          </Field>
+                          <Field label="Charge per 1/8 of brake wear ($)" required error={err("brakeRate")}>
                             <input type="number" min="0" step="0.01" value={brakeRate} onChange={(e) => setBrakeRate(e.target.value)} className={input} />
-                          </label>
+                          </Field>
                         </>
                       )}
                     </>
@@ -846,7 +890,7 @@ function WizardInner({ mode, presetId, presetDriver, onReset }: { mode: Mode; pr
                     </label>
                   )}
                   {isIn && brakeNeedsAsk(b) && (
-                    <div role="group" aria-label={`${b.position} brake replaced?`} className="mt-2 rounded-lg border border-warn-line bg-warn-soft p-2.5 text-xs text-warn-ink">
+                    <div role="group" aria-label={`${b.position} brake replaced?`} data-invalid={err(`bask:${b.position}`) ? "true" : undefined} className="mt-2 rounded-lg border border-warn-line bg-warn-soft p-2.5 text-xs text-warn-ink">
                       <p className="font-semibold">Was this brake replaced?</p>
                       <p className="mt-0.5">The lining is higher than at check-out ({baseBrake(b.position)?.lining}/8 → {b.lining}/8).</p>
                       <div className="mt-2 flex gap-2">
@@ -855,7 +899,7 @@ function WizardInner({ mode, presetId, presetDriver, onReset }: { mode: Mode; pr
                       </div>
                     </div>
                   )}
-                  <div className="mt-2 grid grid-cols-9 gap-1.5">
+                  <div role="group" aria-label={`${b.position} lining`} data-invalid={err(`brake:${b.position}`) ? "true" : undefined} aria-describedby={err(`brake:${b.position}`) ? `brake-${b.position}-msg` : undefined} className="mt-2 grid grid-cols-9 gap-1.5">
                     {Array.from({ length: 9 }, (_, n) => {
                       const on = b.lining === n;
                       const lv = brakeLevel(n, settings);
@@ -873,6 +917,7 @@ function WizardInner({ mode, presetId, presetDriver, onReset }: { mode: Mode; pr
                       );
                     })}
                   </div>
+                  {err(`brake:${b.position}`) && <p id={`brake-${b.position}-msg`} className={MSG}>{err(`brake:${b.position}`)}</p>}
                 </div>
               ))}
             </div>
@@ -908,6 +953,8 @@ function WizardInner({ mode, presetId, presetDriver, onReset }: { mode: Mode; pr
                           min="0"
                           max={TREAD.max}
                           aria-label={`${t.position} tread`}
+                          aria-invalid={err(`tread:${t.position}`) ? true : undefined}
+                          aria-describedby={err(`tread:${t.position}`) ? `tread-${t.position}-msg` : undefined}
                           value={t.tread < 0 ? "" : t.tread}
                           placeholder="—"
                           onChange={(e) => setTires((ts) => ts.map((x, j) => (j === i ? { ...x, tread: e.target.value === "" ? UNSET : Number(e.target.value) } : x)))}
@@ -916,7 +963,7 @@ function WizardInner({ mode, presetId, presetDriver, onReset }: { mode: Mode; pr
                         <span className="text-xs">/32</span>
                       </div>
                     </div>
-                    <div className="mt-2 grid grid-cols-7 gap-1">
+                    <div role="group" aria-label={`${t.position} quick tread`} data-invalid={err(`tread:${t.position}`) ? "true" : undefined} className="mt-2 grid grid-cols-7 gap-1">
                       {TREAD_PICKS.map((n) => {
                         const on = t.tread === n;
                         const lv = treadLevel(n, settings);
@@ -927,7 +974,8 @@ function WizardInner({ mode, presetId, presetDriver, onReset }: { mode: Mode; pr
                         );
                       })}
                     </div>
-                    {t.tread >= 0 && <TreadWarning value={t.tread} />}
+                    {err(`tread:${t.position}`) && <p id={`tread-${t.position}-msg`} className={MSG}>{err(`tread:${t.position}`)}</p>}
+                    {t.tread >= 0 && !err(`tread:${t.position}`) && <TreadWarning value={t.tread} />}
                     {isIn ? (
                       <>
                         <label className="mt-2 flex cursor-pointer items-center gap-2 text-xs font-medium">
@@ -936,14 +984,14 @@ function WizardInner({ mode, presetId, presetDriver, onReset }: { mode: Mode; pr
                         </label>
                         {swapped ? (
                           <div className="mt-2 grid grid-cols-2 gap-2">
-                            <input value={t.brand} aria-label={`${t.position} new brand`} placeholder="New brand" onChange={(e) => setTires((ts) => ts.map((x, j) => (j === i ? { ...x, brand: e.target.value } : x)))} className="h-9 rounded border px-2 text-xs" />
-                            <input value={t.size} aria-label={`${t.position} new size`} placeholder="Size, e.g. 295/75R22.5" onChange={(e) => setTires((ts) => ts.map((x, j) => (j === i ? { ...x, size: e.target.value } : x)))} className="h-9 rounded border px-2 text-xs" />
+                            <input value={t.brand} aria-label={`${t.position} new brand`} aria-invalid={err(`new:${t.position}`) && !t.brand.trim() ? true : undefined} placeholder="New brand" onChange={(e) => setTires((ts) => ts.map((x, j) => (j === i ? { ...x, brand: e.target.value } : x)))} className="h-9 rounded border px-2 text-xs" />
+                            <input value={t.size} aria-label={`${t.position} new size`} aria-invalid={err(`new:${t.position}`) && !t.size.trim() ? true : undefined} placeholder="Size, e.g. 295/75R22.5" onChange={(e) => setTires((ts) => ts.map((x, j) => (j === i ? { ...x, size: e.target.value } : x)))} className="h-9 rounded border px-2 text-xs" />
                           </div>
                         ) : (
                           <p className="mt-1 text-xs text-muted">{specLabel(t)}</p>
                         )}
                         {needsAsk(t) && (
-                          <div role="group" aria-label={`${t.position} replaced?`} className="mt-2 rounded-lg border border-warn-line bg-warn-soft p-2.5 text-xs text-warn-ink">
+                          <div role="group" aria-label={`${t.position} replaced?`} data-invalid={err(`ask:${t.position}`) ? "true" : undefined} className="mt-2 rounded-lg border border-warn-line bg-warn-soft p-2.5 text-xs text-warn-ink">
                             <p className="font-semibold">Was this tire replaced?</p>
                             <p className="mt-0.5">
                               {base && t.tread > base.tread ? `The tread is higher than at check-out (${base.tread}/32 → ${t.tread}/32).` : "The brand or size differs from check-out."}
@@ -984,10 +1032,12 @@ function WizardInner({ mode, presetId, presetDriver, onReset }: { mode: Mode; pr
         )}
         {step === 4 && (
           <div>
-            <ChecklistPhotosStep items={checklistItems} checklist={checklist} onChecklist={setChecklist} photos={photos} onPhotos={setPhotos} requiredAngles={requiredAngles} trailerType={trailer?.type} payments={isIn} knownAtCheckout={previous?.knownIssues?.map((k) => k.item) ?? []} known={Object.fromEntries(knownOpen.map((i) => [i.item, i]))} defaultSeverity={(label) => itemSeverity(settings.checklist, label)} />
+            <ChecklistPhotosStep showErrors={showErr} items={checklistItems} checklist={checklist} onChecklist={setChecklist} photos={photos} onPhotos={setPhotos} requiredAngles={requiredAngles} trailerType={trailer?.type} payments={isIn} knownAtCheckout={previous?.knownIssues?.map((k) => k.item) ?? []} known={Object.fromEntries(knownOpen.map((i) => [i.item, i]))} defaultSeverity={(label) => itemSeverity(settings.checklist, label)} />
 
             <div className="mt-4">
-              <WalkAroundVideoSection rule={videoRule} unit={trailer?.unit ?? ""} maxSec={settings.maxVideoSec} recordedBy={session.name} draft={video} onChange={setVideo} />
+              <InvalidGroup error={err("video")} className="rounded-lg">
+                <WalkAroundVideoSection rule={videoRule} unit={trailer?.unit ?? ""} maxSec={settings.maxVideoSec} recordedBy={session.name} draft={video} onChange={setVideo} />
+              </InvalidGroup>
             </div>
 
             {isIn && (
@@ -1026,13 +1076,14 @@ function WizardInner({ mode, presetId, presetDriver, onReset }: { mode: Mode; pr
 
               </div>
             </details>
-            <div className="rounded-lg border bg-panel p-4">
-              <p className="text-xs font-semibold tracking-wide text-muted">AGREEMENT</p>
+            <div data-invalid={err("agree") ? "true" : undefined} className="rounded-lg border bg-panel p-4">
+              <p className="text-xs font-semibold tracking-wide text-muted">AGREEMENT<Req /></p>
               <p data-testid="agreement-text" className="mt-2 text-sm leading-6">{signText}</p>
               <label className="mt-3 flex cursor-pointer items-center gap-3 text-sm font-semibold">
-                <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} className="h-5 w-5" />
+                <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} aria-invalid={err("agree") ? true : undefined} aria-describedby={err("agree") ? "agree-msg" : undefined} className="h-5 w-5" />
                 Agree
               </label>
+              {err("agree") && <p id="agree-msg" className={MSG}>{err("agree")}</p>}
             </div>
             </div>
           </div>
@@ -1041,8 +1092,9 @@ function WizardInner({ mode, presetId, presetDriver, onReset }: { mode: Mode; pr
           <div className="lg:grid lg:grid-cols-2 lg:items-start lg:gap-6">
             <div className="min-w-0">
             <h2 className="text-lg font-semibold">Review & sign</h2>
+            {lowItems.length > 0 && !saved && err("release") && <span className="sr-only">{err("release")}</span>}
             {lowItems.length > 0 && !saved && (
-              <div role="alert" data-testid="low-tread-warning" className="mt-3 rounded-lg border-2 border-danger bg-danger-soft p-3 text-sm text-danger-ink">
+              <div role="alert" data-testid="low-tread-warning" data-invalid={err("release") ? "true" : undefined} className="mt-3 rounded-lg border-2 border-danger bg-danger-soft p-3 text-sm text-danger-ink">
                 {lowItems.length === 1 ? (
                   <p className="font-bold">{lowItems[0]} — below the safe threshold. Replace before releasing?</p>
                 ) : (
@@ -1153,14 +1205,18 @@ function WizardInner({ mode, presetId, presetDriver, onReset }: { mode: Mode; pr
                   <p className="text-xs font-semibold tracking-wide text-muted">DRIVER ACKNOWLEDGEMENT</p>
                   <p className="mt-1 text-xs leading-5">{signText}</p>
                 </div>
-                <SignaturePad label="Driver signature" value={driverSig} onChange={setDriverSig} />
+                <InvalidGroup error={err("driverSig")} className="rounded-lg">
+                  <SignaturePad required label="Driver signature" value={driverSig} onChange={setDriverSig} />
+                </InvalidGroup>
                 <label className="flex cursor-pointer items-start gap-3 rounded-lg border p-3 text-sm">
                   <input type="checkbox" checked={esign} onChange={(e) => setEsign(e.target.checked)} className="mt-0.5 h-5 w-5" />
                   <span>
                     <b>eSign:</b> let the driver review and sign remotely instead. A share link is created when you save{driverSig ? " (the on-screen signature above is kept too)" : ""}.
                   </span>
                 </label>
-                <SignaturePad label="Staff signature" value={staffSig} onChange={setStaffSig} />
+                <InvalidGroup error={err("staffSig")} className="rounded-lg">
+                  <SignaturePad required label="Staff signature" value={staffSig} onChange={setStaffSig} />
+                </InvalidGroup>
               </div>
             )}
             {saved && (
@@ -1213,7 +1269,7 @@ function WizardInner({ mode, presetId, presetDriver, onReset }: { mode: Mode; pr
           </div>
         </div>
       )}
-      {error && <p role="alert" className="mt-3 rounded-lg bg-danger-soft px-4 py-3 text-sm text-danger-ink">{error}</p>}
+      {(liveError || error) && <p role="alert" data-testid="form-error" className="mt-3 rounded-lg bg-danger-soft px-4 py-3 text-sm text-danger-ink">{liveError || error}</p>}
       <div className="fixed inset-x-0 bottom-0 z-30 border-t bg-white/95 px-4 py-2.5 backdrop-blur sm:px-6 lg:left-[248px] lg:px-8">
         <div className="mx-auto flex max-w-[1400px] flex-wrap items-center justify-between gap-2">
           {step > 1 && !saved ? (
@@ -1224,16 +1280,19 @@ function WizardInner({ mode, presetId, presetDriver, onReset }: { mode: Mode; pr
           ) : (
             <span />
           )}
-          {step === 3 && (
+          {showErr && fieldCount > 0 ? (
+            <span className="min-w-0 flex-1 text-center"><InvalidSummary count={fieldCount} /></span>
+          ) : null}
+          {!(showErr && fieldCount > 0) && step === 3 && (
             <span data-testid="step-summary" className="min-w-0 flex-1 text-center text-xs font-semibold text-secondary">{readingsDone} of {readingsTotal} readings entered{illegalTires.length + lowItems.length > 0 ? ` · ${illegalTires.length + lowItems.length} below safe threshold` : ""}</span>
           )}
-          {step === 4 && (
+          {!(showErr && fieldCount > 0) && step === 4 && (
             <span data-testid="step-summary" className="min-w-0 flex-1 text-center text-xs font-semibold text-secondary">
               {ck.issues} issue{ck.issues === 1 ? "" : "s"} · {ck.photosDone}/{ck.photosTotal} photos{videoRule !== "off" ? ` · video ${video ? "✓" : videoRule === "required" ? "needed" : "—"}` : ""}
             </span>
           )}
           {step < 5 ? (
-            <button onClick={next} disabled={(step === 3 && readingsDone < readingsTotal) || (step === 4 && blocked4)} className={`${btn} bg-navy text-white disabled:cursor-not-allowed disabled:opacity-50`}>
+            <button onClick={next} aria-disabled={(step === 3 && readingsDone < readingsTotal) || (step === 4 && blocked4) || undefined} className={`${btn} bg-navy text-white aria-disabled:opacity-60`}>
               Next
               <ChevronRight size={16} />
             </button>

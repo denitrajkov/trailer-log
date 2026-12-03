@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import { Field, InvalidSummary, MSG, useAttempt } from "@/components/field";
 import { X } from "lucide-react";
 import type { Trailer } from "@/lib/data/types";
 import { getSession } from "@/lib/data/session";
@@ -50,22 +51,27 @@ export function TrailerForm({
       })),
     },
   );
-  const [error, setError] = useState("");
+  const { attempted, attempt } = useAttempt();
   const [askHigh, setAskHigh] = useState(false);
   const [confirmedHigh, setConfirmedHigh] = useState<string[]>([]);
   const update = (k: string, val: unknown) =>
     setV({ ...v, [k]: val } as Trailer);
+  /** Field errors derived from the values: shown only after the first Save attempt, and cleared as soon as a field is correct. */
+  const E: Record<string, string> = {};
+  if (!v.unit.trim()) E.unit = "Unit number is required";
+  else if (data.trailers().some((t) => t.id !== v.id && t.unit.toLowerCase() === v.unit.trim().toLowerCase())) E.unit = "That unit number already exists";
+  if (v.vin.length !== 17) E.vin = "Enter a 17-character VIN";
+  if (!v.plate.trim()) E.plate = "Plate is required";
+  v.tires.forEach((t) => {
+    if (treadProblem(t.tread) === "range") E[`tread:${t.position}`] = `0 to ${TREAD.max}/32`;
+    if (!t.brand.trim()) E[`brand:${t.position}`] = "Brand is required";
+    if (!t.size.trim()) E[`size:${t.position}`] = "Size is required";
+  });
+  const err = (k: string) => (attempted ? E[k] : undefined);
   const save = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!v.unit.trim()) return setError("Unit number is required.");
-    if (v.vin.length !== 17)
-      return setError("VIN must be exactly 17 characters.");
-    if (!v.plate.trim()) return setError("Plate is required.");
-    const dup = data.trailers().find((t) => t.id !== v.id && t.unit.toLowerCase() === v.unit.trim().toLowerCase());
-    if (dup) return setError("That unit number already exists.");
-    const bad = v.tires.find((t) => treadProblem(t.tread) === "range");
-    if (bad) return setError(`Tread at ${bad.position} must be between 0 and ${TREAD.max}/32.`);
-    if (!v.tires.every((t) => t.brand.trim() && t.size.trim())) return setError("Every tire needs a brand and a size.");
+    attempt(Object.keys(E).length > 0);
+    if (Object.keys(E).length) return;
     if (highTires(v.tires).some((t) => !confirmedHigh.includes(highKey(t)))) return setAskHigh(true);
     finish();
   };
@@ -112,8 +118,7 @@ export function TrailerForm({
             ["length", "Length (ft)"],
             ["registrationExpiry", "Registration expiry"],
           ].map(([k, label]) => (
-            <label key={k} className="text-sm font-medium">
-              {label}
+            <Field key={k} label={label} required={k === "unit" || k === "vin" || k === "plate"} error={err(k)}>
               <input
                 type={k === "year" || k === "length" ? "number" : "text"}
                 value={
@@ -129,7 +134,7 @@ export function TrailerForm({
                 }
                 className="mt-1 h-10 w-full rounded-lg border px-3 font-normal outline-none focus:border-info"
               />
-            </label>
+            </Field>
           ))}
           <label className="text-sm font-medium">
             Plate state
@@ -194,6 +199,7 @@ export function TrailerForm({
                         tires[i] = { ...t, brand: e.target.value };
                         update("tires", tires);
                       }}
+                      aria-invalid={err(`brand:${t.position}`) ? true : undefined}
                       className="h-9 rounded border px-2 text-xs"
                     />
                     <input
@@ -204,6 +210,7 @@ export function TrailerForm({
                         tires[i] = { ...t, size: e.target.value };
                         update("tires", tires);
                       }}
+                      aria-invalid={err(`size:${t.position}`) ? true : undefined}
                       className="h-9 rounded border px-2 text-xs"
                     />
                     <input
@@ -217,11 +224,13 @@ export function TrailerForm({
                         tires[i] = { ...t, tread: Number(e.target.value) };
                         update("tires", tires);
                       }}
+                      aria-invalid={err(`tread:${t.position}`) ? true : undefined}
                       className="h-9 rounded border px-2 text-xs"
                     />
                   </div>
                   {swapped && <p className="ml-[52px] mt-0.5 text-[11px] font-semibold text-rep-ink">Will be recorded as a tire replacement at {t.position}.</p>}
-                  <TreadWarning value={t.tread} className="ml-[52px]" />
+                  {(err(`brand:${t.position}`) || err(`size:${t.position}`) || err(`tread:${t.position}`)) && <p className={`${MSG} ml-[52px]`}>{err(`brand:${t.position}`) ?? err(`size:${t.position}`) ?? `Tread must be ${err(`tread:${t.position}`)}`}</p>}
+                  {!err(`tread:${t.position}`) && <TreadWarning value={t.tread} className="ml-[52px]" />}
                 </div>
               );
             })}
@@ -276,12 +285,8 @@ export function TrailerForm({
             </div>
           )}
         </div>
-        {error && (
-          <p className="mx-6 mb-2 rounded-lg bg-danger-soft px-3 py-2 text-sm text-danger-ink">
-            {error}
-          </p>
-        )}
-        <div className="flex justify-end gap-3 border-t px-6 py-4">
+        <div className="flex items-center justify-end gap-3 border-t px-6 py-4">
+          {attempted && Object.keys(E).length > 0 && <span className="mr-auto"><InvalidSummary count={Object.keys(E).length} /></span>}
           <button
             type="button"
             onClick={onClose}

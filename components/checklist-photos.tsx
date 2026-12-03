@@ -7,6 +7,7 @@ import { compressImage } from "@/lib/image";
 import { toast } from "@/lib/data/actions";
 import { ConfirmDialog } from "@/components/confirm";
 import { fmtDay, KNOWN_LABEL, SEVERITY_HELP } from "@/lib/issues";
+import { MSG, Req } from "@/components/field";
 
 export type Photo = { angle: string; src: string };
 
@@ -45,6 +46,8 @@ export function checklistStatus(items: ChecklistItem[], checklist: Record<string
     issues,
     photosDone: requiredAngles.length - missingPhotos.length,
     photosTotal: requiredAngles.length,
+    /** number of separate things still missing (one per answer / note / payer / amount / photo) */
+    fieldCount: unanswered.length + missingNotes.length + missingPayer.length + missingAmount.length + missingPhotos.length,
     complete: !problems.length,
     problems,
   };
@@ -68,7 +71,10 @@ export function ChecklistPhotosStep({
   defaultSeverity = () => "Minor",
   payments = false,
   knownAtCheckout = [],
+  showErrors = false,
 }: {
+  /** the user tried to continue: show what is still missing in red */
+  showErrors?: boolean;
   items: ChecklistItem[];
   checklist: Record<string, ChecklistAnswer>;
   onChecklist: (next: Record<string, ChecklistAnswer>) => void;
@@ -206,7 +212,7 @@ export function ChecklistPhotosStep({
       <div className="min-w-0">
       {/* ---------- checklist ---------- */}
       <div className="flex items-center justify-between gap-2">
-        <h2 className="text-xl font-semibold">Checklist</h2>
+        <h2 className="text-xl font-semibold">Checklist<Req /></h2>
         <button
           onClick={() => toggle(items)}
           data-testid="mark-all-toggle"
@@ -250,7 +256,7 @@ export function ChecklistPhotosStep({
                         {kn ? (
                           <span data-testid={`known-${it.label}`} className="shrink-0 rounded-full border border-warn-line bg-warn-soft px-3 py-1 text-xs font-semibold text-warn-ink">{KNOWN_LABEL}</span>
                         ) : isSegmented(it) ? (
-                          <div role="group" aria-label={it.label} className="inline-flex shrink-0 overflow-hidden rounded-lg border">
+                          <div role="group" aria-label={it.label} data-invalid={showErrors && !a ? "true" : undefined} aria-describedby={showErrors && !a ? `ans-${it.id}` : undefined} className="inline-flex shrink-0 overflow-hidden rounded-lg border">
                             {it.options.map((o) => (
                               <button
                                 key={o.label}
@@ -265,6 +271,8 @@ export function ChecklistPhotosStep({
                         ) : (
                           <select
                             aria-label={it.label}
+                            aria-invalid={showErrors && !a ? true : undefined}
+                            aria-describedby={showErrors && !a ? `ans-${it.id}` : undefined}
                             value={a?.value ?? ""}
                             onChange={(e) => {
                               const o = it.options.find((x) => x.label === e.target.value);
@@ -279,6 +287,7 @@ export function ChecklistPhotosStep({
                           </select>
                         )}
                       </div>
+                      {showErrors && !a && <p id={`ans-${it.id}`} className={`${MSG} -mt-1 mb-2 text-right`}>Select an answer for {it.label}</p>}
                       {kn && (
                         <div className="mb-2 rounded-lg border border-warn-line bg-warn-soft/60 p-2.5 text-sm">
                           <p className="font-medium text-warn-ink">{kn.note}</p>
@@ -320,10 +329,13 @@ export function ChecklistPhotosStep({
                             placeholder="What is wrong? (required)"
                             value={a.note}
                             onChange={(e) => setNote(it, e.target.value)}
-                            className={`h-10 w-full rounded border bg-white px-2 text-sm ${a.note.trim() ? "" : "border-danger-solid"}`}
+                            aria-invalid={showErrors && !a.note.trim() ? true : undefined}
+                            aria-describedby={showErrors && !a.note.trim() ? `note-${it.id}` : undefined}
+                            className="h-10 w-full rounded border bg-white px-2 text-sm"
                           />
+                          {showErrors && !a.note.trim() && <p id={`note-${it.id}`} className={MSG}>Describe what is wrong</p>}
                           {payments && (
-                            <div role="group" aria-label={`${it.label} who pays`} className="mt-2 flex flex-wrap items-center gap-2">
+                            <div role="group" aria-label={`${it.label} who pays`} data-invalid={showErrors && !a.payer ? "true" : undefined} className="mt-2 flex flex-wrap items-center gap-2">
                               <span className="text-xs font-semibold text-secondary">Who pays?</span>
                               {(
                                 [
@@ -343,7 +355,7 @@ export function ChecklistPhotosStep({
                                 </button>
                               ))}
                               {a.payer === "driver" && (
-                                <input type="number" min="0" step="0.01" inputMode="decimal" aria-label={`${it.label} driver charge`} placeholder="$ amount (required)" value={a.payAmount ?? ""} onChange={(e) => setPay(it, { payAmount: e.target.value === "" ? undefined : Number(e.target.value) })} className={`h-8 w-36 rounded border bg-white px-2 text-xs ${(a.payAmount ?? 0) > 0 ? "" : "border-danger-solid"}`} />
+                                <input type="number" min="0" step="0.01" inputMode="decimal" aria-label={`${it.label} driver charge`} placeholder="$ amount (required)" value={a.payAmount ?? ""} onChange={(e) => setPay(it, { payAmount: e.target.value === "" ? undefined : Number(e.target.value) })} aria-invalid={showErrors && !((a.payAmount ?? 0) > 0) ? true : undefined} className="h-8 w-36 rounded border bg-white px-2 text-xs" />
                               )}
                               {a.payer === "company" && (
                                 <select aria-label={`${it.label} company reason`} value={a.payReason ?? ""} onChange={(e) => setPay(it, { payReason: e.target.value })} className="h-8 rounded border bg-white px-2 text-xs">
@@ -388,7 +400,7 @@ export function ChecklistPhotosStep({
       {/* ---------- required photos ---------- */}
       <aside aria-label="Photos" className="mt-5 min-w-0 lg:sticky lg:top-24 lg:mt-0">
       <div className="flex items-center justify-between">
-        <h2 className="text-xl font-semibold">Photos</h2>
+        <h2 className="text-xl font-semibold">Photos<Req /></h2>
         <span data-testid="photo-progress" className={`text-sm font-semibold ${status.missingPhotos.length ? "text-secondary" : "text-ok-ink"}`}>
           {status.photosDone} of {status.photosTotal} required photos
         </span>
@@ -407,7 +419,7 @@ export function ChecklistPhotosStep({
               <span className="absolute inset-x-0 bottom-0 truncate bg-white/90 px-1 py-0.5 text-center text-[10px] font-medium">{a}</span>
             </button>
           ) : (
-            <label key={a} className="flex aspect-square cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border-2 border-dashed bg-panel p-1 text-center text-muted hover:bg-accent-soft">
+            <label key={a} data-tile data-invalid={showErrors ? "true" : undefined} tabIndex={showErrors ? -1 : undefined} className="flex aspect-square cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border-2 border-dashed bg-panel p-1 text-center text-muted hover:bg-accent-soft">
               <Camera size={20} />
               <span className="text-[11px] font-medium leading-tight">{a}</span>
               <input type="file" accept="image/*" capture="environment" aria-label={`Photo ${a}`} onChange={(e) => addPhoto(a, e)} className="hidden" />
@@ -427,6 +439,7 @@ export function ChecklistPhotosStep({
           <input type="file" accept="image/*" capture="environment" aria-label="Extra photo" onChange={addExtra} className="hidden" />
         </label>
       </div>
+      {showErrors && status.missingPhotos.length > 0 && <p className={MSG} data-testid="photos-missing">{status.missingPhotos.length} required photo{status.missingPhotos.length === 1 ? "" : "s"} missing: {status.missingPhotos.join(", ")}</p>}
       <input value={caption} onChange={(e) => setCaption(e.target.value)} aria-label="Extra photo caption" placeholder="Caption for the next extra photo (optional), e.g. dent on left rear corner" className="mt-2 h-10 w-full rounded-lg border px-3 text-sm" />
       </aside>
 

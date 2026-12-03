@@ -1,4 +1,5 @@
 "use client";
+import { ErrorText, Field, InvalidSummary, useAttempt } from "@/components/field";
 import { Shell } from "@/components/shell";
 import { useState } from "react";
 import { data, write } from "@/lib/data/storage";
@@ -69,7 +70,29 @@ export default function SettingsPage() {
   const set = <K extends keyof DemoSettings>(k: K, v: DemoSettings[K]) => setSettings((s) => ({ ...s, [k]: v }));
   const num = (k: keyof DemoSettings) => (e: React.ChangeEvent<HTMLInputElement>) => set(k, Number(e.target.value) as never);
 
+  /** Field errors derived from the values: shown after the first Save click, cleared as soon as the value is right. */
+  const { attempted, attempt } = useAttempt();
+  const E: Record<string, string> = {};
+  if (!settings.companyName.trim()) E.companyName = "Company name is required";
+  if (!(settings.weeklyRent >= 0)) E.weeklyRent = "Enter the weekly rent (0 or more)";
+  if (FEATURES.wearCharges && !(settings.tireRate >= 0)) E.tireRate = "Enter the tire rate (0 or more)";
+  if (FEATURES.wearCharges && !(settings.brakeRate >= 0)) E.brakeRate = "Enter the brake rate (0 or more)";
+  if (!(settings.greenThreshold >= 0 && settings.greenThreshold <= 20)) E.greenThreshold = "Enter 0 to 20";
+  else if (!(settings.greenThreshold > settings.amberThreshold)) E.greenThreshold = "Must be higher than amber";
+  if (!(settings.amberThreshold >= 0 && settings.amberThreshold <= 20)) E.amberThreshold = "Enter 0 to 20";
+  if (!(settings.brakeGreen >= 0 && settings.brakeGreen <= 8)) E.brakeGreen = "Enter 0 to 8";
+  else if (!(settings.brakeGreen > settings.brakeAmber)) E.brakeGreen = "Must be higher than amber";
+  if (!(settings.brakeAmber >= 0 && settings.brakeAmber <= 8)) E.brakeAmber = "Enter 0 to 8";
+  if (!settings.defaultTireBrand.trim()) E.defaultTireBrand = "Default tire brand is required";
+  if (!(settings.defaultTread >= 0 && settings.defaultTread <= 32)) E.defaultTread = "Enter 0 to 32";
+  if (!(settings.defaultBrakeLining >= 0 && settings.defaultBrakeLining <= 8)) E.defaultBrakeLining = "Enter 0 to 8";
+  if (!settings.agreementText.trim()) E.agreementText = "The agreement text cannot be empty";
+  if (!settings.agreementPendingText.trim()) E.agreementPendingText = "This text cannot be empty";
+  if (!settings.agreementChargesText.trim()) E.agreementChargesText = "This text cannot be empty";
+  const err = (k: string) => (attempted ? E[k] : undefined);
   const save = () => {
+    attempt(Object.keys(E).length > 0);
+    if (Object.keys(E).length) return;
     if (!settings.companyName.trim()) return toast("Company name is required", "error");
     if (!(settings.greenThreshold > settings.amberThreshold && settings.amberThreshold >= 0 && settings.greenThreshold <= 20)) return toast("Tire: green must be higher than amber, within 0 to 20", "error");
     if (!(settings.brakeGreen > settings.brakeAmber && settings.brakeAmber >= 0 && settings.brakeGreen <= 8)) return toast("Brake: green must be higher than amber (0 to 8)", "error");
@@ -109,10 +132,18 @@ export default function SettingsPage() {
     setName(u?.name ?? "");
     setEmail(u?.email ?? "");
     setRole(u?.role ?? "Dispatcher / Safety");
+    ua.reset();
   };
+  const ua = useAttempt();
+  const UE: Record<string, string> = {};
+  if (!name.trim()) UE.name = "Name is required";
+  if (!email.trim()) UE.email = "Email is required";
+  else if (!/^\S+@\S+\.\S+$/.test(email)) UE.email = "Enter a valid email address";
+  else if (users.some((x) => x.email.toLowerCase() === email.toLowerCase() && x.id !== (form || null)?.id)) UE.email = "That email is already in use";
+  const uerr = (k: string) => (ua.attempted ? UE[k] : undefined);
   const saveUser = () => {
-    if (!name.trim() || !/^\S+@\S+\.\S+$/.test(email)) return toast("Enter a valid name and email", "error");
-    if (users.some((x) => x.email.toLowerCase() === email.toLowerCase() && x.id !== (form || null)?.id)) return toast("That email is already in use", "error");
+    ua.attempt(Object.keys(UE).length > 0);
+    if (Object.keys(UE).length) return;
     if (form && form.role === "Admin" && role !== "Admin" && users.filter((x) => x.role === "Admin").length === 1) return toast("Keep at least one admin", "error");
     const u: DemoUser = form
       ? { ...form, name: name.trim(), email: email.trim(), role, initials: initialsOf(name) }
@@ -151,6 +182,7 @@ export default function SettingsPage() {
     <Shell>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-[28px] font-bold text-navy">Settings</h1>
+        {attempted && Object.keys(E).length > 0 && <InvalidSummary count={Object.keys(E).length} className="mr-2" />}
         <button onClick={save} className="rounded-lg bg-navy px-6 py-2.5 text-sm font-semibold text-white">
           Save settings
         </button>
@@ -159,10 +191,9 @@ export default function SettingsPage() {
         <section className={card}>
           <h2 className="text-lg font-semibold text-navy">Company profile (also used on invoices)</h2>
           <div className="mt-4 grid gap-3 sm:grid-cols-2">
-            <label className="text-sm font-medium">
-              Company name
+            <Field label="Company name" required error={err("companyName")}>
               <input value={settings.companyName} onChange={(e) => set("companyName", e.target.value)} className={field} />
-            </label>
+            </Field>
             <label className="text-sm font-medium">
               Location
               <input value={settings.location} onChange={(e) => set("location", e.target.value)} className={field} />
@@ -196,10 +227,9 @@ export default function SettingsPage() {
         <section className={card}>
           <h2 className="text-lg font-semibold text-navy">Default rental rates</h2>
           <div className="mt-4 grid gap-3 sm:grid-cols-2">
-            <label className="text-sm font-medium">
-              Weekly rent ($)
+            <Field label="Weekly rent ($)" required error={err("weeklyRent")}>
               <input type="number" min="0" step="0.01" value={settings.weeklyRent} onChange={num("weeklyRent")} className={field} />
-            </label>
+            </Field>
             <label className="text-sm font-medium">
               Rent rounding
               <select value={settings.rentRounding} onChange={(e) => set("rentRounding", e.target.value as DemoSettings["rentRounding"])} className={field}>
@@ -210,36 +240,30 @@ export default function SettingsPage() {
             </label>
             {FEATURES.wearCharges && (
               <>
-                <label className="text-sm font-medium">
-                  Charge per 1/32 tire wear ($)
+                <Field label="Charge per 1/32 tire wear ($)" required error={err("tireRate")}>
                   <input type="number" min="0" step="0.01" value={settings.tireRate} onChange={num("tireRate")} className={field} />
-                </label>
-                <label className="text-sm font-medium">
-                  Charge per 1/8 brake wear ($)
+                </Field>
+                <Field label="Charge per 1/8 brake wear ($)" required error={err("brakeRate")}>
                   <input type="number" min="0" step="0.01" value={settings.brakeRate} onChange={num("brakeRate")} className={field} />
-                </label>
+                </Field>
               </>
             )}
           </div>
           <p className="mt-2 text-xs text-muted">Used as the default on every new check-out; staff can edit it per rental.</p>
           <h2 className="mt-6 font-semibold">Wear thresholds</h2>
           <div className="mt-3 grid gap-3 sm:grid-cols-2">
-            <label className="text-sm font-medium">
-              Tire green ≥ (/32)
+            <Field label="Tire green ≥ (/32)" required error={err("greenThreshold")}>
               <input type="number" min="0" max="20" value={settings.greenThreshold} onChange={num("greenThreshold")} className={field} />
-            </label>
-            <label className="text-sm font-medium">
-              Tire amber ≥ (/32)
+            </Field>
+            <Field label="Tire amber ≥ (/32)" required error={err("amberThreshold")}>
               <input type="number" min="0" max="20" value={settings.amberThreshold} onChange={num("amberThreshold")} className={field} />
-            </label>
-            <label className="text-sm font-medium">
-              Brake green ≥ (/8)
+            </Field>
+            <Field label="Brake green ≥ (/8)" required error={err("brakeGreen")}>
               <input type="number" min="0" max="8" value={settings.brakeGreen} onChange={num("brakeGreen")} className={field} />
-            </label>
-            <label className="text-sm font-medium">
-              Brake amber ≥ (/8)
+            </Field>
+            <Field label="Brake amber ≥ (/8)" required error={err("brakeAmber")}>
               <input type="number" min="0" max="8" value={settings.brakeAmber} onChange={num("brakeAmber")} className={field} />
-            </label>
+            </Field>
           </div>
         </section>
         <section className={card}>
@@ -271,9 +295,9 @@ export default function SettingsPage() {
           <h2 className="text-lg font-semibold text-navy">Default tires &amp; brakes for new trailers</h2>
           <p className="mt-1 text-sm text-muted">Pre-filled in the Add trailer form (all 8 tires and all 4 brakes). Each value can still be changed per trailer.</p>
           <div className="mt-3 grid gap-4 sm:grid-cols-3">
-            <label className="text-sm font-medium">Default tire brand<input value={settings.defaultTireBrand} onChange={(e) => set("defaultTireBrand", e.target.value)} className={field} /></label>
-            <label className="text-sm font-medium">Default tread (/32)<input type="number" min={0} max={32} value={settings.defaultTread} onChange={num("defaultTread")} className={field} /></label>
-            <label className="text-sm font-medium">Default brake lining (/8)<input type="number" min={0} max={8} value={settings.defaultBrakeLining} onChange={num("defaultBrakeLining")} className={field} /></label>
+            <Field label="Default tire brand" required error={err("defaultTireBrand")}><input value={settings.defaultTireBrand} onChange={(e) => set("defaultTireBrand", e.target.value)} className={field} /></Field>
+            <Field label="Default tread (/32)" required error={err("defaultTread")}><input type="number" min={0} max={32} value={settings.defaultTread} onChange={num("defaultTread")} className={field} /></Field>
+            <Field label="Default brake lining (/8)" required error={err("defaultBrakeLining")}><input type="number" min={0} max={8} value={settings.defaultBrakeLining} onChange={num("defaultBrakeLining")} className={field} /></Field>
           </div>
         </section>
         <StringList title="Required photo angles" items={settings.photoAngles} onChange={(v) => set("photoAngles", v)} placeholder="Add an angle, e.g. Landing gear" />
@@ -284,18 +308,21 @@ export default function SettingsPage() {
               Restore default
             </button>
           </div>
-          <textarea value={settings.agreementText} onChange={(e) => set("agreementText", e.target.value)} aria-label="Agreement text" className="mt-3 min-h-40 w-full rounded-lg border p-3 text-sm" />
+          <textarea value={settings.agreementText} onChange={(e) => set("agreementText", e.target.value)} aria-label="Agreement text" aria-invalid={err("agreementText") ? true : undefined} aria-describedby={err("agreementText") ? "agreementText-msg" : undefined} className="mt-3 min-h-40 w-full rounded-lg border p-3 text-sm" />
+          <ErrorText id="agreementText-msg">{err("agreementText")}</ErrorText>
           <p className="mt-1 text-xs text-muted">Signed when the check-in has no damages (or only company-paid ones).</p>
           <div className="mt-6 flex items-center justify-between">
             <h3 className="font-semibold text-navy">Signature text: damages, decide later</h3>
             <button onClick={() => set("agreementPendingText", DEFAULT_PENDING_TEXT)} className="text-xs text-link underline">Restore default</button>
           </div>
-          <textarea value={settings.agreementPendingText} onChange={(e) => set("agreementPendingText", e.target.value)} aria-label="Pending damages text" className="mt-2 min-h-24 w-full rounded-lg border p-3 text-sm" />
+          <textarea value={settings.agreementPendingText} onChange={(e) => set("agreementPendingText", e.target.value)} aria-label="Pending damages text" aria-invalid={err("agreementPendingText") ? true : undefined} aria-describedby={err("agreementPendingText") ? "pending-msg" : undefined} className="mt-2 min-h-24 w-full rounded-lg border p-3 text-sm" />
+          <ErrorText id="pending-msg">{err("agreementPendingText")}</ErrorText>
           <div className="mt-6 flex items-center justify-between">
             <h3 className="font-semibold text-navy">Signature text: driver charges</h3>
             <button onClick={() => set("agreementChargesText", DEFAULT_CHARGES_TEXT)} className="text-xs text-link underline">Restore default</button>
           </div>
-          <textarea value={settings.agreementChargesText} onChange={(e) => set("agreementChargesText", e.target.value)} aria-label="Driver charges text" className="mt-2 min-h-24 w-full rounded-lg border p-3 text-sm" />
+          <textarea value={settings.agreementChargesText} onChange={(e) => set("agreementChargesText", e.target.value)} aria-label="Driver charges text" aria-invalid={err("agreementChargesText") ? true : undefined} aria-describedby={err("agreementChargesText") ? "charges-msg" : undefined} className="mt-2 min-h-24 w-full rounded-lg border p-3 text-sm" />
+          <ErrorText id="charges-msg">{err("agreementChargesText")}</ErrorText>
           <p className="mt-1 text-xs text-muted">Use {"{total}"} where the total charge should appear. If both apply, both texts are shown with the damages named.</p>
         </section>
       </div>
@@ -408,14 +435,12 @@ export default function SettingsPage() {
         <div className="fixed inset-0 z-[70] grid place-items-center bg-navy/30 p-4">
           <div className="w-full max-w-md rounded-xl bg-white p-6">
             <h2 className="text-lg font-semibold">{form ? "Edit user" : "Add user"}</h2>
-            <label className="mt-4 block text-sm">
-              Name
+            <Field label="Name" required error={uerr("name")} className="mt-4">
               <input value={name} onChange={(e) => setName(e.target.value)} className={field} />
-            </label>
-            <label className="mt-3 block text-sm">
-              Email
+            </Field>
+            <Field label="Email" required error={uerr("email")} className="mt-3">
               <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} className={field} />
-            </label>
+            </Field>
             <label className="mt-3 block text-sm">
               Role
               <select value={role} onChange={(e) => setRole(e.target.value as UserRole)} className={field}>

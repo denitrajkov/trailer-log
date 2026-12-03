@@ -1,4 +1,5 @@
 "use client";
+import { Field, InvalidSummary, useAttempt } from "@/components/field";
 import { Shell } from "@/components/shell";
 import { useState } from "react";
 import { data, write } from "@/lib/data/storage";
@@ -31,14 +32,21 @@ export default function DriversPage() {
   const rental = (id: string) => data.openRental(id);
   const rentStatus = (d: Driver) => (rental(d.id) ? "On rent" : d.status === "Off duty" ? "Off duty" : "Available");
 
+  const att = useAttempt();
+  const DE: Record<string, string> = {};
+  if (!name.trim()) DE.name = "Full name is required";
+  if (!phone.trim()) DE.phone = "Phone number is required";
+  const derr = (k: string) => (att.attempted ? DE[k] : undefined);
   const openForm = (d: Driver | null) => {
+    att.reset();
     setForm(d);
     setName(d?.name ?? "");
     setPhone(d?.phone ?? "");
     setStatus(d?.status ?? "Active");
   };
   const save = () => {
-    if (!name.trim() || !phone.trim()) return toast("Name and phone number are required", "error");
+    att.attempt(Object.keys(DE).length > 0);
+    if (Object.keys(DE).length) return;
     const d: Driver = form
       ? { ...form, name: name.trim(), phone: phone.trim(), status, initials: initialsOf(name) }
       : { company_id: getSession().company_id, id: newId("d"), name: name.trim(), phone: phone.trim(), status, initials: initialsOf(name) };
@@ -211,14 +219,12 @@ export default function DriversPage() {
         <div className="fixed inset-0 z-[70] grid place-items-center bg-navy/30 p-4">
           <div className="w-full max-w-md rounded-xl bg-white p-6">
             <h2 className="text-lg font-semibold">{form ? "Edit driver" : "Add driver"}</h2>
-            <label className="mt-4 block text-sm font-medium">
-              Full name
+            <Field label="Full name" required error={derr("name")} className="mt-4">
               <input value={name} onChange={(e) => setName(e.target.value)} className={field} />
-            </label>
-            <label className="mt-3 block text-sm font-medium">
-              Phone
+            </Field>
+            <Field label="Phone" required error={derr("phone")} className="mt-3">
               <input value={phone} onChange={(e) => setPhone(e.target.value)} className={field} />
-            </label>
+            </Field>
             <label className="mt-3 block text-sm font-medium">
               Status
               <select value={status} onChange={(e) => setStatus(e.target.value as Driver["status"])} className={field}>
@@ -226,7 +232,8 @@ export default function DriversPage() {
                 <option>Off duty</option>
               </select>
             </label>
-            <div className="mt-6 flex justify-end gap-3">
+            <div className="mt-6 flex items-center justify-end gap-3">
+              {att.attempted && Object.keys(DE).length > 0 && <span className="mr-auto"><InvalidSummary count={Object.keys(DE).length} /></span>}
               <button onClick={() => setForm(false)} className="rounded-lg border px-4 py-2 text-sm">
                 Cancel
               </button>

@@ -1,8 +1,9 @@
 "use client";
+import { Req } from "./field";
 import { useEffect, useRef } from "react";
 
 /** On-screen signature canvas. Calls onChange with a PNG data URL (or "" when cleared). */
-export function SignaturePad({ label, value, onChange }: { label: string; value: string; onChange: (dataUrl: string) => void }) {
+export function SignaturePad({ label, value, onChange, required }: { label: string; value: string; onChange: (dataUrl: string) => void; required?: boolean }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const drawing = useRef(false);
 
@@ -56,7 +57,7 @@ export function SignaturePad({ label, value, onChange }: { label: string; value:
   return (
     <div>
       <div className="mb-2 flex justify-between">
-        <p className="text-sm font-semibold">{label}</p>
+        <p className="text-sm font-semibold">{label}{required && <Req />}</p>
         <button type="button" onClick={clear} className="text-xs text-link">
           Clear
         </button>

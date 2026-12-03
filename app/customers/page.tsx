@@ -1,4 +1,5 @@
 "use client";
+import { Field, useAttempt } from "@/components/field";
 import { Shell } from "@/components/shell";
 import { useState } from "react";
 import { data, write } from "@/lib/data/storage";
@@ -30,11 +31,17 @@ export default function CustomersPage() {
   const openForm = (c: Customer | null) => {
     setForm(c);
     setDraft(c ? { name: c.name, contact: c.contact, phone: c.phone, email: c.email, address: c.address } : blank);
+    att.reset();
   };
+  const att = useAttempt();
+  const CE: Record<string, string> = {};
+  if (!draft.name.trim()) CE.name = "Customer name is required";
+  else if (customers.some((c) => c.name.toLowerCase() === draft.name.trim().toLowerCase() && c.id !== (form || null)?.id)) CE.name = "A customer with that name already exists";
+  if (draft.email && !/^\S+@\S+\.\S+$/.test(draft.email)) CE.email = "Enter a valid email address";
+  const cerr = (k: string) => (att.attempted ? CE[k] : undefined);
   const save = () => {
-    if (!draft.name.trim()) return toast("Customer name is required", "error");
-    if (draft.email && !/^\S+@\S+\.\S+$/.test(draft.email)) return toast("Enter a valid email", "error");
-    if (customers.some((c) => c.name.toLowerCase() === draft.name.trim().toLowerCase() && c.id !== (form || null)?.id)) return toast("A customer with that name already exists", "error");
+    att.attempt(Object.keys(CE).length > 0);
+    if (Object.keys(CE).length) return;
     const c: Customer = form ? { ...form, ...draft, name: draft.name.trim() } : { company_id: getSession().company_id, id: newId("c"), ...draft, name: draft.name.trim() };
     const next = form ? customers.map((x) => (x.id === c.id ? c : x)) : [c, ...customers];
     if (!write("customers", next)) return;
@@ -139,10 +146,9 @@ export default function CustomersPage() {
                 ["address", "Address"],
               ] as const
             ).map(([k, label]) => (
-              <label key={k} className="mt-3 block text-sm font-medium">
-                {label}
+              <Field key={k} label={label} required={k === "name"} error={cerr(k)} className="mt-3">
                 <input value={draft[k]} onChange={(e) => setDraft({ ...draft, [k]: e.target.value })} className={field} />
-              </label>
+              </Field>
             ))}
             <div className="mt-6 flex justify-end gap-3">
               <button onClick={() => setForm(false)} className="rounded-lg border px-4 py-2 text-sm">
