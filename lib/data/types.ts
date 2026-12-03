@@ -1,5 +1,8 @@
 export type TrailerStatus = "In Yard" | "Checked Out" | "Damaged";
 export type Severity = "Major" | "Minor";
+/** Who pays for a damage found at check-in. */
+export type Payer = "driver" | "company" | "later";
+export interface Responsibility { payer: Payer; /** driver: charge in $ */ amount?: number; /** company: optional reason */ reason?: string; by: string; at: string; driverId?: string; handoffId?: string; }
 export type TrailerType = "Dry Van" | "Reefer";
 export type UserRole = "Admin" | "Dispatcher / Safety" | "Driver";
 
@@ -29,7 +32,7 @@ export interface Customer { company_id: string; id: string; name: string; contac
 /** One entry in an issue's history timeline. */
 export interface IssueEvent {
   id: string; at: string; by: string;
-  kind: "reported" | "seen-again" | "released" | "severity" | "repaired" | "closed";
+  kind: "reported" | "seen-again" | "released" | "severity" | "decision" | "repaired" | "closed";
   text: string; photos?: string[]; handoffId?: string;
 }
 /** An open issue on a trailer: created from a checklist item marked "Issue" at Check-out or Check-in. */
@@ -40,6 +43,7 @@ export interface Issue {
   /** the handoff it came from, and who had the trailer at the time */
   handoffId: string; handoffType: "Check-out" | "Check-in"; driverId: string; driverName: string;
   status: "Open" | "Repaired" | "Closed";
+  /** who pays (decided at check-in or later) */ responsibility?: Responsibility;
   /** MAJOR = safety related (trailer becomes Damaged), MINOR = cosmetic */ severity: Severity;
   resolution?: { kind: "repaired" | "closed"; at: string; by: string; note: string; photos?: string[]; cost?: number; repairedBy?: string };
   history: IssueEvent[];
@@ -47,7 +51,8 @@ export interface Issue {
 /** Snapshot of an open issue that a trailer left the yard with (shown on the Check-out report / PDF). */
 export interface KnownIssue { id: string; severity: Severity; item: string; note: string; reportedAt: string; }
 
-export interface ChecklistAnswer { ok: boolean; note: string; /** chosen option label */ value?: string; /** Check-out: an already open issue the new driver is not blamed for. */ known?: boolean; issueId?: string; /** set when the item is marked Issue */ severity?: Severity; }
+export interface ChecklistAnswer { ok: boolean; note: string; /** chosen option label */ value?: string; /** Check-out: an already open issue the new driver is not blamed for. */ known?: boolean; issueId?: string; /** set when the item is marked Issue */ severity?: Severity;
+  /** Check-in: who pays for this damage, the driver charge ($) and the company reason */ payer?: Payer; payAmount?: number; payReason?: string; }
 export interface RentalInfo {
   customerId: string; customerName: string; dateOfRent: string; driverName: string; driverTruck: string;
   unit: string; vin: string; year: number; make: string; plate: string; plateState: string;

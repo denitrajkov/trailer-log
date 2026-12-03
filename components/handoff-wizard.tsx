@@ -17,6 +17,8 @@ import { computeCharges, rentalDays } from "@/lib/charges";
 import { downloadHandoffPdf, downloadInvoicePdf } from "@/lib/pdf";
 import { issueLine, KNOWN_LABEL, openMajor, openMinor, syncIssuesFromHandoff, toKnown } from "@/lib/issues";
 import { itemSeverity } from "@/lib/data/defaults";
+import { damageRows, driverTotal, payerLabel, signatureText, withDamageCharges } from "@/lib/agreement";
+import { SeverityPill } from "./severity-pill";
 import { MinorBadge } from "./severity-pill";
 import { FixDamageDialog } from "./fix-damage-dialog";
 import { getPosition } from "@/lib/geo";
@@ -223,7 +225,10 @@ function WizardInner({ mode, presetId, onReset }: { mode: Mode; presetId: string
     setTagNote("");
   };
 
-  const ck = checklistStatus(settings.checklist, checklist, photos, requiredAngles);
+  const ck = checklistStatus(settings.checklist, checklist, photos, requiredAngles, isIn);
+  // damages found at this check-in with their "who pays" decision, and the exact text the driver signs
+  const rows = isIn ? damageRows(checklist) : [];
+  const signText = signatureText(settings, rows);
   const issues = checklistIssues(checklist);
   const damageReported = damageTags.length > 0 || issues.length > 0;
   const outTire = (pos: string) => previous?.tires?.find((t) => t.position === pos)?.tread;
@@ -322,7 +327,7 @@ function WizardInner({ mode, presetId, onReset }: { mode: Mode; presetId: string
   };
   const chargesPreview =
     isIn && previous?.rental
-      ? computeCharges({ outDate: previous.date, inDate: new Date(when || nowMs()).toISOString(), rental: previous.rental, outTires: previous.tires, inTires: tires, outBrakes: previous.brakes, inBrakes: brakes, rounding: settings.rentRounding })
+      ? withDamageCharges(computeCharges({ outDate: previous.date, inDate: new Date(when || nowMs()).toISOString(), rental: previous.rental, outTires: previous.tires, inTires: tires, outBrakes: previous.brakes, inBrakes: brakes, rounding: settings.rentRounding }), rows)
       : undefined;
 
   const save = async () => {
@@ -371,7 +376,8 @@ function WizardInner({ mode, presetId, onReset }: { mode: Mode; presetId: string
       driverId: effDriverId,
       type: mode,
       date: new Date(when).toISOString(),
-      status: damageReported ? "Pending review" : "Completed",
+      // Check-in: only a postponed "who pays" decision needs a review; everything else is Completed
+      status: isIn && rows.some((r) => r.payer === "later") ? "Pending review" : "Completed",
       state: isIn ? "Closed" : "Open",
       linkedId: isIn ? previous?.id : undefined,
       department: effDepartment,
@@ -389,7 +395,7 @@ function WizardInner({ mode, presetId, onReset }: { mode: Mode; presetId: string
       videos,
       damageTags,
       agreed,
-      agreementText: settings.agreementText,
+      agreementText: signText,
       signature: driverSig || undefined,
       staffSignature: staffSig,
       createdBy: session.name,
@@ -846,7 +852,7 @@ function WizardInner({ mode, presetId, onReset }: { mode: Mode; presetId: string
         )}
         {step === 4 && (
           <div>
-            <ChecklistPhotosStep items={settings.checklist} checklist={checklist} onChecklist={setChecklist} photos={photos} onPhotos={setPhotos} requiredAngles={requiredAngles} trailerType={trailer?.type} known={Object.fromEntries(knownOpen.map((i) => [i.item, i]))} defaultSeverity={(label) => itemSeverity(settings.checklist, label)} />
+            <ChecklistPhotosStep items={settings.checklist} checklist={checklist} onChecklist={setChecklist} photos={photos} onPhotos={setPhotos} requiredAngles={requiredAngles} trailerType={trailer?.type} payments={isIn} knownAtCheckout={previous?.knownIssues?.map((k) => k.item) ?? []} known={Object.fromEntries(knownOpen.map((i) => [i.item, i]))} defaultSeverity={(label) => itemSeverity(settings.checklist, label)} />
 
             {isIn && (
               <div className="mt-4" data-testid="comparison">
@@ -909,7 +915,7 @@ function WizardInner({ mode, presetId, onReset }: { mode: Mode; presetId: string
             </details>
             <div className="rounded-lg border bg-panel p-4">
               <p className="text-xs font-semibold tracking-wide text-muted">AGREEMENT</p>
-              <p className="mt-2 text-sm leading-6">{settings.agreementText}</p>
+              <p data-testid="agreement-text" className="mt-2 text-sm leading-6">{signText}</p>
               <label className="mt-3 flex cursor-pointer items-center gap-3 text-sm font-semibold">
                 <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} className="h-5 w-5" />
                 Agree
@@ -945,6 +951,24 @@ function WizardInner({ mode, presetId, onReset }: { mode: Mode; presetId: string
                 <b>Rental:</b> {customerId === "__new" ? newCustomer : chosenCustomer?.name} · {money(Number(weeklyRent))}/week{FEATURES.wearCharges ? ` · ${money(Number(tireRate))} per 1/32 tire · ${money(Number(brakeRate))} per 1/8 brake` : ""}
               </p>
             )}
+            {isIn && rows.length > 0 && (
+              <div data-testid="damage-summary" className="mt-4 rounded-lg border border-danger-line bg-danger-soft/40 p-4 text-sm">
+                <h3 className="font-semibold text-danger-ink">Damages and who pays</h3>
+                <ul className="mt-2 space-y-1.5">
+                  {rows.map((r) => (
+                    <li key={r.item} className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="flex items-center gap-2">
+                        <SeverityPill severity={r.severity} />
+                        <b>{r.item}</b>
+                        <span className="text-muted">{r.note}</span>
+                      </span>
+                      <span className="font-semibold">{payerLabel(r)}</span>
+                    </li>
+                  ))}
+                </ul>
+                <p data-testid="total-driver-charges" className="mt-3 border-t border-danger-line pt-2 font-bold text-navy">Total driver charges: {money(driverTotal(rows))}</p>
+              </div>
+            )}
             {isIn && chargesPreview && (
               <div className="mt-4">
                 <h3 className="mb-2 font-semibold">Charges summary (preview)</h3>
@@ -978,6 +1002,10 @@ function WizardInner({ mode, presetId, onReset }: { mode: Mode; presetId: string
                     <p className="mt-2 font-medium">By signing, the driver acknowledges the known minor damage{knownOpen.length === 1 ? "" : "s"} above and is not responsible for {knownOpen.length === 1 ? "it" : "them"}.</p>
                   </div>
                 )}
+                <div className="rounded-lg border bg-panel p-3" data-testid="sign-text">
+                  <p className="text-xs font-semibold tracking-wide text-muted">DRIVER ACKNOWLEDGEMENT</p>
+                  <p className="mt-1 text-xs leading-5">{signText}</p>
+                </div>
                 <SignaturePad label="Driver signature" value={driverSig} onChange={setDriverSig} />
                 <label className="flex cursor-pointer items-start gap-3 rounded-lg border p-3 text-sm">
                   <input type="checkbox" checked={esign} onChange={(e) => setEsign(e.target.checked)} className="mt-0.5 h-5 w-5" />
@@ -1003,7 +1031,7 @@ function WizardInner({ mode, presetId, onReset }: { mode: Mode; presetId: string
                     ))}
                   </p>
                 )}
-                {saved.status === "Pending review" && <p className="text-sm text-warn-ink">Issues were reported, so this handoff is marked Pending review.</p>}
+                {saved.status === "Pending review" && <p className="text-sm text-warn-ink">Who pays for some damages is still open, so this check-in is marked Pending review. Decide it on the check-in page.</p>}
                 {saved.esign && <p className="text-sm">eSign requested. Open the report and use the <b>eSign</b> button to copy the signing link.</p>}
               </div>
             )}

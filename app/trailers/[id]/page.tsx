@@ -123,6 +123,16 @@ function TrailerDetailBody() {
           <button onClick={() => setFixing(true)} className="rounded-lg bg-danger-solid px-4 py-2 text-sm font-semibold text-white">Fix damage</button>
         </div>
       )}
+      {handoffs.some((h) => h.status === "Pending review") && (
+        <div data-testid="pending-note" className="mb-6 rounded-xl border border-warn-line bg-warn-soft px-5 py-3 text-sm text-warn-ink">
+          {handoffs.filter((h) => h.status === "Pending review").map((h) => (
+            <p key={h.id}>
+              <b>Pending review:</b> who pays for the damages of check-in{" "}
+              <button onClick={() => router.push(`/handoffs/${h.id}`)} className="font-semibold underline">{h.id}</button> is not decided yet.
+            </p>
+          ))}
+        </div>
+      )}
       {openList.length > 0 && (
         <section data-testid="open-issues" className="mb-6 rounded-xl border border-danger-line bg-white p-5">
           <div className="flex flex-wrap items-center justify-between gap-2">

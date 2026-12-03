@@ -12,6 +12,7 @@ import { nowMs } from "@/lib/data/ids";
 import { compressImage } from "@/lib/image";
 import { money, fmtDateTime } from "@/lib/format";
 import { changeSeverity, daysOpen, fmtDay, issueStatusClass, resolveIssue, sevOf, statusLabel } from "@/lib/issues";
+import { payerLabel } from "@/lib/agreement";
 import { SeverityPill } from "@/components/severity-pill";
 import { findOpenStartInspection } from "@/lib/compare";
 import { HandoffComparison } from "@/components/handoff-comparison";
@@ -26,8 +27,8 @@ export default function IssuePage() {
   );
 }
 
-const kindIcon = { reported: TriangleAlert, "seen-again": TriangleAlert, released: ArrowLeftRight, severity: Wrench, repaired: CheckCircle2, closed: XCircle } as const;
-const kindTone = { reported: "text-danger-ink", "seen-again": "text-danger-ink", released: "text-info-ink", severity: "text-warn-ink", repaired: "text-ok-ink", closed: "text-secondary" } as const;
+const kindIcon = { reported: TriangleAlert, "seen-again": TriangleAlert, released: ArrowLeftRight, severity: Wrench, decision: CheckCircle2, repaired: CheckCircle2, closed: XCircle } as const;
+const kindTone = { reported: "text-danger-ink", "seen-again": "text-danger-ink", released: "text-info-ink", severity: "text-warn-ink", decision: "text-info-ink", repaired: "text-ok-ink", closed: "text-secondary" } as const;
 
 function IssueBody() {
   const router = useRouter();
@@ -171,6 +172,7 @@ function IssueBody() {
                   ["Reported by", issue.reportedBy],
                   ["Reported at", fmtDateTime(issue.reportedAt)],
                   ["Driver at the time", issue.driverName],
+                  ["Who pays", issue.responsibility ? payerLabel(issue.responsibility) : "—"],
                   ["Found at", origin ? `${issue.handoffType} ${issue.handoffId}` : issue.handoffId],
                 ] as const
               ).map(([k, v]) => (

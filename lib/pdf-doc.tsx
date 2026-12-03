@@ -10,6 +10,7 @@ import { fmtDuration, money } from "./format";
 import { lpLabel } from "./states";
 import { FEATURES } from "./features";
 import { decisionLabel } from "./review";
+import { damageRows, driverTotal, payerLabel } from "./agreement";
 
 Font.registerHyphenationCallback((w) => [w]);
 
@@ -376,9 +377,10 @@ export function ReportDocument({ d }: { d: ReportData }) {
               New damages
             </SectionTitle>
             <Table
-              cols={[{ label: "Item", flex: 1 }, { label: "Severity", width: 60 }, { label: "Description", flex: 4 }]}
-              rows={checklistIssues(h.checklist).map((i) => ({ bg: (i.severity ?? "Minor") === "Major" ? C.redSoft : C.amberSoft, cells: [{ text: i.item, bold: true, color: C.red }, { text: (i.severity ?? "Minor").toUpperCase(), bold: true, color: (i.severity ?? "Minor") === "Major" ? C.red : C.amberInk }, i.note || "-"] }))}
+              cols={isIn ? [{ label: "Item", flex: 1 }, { label: "Severity", width: 55 }, { label: "Description", flex: 3 }, { label: "Who pays", flex: 2 }] : [{ label: "Item", flex: 1 }, { label: "Severity", width: 60 }, { label: "Description", flex: 4 }]}
+              rows={damageRows(h.checklist).map((i) => ({ bg: i.severity === "Major" ? C.redSoft : C.amberSoft, cells: [{ text: i.item, bold: true, color: C.red }, { text: i.severity.toUpperCase(), bold: true, color: i.severity === "Major" ? C.red : C.amberInk }, i.note || "-", ...(isIn ? [{ text: payerLabel(i), bold: i.payer === "driver" }] : [])] }))}
             />
+            {isIn && <Text style={{ marginTop: 4, fontFamily: "Helvetica-Bold", fontSize: 10, color: C.navy }}>{t(`Total driver charges: ${money(driverTotal(damageRows(h.checklist)))}`)}</Text>}
           </View>
         )}
 

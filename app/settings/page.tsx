@@ -5,7 +5,7 @@ import { data, write } from "@/lib/data/storage";
 import type { DemoUser, UserRole } from "@/lib/data/types";
 import { getSettings, saveSettings, type DemoSettings } from "@/lib/data/settings";
 import { itemSeverity, type ChecklistItem } from "@/lib/data/defaults";
-import { DEFAULT_AGREEMENT, DEFAULT_CHECKLIST } from "@/lib/data/defaults";
+import { DEFAULT_AGREEMENT, DEFAULT_CHARGES_TEXT, DEFAULT_CHECKLIST, DEFAULT_PENDING_TEXT } from "@/lib/data/defaults";
 import { audit, toast } from "@/lib/data/actions";
 import { getSession, setSession } from "@/lib/data/session";
 import { initialsOf, newId } from "@/lib/data/ids";
@@ -77,7 +77,7 @@ export default function SettingsPage() {
     if (!settings.departments.includes(settings.defaultDepartment)) return toast("The default department must be in the list", "error");
     if ([settings.weeklyRent, ...(FEATURES.wearCharges ? [settings.tireRate, settings.brakeRate] : [])].some((n) => !(n >= 0))) return toast("Rental rates must be 0 or more", "error");
     if (settings.checklist.some((i) => !i.label.trim() || !i.options.length || i.options.some((o) => !o.label.trim()))) return toast("Every checklist item needs a name and at least one answer option", "error");
-    if (!settings.agreementText.trim()) return toast("The agreement text cannot be empty", "error");
+    if (!settings.agreementText.trim() || !settings.agreementPendingText.trim() || !settings.agreementChargesText.trim()) return toast("The agreement and signature texts cannot be empty", "error");
     if (saveSettings(settings)) {
       audit("Settings updated", "Company, rental rates, thresholds, checklist or agreement changed");
       toast("Settings saved");
@@ -263,6 +263,18 @@ export default function SettingsPage() {
             </button>
           </div>
           <textarea value={settings.agreementText} onChange={(e) => set("agreementText", e.target.value)} aria-label="Agreement text" className="mt-3 min-h-40 w-full rounded-lg border p-3 text-sm" />
+          <p className="mt-1 text-xs text-muted">Signed when the check-in has no damages (or only company-paid ones).</p>
+          <div className="mt-6 flex items-center justify-between">
+            <h3 className="font-semibold text-navy">Signature text: damages, decide later</h3>
+            <button onClick={() => set("agreementPendingText", DEFAULT_PENDING_TEXT)} className="text-xs text-link underline">Restore default</button>
+          </div>
+          <textarea value={settings.agreementPendingText} onChange={(e) => set("agreementPendingText", e.target.value)} aria-label="Pending damages text" className="mt-2 min-h-24 w-full rounded-lg border p-3 text-sm" />
+          <div className="mt-6 flex items-center justify-between">
+            <h3 className="font-semibold text-navy">Signature text: driver charges</h3>
+            <button onClick={() => set("agreementChargesText", DEFAULT_CHARGES_TEXT)} className="text-xs text-link underline">Restore default</button>
+          </div>
+          <textarea value={settings.agreementChargesText} onChange={(e) => set("agreementChargesText", e.target.value)} aria-label="Driver charges text" className="mt-2 min-h-24 w-full rounded-lg border p-3 text-sm" />
+          <p className="mt-1 text-xs text-muted">Use {"{total}"} where the total charge should appear. If both apply, both texts are shown with the damages named.</p>
         </section>
       </div>
 
