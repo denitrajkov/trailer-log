@@ -4,7 +4,7 @@ import { Shell } from "@/components/shell";
 import { HandoffComparison } from "@/components/handoff-comparison";
 import { Lightbox } from "@/components/lightbox";
 import { GeoMap } from "@/components/geo-map";
-import { WalkAroundPlayer } from "@/components/walkaround-video";
+import { HandoffWalkAround } from "@/components/walkaround-media";
 import { TrailerDiagram } from "@/components/trailer-diagram";
 import { ChargesSummary } from "@/components/charges-summary";
 import { useParams, useRouter } from "next/navigation";
@@ -516,17 +516,7 @@ function HandoffDetailPageBody() {
 
           <section className={card}>
             <SectionTitle icon={Video} tone="rep">Walk-around video</SectionTitle>
-            {handoff.video ? (
-              <div className="mt-3 max-w-xl">
-                <WalkAroundPlayer handoffId={handoff.id} meta={handoff.video} />
-                <p className="mt-1 text-xs text-muted">
-                  {handoff.video.source === "uploaded" ? "Uploaded" : "Recorded"} by {handoff.video.recordedBy}
-                  {handoff.video.geo ? ` · GPS ${handoff.video.geo.lat.toFixed(4)}, ${handoff.video.geo.lng.toFixed(4)}` : ""}
-                </p>
-              </div>
-            ) : (
-              <p className="mt-3 text-sm text-muted">No walk-around video recorded.</p>
-            )}
+            <HandoffWalkAround handoff={handoff} onUpdate={setHandoff} />
           </section>
         </div>
       </div>

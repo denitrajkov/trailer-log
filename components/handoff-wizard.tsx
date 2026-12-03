@@ -24,6 +24,7 @@ import { FixDamageDialog } from "./fix-damage-dialog";
 import { getPosition } from "@/lib/geo";
 import { WalkAroundVideoSection, type VideoDraft } from "@/components/walkaround-video";
 import { videoStore, VideoStorageError, NO_SPACE_MESSAGE } from "@/lib/data/videos";
+import { createSpinView } from "@/lib/media/spin";
 import { fmtDuration, money } from "@/lib/format";
 import { lpLabel } from "@/lib/states";
 import { HandoffComparison } from "./handoff-comparison";
@@ -111,6 +112,7 @@ function WizardInner({ mode, presetId, onReset }: { mode: Mode; presetId: string
   const [esign, setEsign] = useState(false);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  const [spinProgress, setSpinProgress] = useState<[number, number] | null>(null);
   const [saved, setSaved] = useState<Handoff | null>(null);
   const [created, setCreated] = useState<Issue[]>([]);
   // Check-out of a trailer with open issues: release confirmation + driver acknowledgement
@@ -366,6 +368,17 @@ function WizardInner({ mode, presetId, onReset }: { mode: Mode; presetId: string
       const d = t.tread - old;
       return `${t.position}: ${old}/32 → ${t.tread}/32 (${d >= 0 ? "+" : ""}${d}/32)`;
     });
+    // 360 spin view: 24 frames from the video, stored next to it. A failure here never blocks the save.
+    let spinFrames = 0;
+    if (video) {
+      setSpinProgress([0, 24]);
+      try {
+        spinFrames = await createSpinView(id, video.blob, { durationSec: video.meta.durationSec, onProgress: (d, t) => setSpinProgress([d, t]) });
+      } catch {
+        toast("The video was saved, but the 360 view could not be created", "error");
+      }
+      setSpinProgress(null);
+    }
     const handoff: Handoff = {
       company_id: session.company_id,
       id,
@@ -389,7 +402,7 @@ function WizardInner({ mode, presetId, onReset }: { mode: Mode; presetId: string
       tires: finalTires,
       brakes: finalBrakes,
       photos: photos.map((p) => `${p.angle}|${p.src}`),
-      video: video?.meta,
+      video: video ? { ...video.meta, spinFrames: spinFrames || undefined } : undefined,
       damageTags,
       agreed,
       agreementText: signText,
@@ -1082,7 +1095,7 @@ function WizardInner({ mode, presetId, onReset }: { mode: Mode; presetId: string
               </button>
             </div>
           ) : (
-            <button onClick={save} disabled={saving} className={`${btn} bg-navy text-white disabled:opacity-60`}>{saving ? "Saving…" : isIn ? "Save Check-in" : "Save Check-out"}</button>
+            <button onClick={save} disabled={saving} className={`${btn} bg-navy text-white disabled:opacity-60`}>{spinProgress ? `Creating 360 view… ${spinProgress[0]}/${spinProgress[1]}` : saving ? "Saving…" : isIn ? "Save Check-in" : "Save Check-out"}</button>
           )}
         </div>
       </div>

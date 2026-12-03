@@ -84,13 +84,11 @@ export async function readDuration(blob: Blob, knownDurationSec?: number): Promi
   }
 }
 
-/**
- * Extracts `count` evenly spaced frames as JPEG data URLs (a hidden <video> drawn onto a <canvas>).
- * Frames are taken at the middle of `count` equal slices, so one frame = the middle of the video.
- * This is the building block for the future "360 spin" viewer.
- */
-export async function extractFrames(blob: Blob, count: number, opts: { maxWidth?: number; quality?: number; durationSec?: number } = {}): Promise<string[]> {
-  const { maxWidth = 640, quality = 0.7 } = opts;
+type FrameOpts = { maxWidth?: number; quality?: number; durationSec?: number; onProgress?: (done: number, total: number) => void };
+
+/** Draws the frame at each time (seconds, computed from the duration) of a hidden <video> onto a <canvas>. */
+async function sampleFrames<T>(blob: Blob, times: (duration: number) => number[], opts: FrameOpts, out: (canvas: HTMLCanvasElement) => Promise<T>): Promise<T[]> {
+  const { maxWidth = 640 } = opts;
   const { video, url, duration } = await loadVideo(blob, opts.durationSec);
   try {
     const scale = Math.min(1, maxWidth / (video.videoWidth || maxWidth));
@@ -99,16 +97,39 @@ export async function extractFrames(blob: Blob, count: number, opts: { maxWidth?
     canvas.height = Math.max(1, Math.round((video.videoHeight || (maxWidth * 9) / 16) * scale));
     const ctx = canvas.getContext("2d");
     if (!ctx) return [];
-    const frames: string[] = [];
-    for (let i = 0; i < count; i++) {
-      await seekTo(video, duration > 0 ? (duration * (i + 0.5)) / count : 0);
+    const ts = times(duration);
+    const frames: T[] = [];
+    for (const [i, t] of ts.entries()) {
+      await seekTo(video, t);
       ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-      frames.push(canvas.toDataURL("image/jpeg", quality));
+      frames.push(await out(canvas));
+      opts.onProgress?.(i + 1, ts.length);
     }
     return frames;
   } finally {
     URL.revokeObjectURL(url);
   }
+}
+
+/** `count` frames as JPEG data URLs, each taken in the middle of one of `count` equal slices of the video. */
+export function extractFrames(blob: Blob, count: number, opts: FrameOpts = {}): Promise<string[]> {
+  const q = opts.quality ?? 0.7;
+  return sampleFrames(blob, (d) => Array.from({ length: count }, (_, i) => (d > 0 ? (d * (i + 0.5)) / count : 0)), opts, async (c) => c.toDataURL("image/jpeg", q));
+}
+
+export const SPIN_FRAMES = 24;
+/**
+ * Frames for the 360 spin view: `count` JPEG blobs evenly spaced from `from` to `to` (fractions of the video;
+ * the default skips the first and last 5%, where the camera is being started or stopped).
+ */
+export function extractSpinFrames(blob: Blob, opts: FrameOpts & { count?: number; from?: number; to?: number } = {}): Promise<Blob[]> {
+  const { count = SPIN_FRAMES, from = 0.05, to = 0.95, quality = 0.75, maxWidth = 1280 } = opts;
+  return sampleFrames(
+    blob,
+    (d) => Array.from({ length: count }, (_, i) => (d > 0 ? d * (from + ((to - from) * i) / Math.max(1, count - 1)) : 0)),
+    { ...opts, maxWidth },
+    (c) => new Promise<Blob>((resolve, reject) => c.toBlob((x) => (x ? resolve(x) : reject(new Error("encode failed"))), "image/jpeg", quality)),
+  );
 }
 
 /** One small JPEG used as a poster / PDF thumbnail ("" when no frame can be drawn). */

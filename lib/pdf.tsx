@@ -2,6 +2,8 @@ import type { Customer, Handoff, Trailer } from "./data/types";
 import type { DemoSettings } from "./data/defaults";
 import { groupPhotos } from "./compare";
 
+import { videoStore } from "./data/videos";
+
 type PdfOpts = { handoff: Handoff; trailer?: Trailer; driverName: string; settings: DemoSettings; previous?: Handoff };
 
 /** react-pdf only draws PNG/JPEG: the demo seed uses SVG placeholders, so convert anything else on a canvas. */
@@ -26,6 +28,15 @@ async function rasterize(src: string | undefined, fallbackW = 480, fallbackH = 3
   } catch {
     return undefined;
   }
+}
+
+function blobToDataUrl(b: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result));
+    r.onerror = () => reject(r.error);
+    r.readAsDataURL(b);
+  });
 }
 
 function save(blob: Blob, name: string) {
@@ -68,9 +79,19 @@ export async function buildHandoffPdf({ handoff: h, trailer, driverName, setting
     if (src) photos.push({ src, caption: `${tire.position} tread gauge · ${when}` });
   }
 
+  // walk-around snapshots: 4 of the stored 360 frames (start, 25%, 50%, 75%)
+  const videoFrames: string[] = [];
+  if (h.video?.spinFrames) {
+    const frames = (await videoStore.getFrames(h.id)) ?? [];
+    for (const i of [0, 0.25, 0.5, 0.75]) {
+      const f = frames[Math.floor(i * frames.length)];
+      if (f) videoFrames.push(await blobToDataUrl(f));
+    }
+  }
+
   const blob = await pdf(
     <ReportDocument
-      d={{ handoff: h, trailer, driverName, settings, previous, photos, videoPoster: await rasterize(h.video?.poster), signature: await rasterize(h.signature), staffSignature: await rasterize(h.staffSignature), tz }}
+      d={{ handoff: h, trailer, driverName, settings, previous, photos, videoPoster: await rasterize(h.video?.poster), videoFrames, signature: await rasterize(h.signature), staffSignature: await rasterize(h.staffSignature), tz }}
     />,
   ).toBlob();
   return blob;

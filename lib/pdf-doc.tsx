@@ -199,6 +199,7 @@ export type ReportData = {
   /** every image already converted to PNG/JPEG data URLs */
   photos: PhotoItem[];
   /** walk-around video thumbnail frame, converted to PNG/JPEG */ videoPoster?: string;
+  /** 4 frames of the 360 view (start, 25%, 50%, 75%) as JPEG data URLs */ videoFrames?: string[];
   signature?: string;
   staffSignature?: string;
   tz: (iso: string) => string;
@@ -414,14 +415,24 @@ export function ReportDocument({ d }: { d: ReportData }) {
 
         {h.video && (
           <View style={s.section} wrap={false}>
-            <SectionTitle mark="V" color="#8b5cf6">Walk-around video</SectionTitle>
+            <SectionTitle mark="V" color="#8b5cf6">{d.videoFrames?.length ? "Walk-around snapshots" : "Walk-around video"}</SectionTitle>
             <View style={{ flexDirection: "row", alignItems: "center" }}>
-              {d.videoPoster && <Image src={d.videoPoster} style={{ width: 130, height: 73, objectFit: "cover", marginRight: 10, borderWidth: 0.75, borderColor: C.line, borderStyle: "solid" }} />}
+              {!d.videoFrames?.length && d.videoPoster && <Image src={d.videoPoster} style={{ width: 130, height: 73, objectFit: "cover", marginRight: 10, borderWidth: 0.75, borderColor: C.line, borderStyle: "solid" }} />}
               <View style={{ flex: 1 }}>
                 <Text style={{ fontSize: 9, fontFamily: "Helvetica-Bold" }}>{t(`Walk-around video recorded (${fmtVideoDuration(h.video.durationSec)}) — view in TrailerLog`)}</Text>
                 <Text style={{ fontSize: 8, color: C.label, marginTop: 2 }}>{t(`${d.tz(h.video.recordedAt)} · ${h.video.recordedBy}`)}</Text>
               </View>
             </View>
+            {!!d.videoFrames?.length && (
+              <View style={{ flexDirection: "row", marginTop: 8, marginRight: -6 }}>
+                {d.videoFrames.map((f, i) => (
+                  <View key={i} style={{ width: "25%", paddingRight: 6 }}>
+                    <Image src={f} style={{ width: "100%", height: 70, objectFit: "cover", borderWidth: 0.75, borderColor: C.line, borderStyle: "solid" }} />
+                    <Text style={{ fontSize: 7, color: C.label, marginTop: 2 }}>{t(["Start", "25%", "50%", "75%"][i])}</Text>
+                  </View>
+                ))}
+              </View>
+            )}
           </View>
         )}
 

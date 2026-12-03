@@ -74,6 +74,7 @@ export interface Review { decision: ReviewDecision; /** driver-charge: amount in
 export interface WalkAroundVideo {
   recordedAt: string; durationSec: number; sizeBytes: number; mimeType: string; recordedBy: string;
   source: "recorded" | "uploaded"; geo?: { lat: number; lng: number; accuracy?: number } | null;
+  /** number of 360 spin frames stored for this handoff (0/undefined: none yet) */ spinFrames?: number;
   /** small JPEG data URL (a frame from the video): used as the poster and as the PDF thumbnail */ poster?: string;
 }
 

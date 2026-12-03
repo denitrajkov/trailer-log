@@ -1,6 +1,9 @@
 "use client";
 import type { Handoff, WalkAroundVideo } from "@/lib/data/types";
+import { useState } from "react";
 import { WalkAroundPlayer } from "@/components/walkaround-video";
+import { HandoffSpin } from "@/components/spin-viewer";
+import { MediaTabs, type MediaTab } from "@/components/walkaround-media";
 import { Disc3, Gauge } from "lucide-react";
 import { checklistIssues, compareBrakes, compareTires, fmtDelta, groupPhotos, specLabel } from "@/lib/compare";
 import { getSettings, treadLevel, treadClasses, brakeLevel } from "@/lib/data/settings";
@@ -15,6 +18,8 @@ const REPLACED_BADGE = "rounded-full bg-rep-soft px-2.5 py-0.5 text-xs font-semi
  */
 export function HandoffComparison({ current, previous }: { current: Side; previous?: Handoff }) {
   const settings = getSettings();
+  const [vtab, setVtab] = useState<MediaTab>("video");
+  const [spinPos, setSpinPos] = useState(0);
   if (!previous) {
     return <p className="mt-3 text-sm text-muted">No matching check-out found for this trailer, so there is nothing to compare against.</p>;
   }
@@ -33,11 +38,22 @@ export function HandoffComparison({ current, previous }: { current: Side; previo
 
       {(previous.video || current.video) && (
         <div data-testid="video-comparison">
-          <p className="mb-2 text-sm font-semibold text-navy">Walk-around video</p>
-          <div className="grid gap-3 sm:grid-cols-2">
+          <p className="text-sm font-semibold text-navy">Walk-around video</p>
+          {(previous.video?.spinFrames || current.video?.spinFrames) && current.id && <MediaTabs tab={vtab} onTab={setVtab} />}
+          {vtab === "spin" && current.id ? (
+            <>
+              <p className="mt-2 text-xs text-muted">Rotating one view rotates the other to the same position.</p>
+              <div className="mt-2 grid gap-3 sm:grid-cols-2" data-testid="spin-comparison">
+                {previous.video?.spinFrames ? <HandoffSpin handoffId={previous.id} label="Check-out" pos={spinPos} onPos={setSpinPos} /> : <p className="grid aspect-video place-items-center rounded-lg border bg-panel text-xs text-muted">No 360° view at check-out</p>}
+                {current.video?.spinFrames ? <HandoffSpin handoffId={current.id} label="Check-in" pos={spinPos} onPos={setSpinPos} /> : <p className="grid aspect-video place-items-center rounded-lg border bg-panel text-xs text-muted">No 360° view at check-in</p>}
+              </div>
+            </>
+          ) : (
+          <div className="mt-2 grid gap-3 sm:grid-cols-2">
             {previous.video ? <WalkAroundPlayer handoffId={previous.id} meta={previous.video} label="Check-out" /> : <p className="grid aspect-video place-items-center rounded-lg border bg-panel text-xs text-muted">No video at check-out</p>}
             {current.video ? <WalkAroundPlayer handoffId={current.id} blob={current.videoBlob} meta={current.video} label="Check-in" /> : <p className="grid aspect-video place-items-center rounded-lg border bg-panel text-xs text-muted">No video at check-in</p>}
           </div>
+          )}
         </div>
       )}
 
