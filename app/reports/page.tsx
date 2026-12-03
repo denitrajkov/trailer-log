@@ -198,8 +198,17 @@ function ReportsBody({ initialFrom, initialTo, initialStatus }: { initialFrom: s
               <tbody>
                 {rows.map((h) => (
                   <tr key={h.id} className="cursor-pointer border-b last:border-0 hover:bg-accent-soft" onClick={() => router.push(`/handoffs/${h.id}`)}>
-                    <td className="px-6 py-4 font-semibold">{h.type}</td>
-                    <td>{unit(h.trailerId)}</td>
+                    <td className="px-6 py-4">
+                      <span data-testid="type-pill" className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-bold ${h.type === "Check-out" ? "bg-info-soft text-info-ink" : "bg-ok-soft text-ok-ink"}`}>
+                        <span className={`h-2 w-2 rounded-full ${h.type === "Check-out" ? "bg-info-solid" : "bg-ok-solid"}`} />
+                        {h.type}
+                      </span>
+                    </td>
+                    <td>
+                      <button data-testid="trailer-link" onClick={(e) => { e.stopPropagation(); router.push(`/trailers/${h.trailerId}`); }} className="font-semibold text-link underline-offset-2 hover:underline">
+                        {unit(h.trailerId)}
+                      </button>
+                    </td>
                     <td>{h.rental?.customerName ?? "—"}</td>
                     <td>{driverName(h.driverId)}</td>
                     <td>{new Date(h.date).toLocaleDateString("en-US")}</td>
