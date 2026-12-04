@@ -26,13 +26,18 @@ const COMPLIANCE = [
   { inspectionExpiry: inDays(120), registrationExpiry: inDays(-5) },
 ];
 
-// Real demo photos (public/images/trailers, optimised WebP), one file per required angle.
-const IMG = "/images/trailers/";
+// Real demo photos of trailer H19416 (public/images/trailers/h19416, optimised JPEG). Other trailers keep the placeholders.
+const REAL_UNIT = "H19416";
+const IMG = "/images/trailers/h19416/";
 const ANGLE_FILE: Record<string, string> = {
-  Front: "front.webp", "Rear doors (closed)": "rear-doors.webp", "Left side": "left-side.webp", "Right side": "right-side.webp",
-  "Interior (doors open)": "interior.webp", "Tires – left side": "tires-left.webp", "Tires – right side": "tires-right.webp",
+  Front: "front.jpg", "Rear doors (closed)": "rear-doors.jpg", "Left side": "left.jpg", "Right side": "right.jpg",
+  "Interior (doors open)": "interior.jpg", "Tires – left side": "tire-left.jpg", "Tires – right side": "tire-right.jpg",
 };
-const COVERS = ["left-side.webp", "front.webp", "right-side.webp"];
+// tread-gauge proof photos, in the order 1LO 1LI 1RI 1RO 2LO 2LI 2RI 2RO; brake photos 1AL 1AR 2AL 2AR
+const GAUGE_ORDER = ["1LO", "1LI", "1RI", "1RO", "2LO", "2LI", "2RI", "2RO"];
+const BRAKE_ORDER = ["1AL", "1AR", "2AL", "2AR"];
+const EXTRA_PHOTOS = Array.from({ length: 8 }, (_, i) => `${IMG}extra-${i + 1}.jpg`);
+
 /** The demo starts with exactly three trailers. */
 const UNITS = ["H19416", "H19417", "H19418"];
 const STATUSES: Trailer["status"][] = ["In Yard", "Checked Out", "In Yard"];
@@ -54,7 +59,7 @@ export const trailers: Trailer[] = UNITS.map((unit, i) => {
       return { position, brand: DEFAULT_SETTINGS.defaultTireBrand, size: "275/80R22.5", tread, history: [tread] };
     }),
     brakes: BRAKE_POSITIONS.map((position) => ({ position, lining: DEFAULT_SETTINGS.defaultBrakeLining })),
-    cover: `/images/trailers/${COVERS[i % COVERS.length]}`,
+    ...(unit === REAL_UNIT ? { cover: `${IMG}cover.jpg`, photos: EXTRA_PHOTOS } : {}),
   };
 });
 
@@ -95,12 +100,15 @@ const rentalFor = (t: Trailer, n: number, driverName: string, dateOfRent: string
 };
 const geo = (n: number) => ({ lat: 41.8369 + ((n * 13) % 10) / 1000, lng: -87.6847 + ((n * 7) % 10) / 1000, accuracy: 25 });
 const withGauge = (tires: TireReading[]) => tires.map((x, i) => (i < 2 ? { ...x, gauge: gaugeSvg(x.tread) } : x));
-const photosFor = (n: number) => DEFAULT_SETTINGS.photoAngles.map((a, i) => `${a}|${ANGLE_FILE[a] ? IMG + ANGLE_FILE[a] : photoSvg(a, 200 + ((n + i) * 17) % 120)}`);
+const photosFor = (n: number, real = false) => DEFAULT_SETTINGS.photoAngles.map((a, i) => `${a}|${real && ANGLE_FILE[a] ? IMG + ANGLE_FILE[a] : photoSvg(a, 200 + ((n + i) * 17) % 120)}`);
+const realGauges = (tires: TireReading[]) => tires.map((x) => (GAUGE_ORDER.includes(x.position) ? { ...x, gauge: `${IMG}tire-gauge-${GAUGE_ORDER.indexOf(x.position) + 1}.jpg` } : x));
+const realBrakes = (brakes: BrakeReading[]) => brakes.map((b) => (BRAKE_ORDER.includes(b.position) ? { ...b, photo: `${IMG}brake-${BRAKE_ORDER.indexOf(b.position) + 1}.jpg` } : b));
 
 // Closed rentals: a Check-out and its matching Check-in, with wear charges
 const yard = trailers.filter((t) => t.status === "In Yard");
 const closed: Handoff[] = Array.from({ length: 4 }, (_, n) => {
   const t = yard[n % yard.length];
+  const real = t.unit === REAL_UNIT;
   const d = drivers[(n * 3) % drivers.length];
   const outAt = Date.UTC(2026, 8, 1, 14) + n * 12 * DAY;
   const days = 5 + ((n * 3) % 12);
@@ -123,11 +131,11 @@ const closed: Handoff[] = Array.from({ length: 4 }, (_, n) => {
     charges.total = sumCharges(charges.lines);
   }
   const base = { company_id: company.id, trailerId: t.id, driverId: d.id, status: "Completed" as const, createdBy: "Alex Rivera", department: "Rental", location: "Chicago Yard", agreed: true, agreementText: DEFAULT_AGREEMENT, rental, signature: signatureSvg(d.name), staffSignature: signatureSvg("Alex Rivera"), geo: geo(n) };
-  const out: Handoff = { ...base, id: `HO-${2001 + 2 * n}`, type: "Check-out", date: new Date(outAt).toISOString(), state: "Closed", linkedId: `HO-${2002 + 2 * n}`, durationSec: 540 + n * 41, damageReported: false, checklist: answers(undefined, t.type), tires: outTires, brakes: outBrakes, photos: n < 3 ? photosFor(n) : [] };
+  const out: Handoff = { ...base, id: `HO-${2001 + 2 * n}`, type: "Check-out", date: new Date(outAt).toISOString(), state: "Closed", linkedId: `HO-${2002 + 2 * n}`, durationSec: 540 + n * 41, damageReported: false, checklist: answers(undefined, t.type), tires: real ? realGauges(outTires) : outTires, brakes: real ? realBrakes(outBrakes) : outBrakes, photos: n < 3 ? photosFor(n, real) : [] };
   const inn: Handoff = {
     ...base, id: `HO-${2002 + 2 * n}`, type: "Check-in", date: new Date(inAt).toISOString(), state: "Closed", linkedId: out.id, durationSec: 420 + n * 53,
     damageReported: false, damageTags: [],
-    checklist: answers(undefined, t.type), tires: n < 5 ? withGauge(inTires) : inTires, brakes: inBrakes, photos: n < 3 ? photosFor(n + 5) : [], charges,
+    checklist: answers(undefined, t.type), tires: real ? realGauges(inTires) : n < 5 ? withGauge(inTires) : inTires, brakes: real ? realBrakes(inBrakes) : inBrakes, photos: n < 3 ? photosFor(n + 5, real) : [], charges,
   };
   return [out, inn];
 }).flat();

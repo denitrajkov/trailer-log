@@ -295,8 +295,7 @@ function HandoffDetailPageBody() {
                   <p className="mt-1 text-xl font-bold">{t.tread}<span className="text-[10px] font-normal">/32</span></p>
                   {t.gauge && (
                     <button onClick={() => setZoom({ src: t.gauge!, label: `${t.position} gauge photo · ${t.tread}/32` })} aria-label={`${t.position} gauge photo`} className="mt-1">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img src={t.gauge} alt={`${t.position} gauge`} className="mx-auto h-10 w-14 rounded object-cover" />
+                      <Photo src={t.gauge} alt={`${t.position} gauge`} width={160} height={120} sizes="56px" className="mx-auto h-10 w-14 rounded object-cover" />
                     </button>
                   )}
                 </div>
@@ -310,6 +309,11 @@ function HandoffDetailPageBody() {
                     <p className="text-[10px] font-semibold">Brake {b.position}</p>
                     {b.replaced && <span className="mt-0.5 inline-block rounded-full bg-rep-soft px-2 py-0.5 text-[9px] font-bold uppercase text-rep-ink">Replaced</span>}
                     <p className="mt-1 text-xl font-bold">{b.lining}<span className="text-[10px] font-normal">/8</span></p>
+                    {b.photo && (
+                      <button onClick={() => setZoom({ src: b.photo!, label: `Brake ${b.position} photo · ${b.lining}/8` })} aria-label={`Brake ${b.position} photo`} className="mt-1">
+                        <Photo src={b.photo} alt={`Brake ${b.position}`} width={160} height={120} sizes="56px" className="mx-auto h-10 w-14 rounded object-cover" />
+                      </button>
+                    )}
                   </div>
                 ))}
               </div>
@@ -496,8 +500,7 @@ function HandoffDetailPageBody() {
                 <div className="grid grid-cols-3 gap-2">
                   {gauges.map((t) => (
                     <button key={t.position} onClick={() => setZoom({ src: t.gauge!, label: `${t.position} gauge · ${t.tread}/32` })} className="relative overflow-hidden rounded-lg border">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img src={t.gauge} alt={`${t.position} gauge`} className="h-20 w-full object-cover" />
+                      <Photo src={t.gauge!} alt={`${t.position} gauge`} sizes="(min-width: 640px) 10vw, 30vw" className="h-20 w-full object-cover" />
                       <span className="absolute bottom-0 left-0 bg-white/90 px-1.5 text-[10px] font-semibold">{t.position} · {t.tread}/32</span>
                     </button>
                   ))}

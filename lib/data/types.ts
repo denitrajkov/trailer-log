@@ -19,7 +19,7 @@ export interface TireReading {
 /** A tire was swapped at a position (Check-in or Edit Trailer). Shown in the trailer timeline. */
 export interface TireEvent { id: string; at: string; position: string; source: "check-in" | "edit"; by: string; handoffId?: string; from: TireSpec; to: TireSpec; }
 /** Brake position: axle + "A" + Right/Left, e.g. "1AR". `lining` is the lining remaining in 8ths (8 = new). */
-export interface BrakeReading { position: string; lining: number; /** Check-in: the brake at this position was replaced (no wear is calculated). */ replaced?: boolean; }
+export interface BrakeReading { position: string; lining: number; /** photo of the brake (drum / lining) */ photo?: string; /** Check-in: the brake at this position was replaced (no wear is calculated). */ replaced?: boolean; }
 /** Status changes caused by damage (becoming Damaged, returning to the yard). */
 export interface StatusEvent { id: string; at: string; kind: "damaged" | "returned"; text: string; by: string; issueId?: string; }
 /** A compliance document (photo or PDF) stored as a data URL. */
@@ -30,7 +30,7 @@ export interface Trailer {
   /** Compliance (yyyy-mm-dd): last annual DOT inspection, when it expires (date + 12 months, editable) and when the registration expires */
   inspectionDate?: string; inspectionExpiry?: string; registrationExpiry: string; inspectionDoc?: ComplianceDoc; registrationDoc?: ComplianceDoc;
   notes: string; currentDriverId?: string; tires: TireReading[]; tireEvents?: TireEvent[]; statusLog?: StatusEvent[]; brakes?: BrakeReading[]; photos?: string[];
-  /** cover photo (a file under /images/trailers); trailers without one show a placeholder */ cover?: string;
+  /** cover photo (a file under /images/trailers/<unit>/); trailers without one show a placeholder */ cover?: string;
 }
 export interface Driver { company_id: string; id: string; name: string; phone: string; status: "Active" | "Off duty"; currentTrailerId?: string; initials: string; }
 export interface Customer { company_id: string; id: string; name: string; contact: string; phone: string; email: string; address: string; }

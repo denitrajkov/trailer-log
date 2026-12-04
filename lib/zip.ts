@@ -16,6 +16,17 @@ function parseDataUrl(src: string): { bytes: string | Uint8Array; ext: string } 
   return { bytes: decodeURIComponent(m[3]), ext };
 }
 
+/** A photo as bytes: a data: URL is decoded, a file under /images is fetched. */
+async function loadImage(src: string) {
+  if (!src.startsWith("/")) return parseDataUrl(src);
+  try {
+    const r = await fetch(src);
+    return r.ok ? { bytes: new Uint8Array(await r.arrayBuffer()), ext: src.split(".").pop() ?? "jpg" } : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Bundles the photos, tire gauge photos and videos of a handoff into one ZIP and downloads it. Returns the file count. */
 export async function downloadMediaZip(h: Handoff): Promise<number> {
   const JSZip = (await import("jszip")).default;
@@ -23,14 +34,18 @@ export async function downloadMediaZip(h: Handoff): Promise<number> {
   let n = 0;
   const safe = (s: string) => s.replace(/[^\w-]+/g, "_");
   for (const [angle, srcs] of Object.entries(groupPhotos(h.photos))) {
-    srcs.forEach((src, i) => {
-      const p = parseDataUrl(src);
+    for (const [i, src] of srcs.entries()) {
+      const p = await loadImage(src);
       if (p) { zip.file(`photos/${safe(angle)}-${i + 1}.${p.ext}`, p.bytes); n++; }
-    });
+    }
   }
   for (const t of h.tires ?? []) {
-    const p = t.gauge ? parseDataUrl(t.gauge) : null;
+    const p = t.gauge ? await loadImage(t.gauge) : null;
     if (p) { zip.file(`tire-gauges/${t.position}-${t.tread}of32.${p.ext}`, p.bytes); n++; }
+  }
+  for (const b of h.brakes ?? []) {
+    const p = b.photo ? await loadImage(b.photo) : null;
+    if (p) { zip.file(`brakes/${b.position}-${b.lining}of8.${p.ext}`, p.bytes); n++; }
   }
   if (h.video) {
     const blob = await videoStore.get(h.id);
