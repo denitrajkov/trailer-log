@@ -47,6 +47,9 @@ type Tone = keyof typeof TONES;
 /** Card shell: the header strip is the first child, every other child gets the horizontal padding. */
 const cardCls = (tone: Tone, extra = "") => `overflow-hidden rounded-xl border border-l-[3px] ${TONES[tone].border} bg-white pb-4 [&>:not(:first-child)]:mx-5 ${extra}`;
 
+/** Alert colours: red for an expired date, amber for expiring soon, otherwise the normal blue. */
+const alertTone = (state: string): Tone => (state === "expired" ? "red" : state === "soon" ? "amber" : "blue");
+
 function Head({ title, icon: Icon, tone, right }: { title: string; icon: LucideIcon; tone: Tone; right?: React.ReactNode }) {
   return (
     <div className={`flex items-center justify-between gap-2 border-b px-5 py-2.5 ${TONES[tone].strip}`}>
@@ -167,6 +170,7 @@ function TrailerDetailBody() {
   );
   const checkout = handoffs.filter((h) => h.type === "Check-out" && h.state === "Open").sort((a, b) => b.date.localeCompare(a.date))[0];
   const daysOut = checkout ? Math.max(0, Math.floor((now - new Date(checkout.date).getTime()) / 86400000)) : 0;
+  const damageTone: Tone = majorList.length ? "red" : "blue"; // red only while an open damage blocks renting (Can rent: No)
   const assigned = !!(driver || checkout) && trailer.status === "Checked Out";
   const createdAt = [...(data.audit().filter((a) => a.detail.startsWith(trailer.unit) && /added|created/i.test(a.action)).map((a) => a.timestamp)), ...handoffs.map((h) => h.date)].sort()[0];
   const logEvents = data.audit().filter((a) => a.href === `/trailers/${trailer.id}` || a.detail.startsWith(`${trailer.unit} `) || a.detail === trailer.unit).sort((a, b) => b.timestamp.localeCompare(a.timestamp));
@@ -245,8 +249,8 @@ function TrailerDetailBody() {
               <KV k="Tire size" v={trailer.tires[0]?.size} />
             </div>
           </section>
-          <section data-testid="card-manufacturer" className={cardCls("indigo", "order-3")}>
-            <Head title="Manufacturer" icon={Factory} tone="indigo" right={editBtn("manufacturer")} />
+          <section data-testid="card-manufacturer" className={cardCls("blue", "order-3")}>
+            <Head title="Manufacturer" icon={Factory} tone="blue" right={editBtn("manufacturer")} />
             <div className="mt-3 grid grid-cols-2 gap-x-5 gap-y-3 sm:grid-cols-[minmax(0,2.2fr)_1fr_1fr_0.7fr]">
               <KV k="VIN" v={trailer.vin} mono />
               <KV k="Make" v={trailer.make} />
@@ -254,8 +258,8 @@ function TrailerDetailBody() {
               <KV k="Year" v={trailer.year} />
             </div>
           </section>
-          <section data-testid="compliance-inspection" className={cardCls("green", "order-5")}>
-            <Head title="Annual DOT inspection" icon={ShieldCheck} tone="green" right={editBtn("inspection")} />
+          <section data-testid="compliance-inspection" className={cardCls(alertTone(comp.inspection.state), "order-5")}>
+            <Head title="Annual DOT inspection" icon={ShieldCheck} tone={alertTone(comp.inspection.state)} right={editBtn("inspection")} />
             <div className="mt-3 grid grid-cols-2 gap-x-5 gap-y-3 sm:grid-cols-3">
               <KV k="Inspection date" v={fmtDate(trailer.inspectionDate)} />
               <KV k="Expires" v={fmtDate(comp.inspection.date)} />
@@ -265,8 +269,8 @@ function TrailerDetailBody() {
               </div>
             </div>
           </section>
-          <section data-testid="card-tires" className={cardCls("teal", "order-6 @container")}>
-            <Head title="Tire readings" icon={Gauge} tone="teal" />
+          <section data-testid="card-tires" className={cardCls("blue", "order-6 @container")}>
+            <Head title="Tire readings" icon={Gauge} tone="blue" />
             <div className="mt-3 grid gap-5 @lg:grid-cols-[35fr_65fr]">
               <TrailerVerticalDiagram tires={trailer.tires} brakes={trailer.brakes} settings={settings} hover={hoverPos} onHover={setHoverPos} />
               <div className="space-y-6">
@@ -359,8 +363,8 @@ function TrailerDetailBody() {
               )}
             </div>
           </section>
-          <section data-testid="compliance-registration" className={cardCls("amber", "order-4")}>
-            <Head title="Tag (registration)" icon={Tag} tone="amber" right={editBtn("registration")} />
+          <section data-testid="compliance-registration" className={cardCls(alertTone(comp.registration.state), "order-4")}>
+            <Head title="Tag (registration)" icon={Tag} tone={alertTone(comp.registration.state)} right={editBtn("registration")} />
             <div className="mt-3 grid grid-cols-2 gap-x-5 gap-y-3 sm:grid-cols-4">
               <KV k="Plate number" v={trailer.plate} />
               <KV k="State" v={trailer.plateState} />
@@ -371,10 +375,10 @@ function TrailerDetailBody() {
               </div>
             </div>
           </section>
-          <section data-testid="open-issues" className={cardCls("red", "order-7")}>
+          <section data-testid="open-issues" className={cardCls(damageTone, "order-7")}>
             <Head
               icon={TriangleAlert}
-              tone="red"
+              tone={damageTone}
               title={`Open damages${openList.length ? ` (${openList.length})` : ""}`}
               right={openList.length > 0 && <button onClick={() => setFixing(true)} className="rounded-lg border border-danger-line bg-white px-3 py-1.5 text-sm font-semibold text-danger-ink hover:bg-danger-soft">Fix damage</button>}
             />
@@ -399,8 +403,8 @@ function TrailerDetailBody() {
         </div>
       </div>
 
-      <section id="timeline" className={cardCls("gray", "mt-6 scroll-mt-4")}>
-        <Head title="Timeline" icon={Clock} tone="gray" />
+      <section id="timeline" className={cardCls("blue", "mt-6 scroll-mt-4")}>
+        <Head title="Timeline" icon={Clock} tone="blue" />
         <div className="mt-4 max-h-96 space-y-2 overflow-y-auto">
           {timeline.map((e) => (
             <button key={e.key} onClick={() => e.href && router.push(e.href)} className="flex w-full gap-3 rounded-lg p-2 text-left hover:bg-accent-soft">
@@ -417,8 +421,8 @@ function TrailerDetailBody() {
       </section>
 
       <div className="mt-6 grid items-start gap-6 lg:grid-cols-2">
-        <section className={cardCls("gray")}>
-          <Head title="Photo gallery" icon={Camera} tone="gray" />
+        <section className={cardCls("blue")}>
+          <Head title="Photo gallery" icon={Camera} tone="blue" />
           {gallery.length ? (
             <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
               {gallery.map((p, i) => (
@@ -437,8 +441,8 @@ function TrailerDetailBody() {
             </div>
           )}
         </section>
-        <section className={cardCls("gray")}>
-          <Head title="Trailer QR" icon={QrCode} tone="gray" />
+        <section className={cardCls("blue")}>
+          <Head title="Trailer QR" icon={QrCode} tone="blue" />
           <div className="text-center">
           <div className="mx-auto mt-4 w-fit rounded-lg border p-3">
             <QRCodeSVG value={trailerQrValue(trailer.id)} size={150} />
@@ -453,8 +457,8 @@ function TrailerDetailBody() {
           </div>
         </section>
         {resolved.length > 0 && (
-          <section className={cardCls("gray", "lg:col-span-2")} data-testid="resolved-issues">
-            <Head title="Damage history (fixed / closed)" icon={Wrench} tone="gray" />
+          <section className={cardCls("blue", "lg:col-span-2")} data-testid="resolved-issues">
+            <Head title="Damage history (fixed / closed)" icon={Wrench} tone="blue" />
             <div className="mt-3 space-y-3">
               {resolved.map((i) => (
                 <div key={i.id} className="rounded-lg border p-3 text-sm">
