@@ -83,6 +83,7 @@ export default function SettingsPage() {
   if (!(settings.brakeGreen >= 0 && settings.brakeGreen <= 8)) E.brakeGreen = "Enter 0 to 8";
   else if (!(settings.brakeGreen > settings.brakeAmber)) E.brakeGreen = "Must be higher than amber";
   if (!(settings.brakeAmber >= 0 && settings.brakeAmber <= 8)) E.brakeAmber = "Enter 0 to 8";
+  if (!(settings.complianceWarnDays >= 1 && settings.complianceWarnDays <= 365)) E.complianceWarnDays = "Enter 1 to 365 days";
   if (!settings.defaultTireBrand.trim()) E.defaultTireBrand = "Default tire brand is required";
   if (!(settings.defaultTread >= 0 && settings.defaultTread <= 32)) E.defaultTread = "Enter 0 to 32";
   if (!(settings.defaultBrakeLining >= 0 && settings.defaultBrakeLining <= 8)) E.defaultBrakeLining = "Enter 0 to 8";
@@ -94,6 +95,7 @@ export default function SettingsPage() {
     if (!settings.companyName.trim()) return toast("Company name is required", "error");
     if (!(settings.greenThreshold > settings.amberThreshold && settings.amberThreshold >= 0 && settings.greenThreshold <= 20)) return toast("Tire: green must be higher than amber, within 0 to 20", "error");
     if (!(settings.brakeGreen > settings.brakeAmber && settings.brakeAmber >= 0 && settings.brakeGreen <= 8)) return toast("Brake: green must be higher than amber (0 to 8)", "error");
+    if (!(settings.complianceWarnDays >= 1 && settings.complianceWarnDays <= 365)) return toast("Compliance warning days: enter 1 to 365", "error");
     if (!settings.photoAngles.length) return toast("Keep at least one required photo angle", "error");
     if (!settings.defaultTireBrand.trim() || !(settings.defaultTread >= 0 && settings.defaultTread <= 32) || !(settings.defaultBrakeLining >= 0 && settings.defaultBrakeLining <= 8)) return toast("Default tire brand is required, tread is 0 to 32 and brake lining 0 to 8", "error");
     if ([settings.weeklyRent, ...(FEATURES.wearCharges ? [settings.tireRate, settings.brakeRate] : [])].some((n) => !(n >= 0))) return toast("Rental rates must be 0 or more", "error");
@@ -288,6 +290,18 @@ export default function SettingsPage() {
               <input type="number" min={10} max={600} value={settings.maxVideoSec} onChange={(e) => set("maxVideoSec", Math.min(600, Math.max(10, Number(e.target.value) || 120)))} className={field} aria-label="Maximum video length in seconds" />
             </label>
           </div>
+        </section>
+        <section className={card}>
+          <h2 className="text-lg font-semibold text-navy">Compliance (annual inspection &amp; registration)</h2>
+          <p className="mt-1 text-sm text-muted">Dates are managed on each trailer. A date shows &quot;Expiring soon&quot; when this many days or fewer are left.</p>
+          <div className="mt-3 grid gap-4 sm:grid-cols-3">
+            <Field label="Warn when days left is at most" required error={err("complianceWarnDays")}><input type="number" min={1} max={365} value={settings.complianceWarnDays} onChange={num("complianceWarnDays")} className={field} /></Field>
+            <label className="flex items-center gap-2 pt-7 text-sm font-medium sm:col-span-2">
+              <input type="checkbox" checked={settings.blockExpiredCheckout} onChange={(e) => set("blockExpiredCheckout", e.target.checked)} aria-label="Block check-out when expired" className="h-4 w-4" />
+              Block check-out when expired
+            </label>
+          </div>
+          <p className="mt-1 text-xs text-muted">When on, a trailer with an expired inspection or registration is locked in the Check-out list until its date is updated on the trailer.</p>
         </section>
         <section className={card}>
           <h2 className="text-lg font-semibold text-navy">Default tires &amp; brakes for new trailers</h2>

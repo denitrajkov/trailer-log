@@ -14,6 +14,8 @@ import { TREAD, highKey, highTires, treadProblem } from "@/lib/tires";
 import { BRAKE_POSITIONS, TIRE_POSITIONS } from "@/lib/data/defaults";
 import { getSettings } from "@/lib/data/settings";
 import { US_STATES } from "@/lib/states";
+import { plusYear } from "@/lib/compliance";
+import { DocField } from "./compliance-doc";
 
 export function TrailerForm({
   trailer,
@@ -39,6 +41,8 @@ export function TrailerForm({
       plate: "",
       length: 53,
       registrationExpiry: "",
+      inspectionDate: "",
+      inspectionExpiry: "",
       notes: "",
       plateState: "ILLINOIS",
       brakes: BRAKE_POSITIONS.map((p) => ({ position: p, lining: defaults.defaultBrakeLining })),
@@ -62,6 +66,7 @@ export function TrailerForm({
   else if (data.trailers().some((t) => t.id !== v.id && t.unit.toLowerCase() === v.unit.trim().toLowerCase())) E.unit = "That unit number already exists";
   if (v.vin.length !== 17) E.vin = "Enter a 17-character VIN";
   if (!v.plate.trim()) E.plate = "Plate is required";
+  if (v.inspectionDate && v.inspectionExpiry && v.inspectionExpiry < v.inspectionDate) E.inspectionExpiry = "Expiry is before the inspection date";
   v.tires.forEach((t) => {
     if (treadProblem(t.tread) === "range") E[`tread:${t.position}`] = `0 to ${TREAD.max}/32`;
     if (!t.brand.trim()) E[`brand:${t.position}`] = "Brand is required";
@@ -116,7 +121,6 @@ export function TrailerForm({
             ["vin", "VIN (17 characters)"],
             ["plate", "Plate"],
             ["length", "Length (ft)"],
-            ["registrationExpiry", "Registration expiry"],
           ].map(([k, label]) => (
             <Field key={k} label={label} required={k === "unit" || k === "vin" || k === "plate"} error={err(k)}>
               <input
@@ -179,6 +183,34 @@ export function TrailerForm({
               className="mt-1 min-h-20 w-full rounded-lg border p-3 font-normal"
             />
           </label>
+        </div>
+        <div className="border-t px-6 py-6" data-testid="compliance-section">
+          <h3 className="mb-1 font-semibold">Compliance</h3>
+          <p className="mb-3 text-xs text-muted">Annual DOT inspection and registration. The inspection expiry is filled in as the inspection date + 12 months, and can be edited.</p>
+          <div className="grid gap-4 sm:grid-cols-3">
+            <Field label="Annual inspection date">
+              <input
+                type="date"
+                aria-label="Annual inspection date"
+                value={v.inspectionDate ?? ""}
+                onChange={(e) => {
+                  const d = e.target.value;
+                  setV((cur) => ({ ...cur, inspectionDate: d, inspectionExpiry: d ? plusYear(d) : cur.inspectionExpiry }));
+                }}
+                className="mt-1 h-10 w-full rounded-lg border px-3 font-normal outline-none focus:border-info"
+              />
+            </Field>
+            <Field label="Annual inspection expires" error={err("inspectionExpiry")}>
+              <input type="date" aria-label="Annual inspection expires" value={v.inspectionExpiry ?? ""} onChange={(e) => update("inspectionExpiry", e.target.value)} className="mt-1 h-10 w-full rounded-lg border px-3 font-normal outline-none focus:border-info" />
+            </Field>
+            <Field label="Registration expiration date">
+              <input type="date" aria-label="Registration expiration date" value={v.registrationExpiry ?? ""} onChange={(e) => update("registrationExpiry", e.target.value)} className="mt-1 h-10 w-full rounded-lg border px-3 font-normal outline-none focus:border-info" />
+            </Field>
+          </div>
+          <div className="mt-4 grid gap-4 sm:grid-cols-2">
+            <DocField label="Inspection certificate" doc={v.inspectionDoc} onChange={(d) => setV((cur) => ({ ...cur, inspectionDoc: d }))} />
+            <DocField label="Registration" doc={v.registrationDoc} onChange={(d) => setV((cur) => ({ ...cur, registrationDoc: d }))} />
+          </div>
         </div>
         <div className="border-t px-6 py-6">
           <h3 className="mb-1 font-semibold">Tire readings</h3>

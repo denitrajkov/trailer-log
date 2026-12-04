@@ -14,6 +14,8 @@ import { trailerStatusClass } from "@/lib/status";
 import { openMinor } from "@/lib/issues";
 import { MinorBadge } from "@/components/severity-pill";
 import { withEditReplacements } from "@/lib/tires";
+import { auditCompliance, hasState, stateClass, worstCompliance } from "@/lib/compliance";
+import { nowMs } from "@/lib/data/ids";
 import { Search, SlidersHorizontal, ChevronLeft, ChevronRight, Pencil, Trash2, ArrowUpDown } from "lucide-react";
 
 const PAGE_SIZE = 15;
@@ -30,10 +32,10 @@ export default function TrailersPage() {
 /** Reads ?status= / ?tire= (e.g. from dashboard cards); re-mounts the list when they change. */
 function TrailersFromUrl() {
   const sp = useSearchParams();
-  return <TrailersList key={sp.toString()} initialStatus={sp.get("status") || "All"} initialLow={sp.get("tire") === "low"} />;
+  return <TrailersList key={sp.toString()} initialStatus={sp.get("status") || "All"} initialLow={sp.get("tire") === "low"} initialCompliance={sp.get("compliance") || "All"} />;
 }
 
-function TrailersList({ initialStatus, initialLow }: { initialStatus: string; initialLow: boolean }) {
+function TrailersList({ initialStatus, initialLow, initialCompliance }: { initialStatus: string; initialLow: boolean; initialCompliance: string }) {
   const router = useRouter();
   const [trailers, setTrailers] = useState<Trailer[]>(() => data.trailers());
   const [allIssues] = useState(() => data.issues());
@@ -41,6 +43,8 @@ function TrailersList({ initialStatus, initialLow }: { initialStatus: string; in
   const [status, setStatus] = useState(initialStatus);
   const [lowOnly, setLowOnly] = useState(initialLow);
   const [type, setType] = useState("All");
+  const [compliance, setCompliance] = useState(initialCompliance);
+  const [now] = useState(() => nowMs());
   const [make, setMake] = useState("All");
   const [page, setPage] = useState(1);
   const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: "unit", dir: 1 });
@@ -58,12 +62,13 @@ function TrailersList({ initialStatus, initialLow }: { initialStatus: string; in
           (t) =>
             (status === "All" || t.status === status) &&
             (type === "All" || t.type === type) &&
+            (compliance === "All" || hasState(t, compliance === "Expiring soon" ? "soon" : compliance === "Expired" ? "expired" : "missing", settings, now)) &&
             (make === "All" || t.make === make) &&
             (!lowOnly || t.tires.some((x) => x.tread < settings.amberThreshold)) &&
             (!query || `${t.unit} ${t.vin} ${t.plate}`.toLowerCase().includes(query.toLowerCase())),
         )
         .sort((a, b) => sort.dir * String(a[sort.key]).localeCompare(String(b[sort.key]), undefined, { numeric: true })),
-    [trailers, status, type, make, query, sort, lowOnly, settings.amberThreshold],
+    [trailers, status, type, make, query, sort, lowOnly, settings, compliance, now],
   );
   const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
   const current = Math.min(page, pages);
@@ -71,12 +76,14 @@ function TrailersList({ initialStatus, initialLow }: { initialStatus: string; in
 
   const save = (t: Trailer) => {
     const exists = trailers.some((x) => x.id === t.id);
-    t = withEditReplacements(trailers.find((x) => x.id === t.id), t, getSession().name);
+    const before = trailers.find((x) => x.id === t.id);
+    t = withEditReplacements(before, t, getSession().name);
     const next = exists ? trailers.map((x) => (x.id === t.id ? t : x)) : [t, ...trailers];
     if (!write("trailers", next)) return;
     setTrailers(next);
     setForm(false);
     audit(exists ? "Trailer updated" : "Trailer created", t.unit, `/trailers/${t.id}`);
+    auditCompliance(before, t);
     toast(exists ? `${t.unit} updated` : `${t.unit} added to the fleet`);
   };
   const removeTrailer = () => {
@@ -132,7 +139,7 @@ function TrailersList({ initialStatus, initialLow }: { initialStatus: string; in
         )}
       </div>
       <div className="mt-6 rounded-xl border border-line bg-white">
-        <div className="grid gap-3 border-b p-4 lg:grid-cols-[1fr_170px_150px_170px]">
+        <div className="grid gap-3 border-b p-4 lg:grid-cols-[1fr_170px_150px_170px_210px]">
           <div className="flex h-10 items-center gap-2 rounded-lg border px-3">
             <Search size={16} className="text-muted" />
             <input
@@ -148,6 +155,7 @@ function TrailersList({ initialStatus, initialLow }: { initialStatus: string; in
           {filterSelect(status, setStatus, ["In Yard", "Checked Out", "Damaged"], "Status")}
           {filterSelect(type, setType, ["Dry Van", "Reefer"], "Type")}
           {filterSelect(make, setMake, makes, "Make")}
+          {filterSelect(compliance, setCompliance, ["Expiring soon", "Expired", "Missing"], "Compliance")}
         </div>
         {lowOnly && (
           <div className="flex items-center justify-between border-b bg-warn-soft px-6 py-2 text-sm text-warn-ink">
@@ -173,6 +181,7 @@ function TrailersList({ initialStatus, initialLow }: { initialStatus: string; in
                       </button>
                     </th>
                   ))}
+                  <th>Compliance</th>
                   <th>VIN</th>
                   <th>Tire alert</th>
                   {canEdit && <th className="px-6 text-right">Actions</th>}
@@ -193,6 +202,12 @@ function TrailersList({ initialStatus, initialLow }: { initialStatus: string; in
                     <td>
                       <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${trailerStatusClass[t.status]}`}>{t.status}</span>
                       <span className="ml-2"><MinorBadge count={openMinor(allIssues, t.id).length} /></span>
+                    </td>
+                    <td>
+                      {(() => {
+                        const w = worstCompliance(t, settings, now);
+                        return <span data-testid="compliance-pill" data-state={w.state} className={`whitespace-nowrap rounded-full border px-2 py-0.5 text-xs font-semibold ${stateClass[w.state]}`}>{w.text}</span>;
+                      })()}
                     </td>
                     <td className="font-mono text-xs text-secondary">{t.vin}</td>
                     <td>{isLow(t) ? <span className="text-xs font-semibold text-danger-ink">Low tread</span> : <span className="text-xs text-muted">Clear</span>}</td>

@@ -19,6 +19,7 @@ import { issueLine, KNOWN_LABEL, LEGAL_MIN_ITEM, openMajor, openMinor, reportTir
 import { itemSeverity } from "@/lib/data/defaults";
 import { damageRows } from "@/lib/agreement";
 import { CanRentBadge, MinorBadge } from "./severity-pill";
+import { checkoutBlock, checkoutNotices, stateClass, worstCompliance } from "@/lib/compliance";
 import { trailerStatusClass } from "@/lib/status";
 import { FixDamageDialog } from "./fix-damage-dialog";
 import { getPosition } from "@/lib/geo";
@@ -80,6 +81,8 @@ function WizardInner({ mode, presetId, presetDriver, onReset }: { mode: Mode; pr
   // the picker only offers trailers that can take this action
   const eligible = useCallback((t: Trailer) => (isIn ? t.status === "Checked Out" : t.status === "In Yard"), [isIn]);
   const [startedAt] = useState(() => nowMs());
+  /** Check-out only: an expired annual inspection / registration locks the trailer (Settings: Block check-out when expired). */
+  const complianceLock = (t: Trailer) => (isIn ? null : checkoutBlock(t, settings, startedAt));
 
   const [preset] = useState(() => {
     const t = presetId ? trailers.find((x) => x.id === presetId) : undefined;
@@ -216,6 +219,8 @@ function WizardInner({ mode, presetId, presetDriver, onReset }: { mode: Mode; pr
             const t = id ? data.trailers().find((x) => x.id === id) : undefined;
             if (!t) return toast("That QR code is not a TrailerLog trailer label", "error");
             if (!eligible(t)) return toast(`${t.unit} is ${t.status}; it cannot be used here.`, "error");
+            const lock = isIn ? null : checkoutBlock(t, getSettings(), nowMs());
+            if (lock) return toast(`${t.unit}: ${lock}. Update the date on the trailer first.`, "error");
             selectTrailer(t);
             setScanning(false);
             toast(`Scanned ${t.unit}`);
@@ -232,7 +237,7 @@ function WizardInner({ mode, presetId, presetDriver, onReset }: { mode: Mode; pr
       const s = scanner;
       if (s) s.stop().then(() => s.clear()).catch(() => {});
     };
-  }, [scanning, selectTrailer, eligible]);
+  }, [scanning, selectTrailer, eligible, isIn]);
 
   const uploadGauge = async (i: number, e: React.ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0];
@@ -364,6 +369,7 @@ function WizardInner({ mode, presetId, presetDriver, onReset }: { mode: Mode; pr
   function validate(s: number): string {
     if (s === 1) {
       if (!trailer) return "Scan a QR label or pick a trailer.";
+      if (complianceLock(trailer)) return `${trailer.unit}: ${complianceLock(trailer)}. Update the date on the trailer first.`;
       if (!eligible(trailer)) return `${trailer.unit} is ${trailer.status}; ${isIn ? "only trailers that are Checked Out can be checked in" : "only trailers that are In Yard can be rented out"}.`;
     }
     if (s === 2) {
@@ -625,6 +631,17 @@ function WizardInner({ mode, presetId, presetDriver, onReset }: { mode: Mode; pr
         </div>
         {trailer && <span className={`rounded-full bg-white px-3 py-1 text-sm font-bold ${isIn ? "text-ok-ink" : "text-info-ink"}`}>{trailer.unit}</span>}
       </div>
+      {!isIn && trailer && checkoutNotices(trailer, settings, startedAt).length > 0 && (
+        <div data-testid="compliance-banner" className="mb-3 flex items-start gap-3 rounded-xl border border-warn-line bg-warn-soft px-4 py-3 text-warn-ink">
+          <TriangleAlert size={20} className="mt-0.5 shrink-0" />
+          <div className="text-sm">
+            {checkoutNotices(trailer, settings, startedAt).map((n) => (
+              <p key={n} className="font-bold">{n}</p>
+            ))}
+            <p className="mt-0.5 text-xs">You can still check this trailer out. Update the date on the trailer page once it is renewed.</p>
+          </div>
+        </div>
+      )}
       {knownOpen.length > 0 && (
         <div data-testid="open-issues-banner" className="mb-3 flex items-start gap-3 rounded-xl border border-warn-line bg-warn-soft px-4 py-3 text-warn-ink">
           <TriangleAlert size={20} className="mt-0.5 shrink-0" />
@@ -718,7 +735,16 @@ function WizardInner({ mode, presetId, presetDriver, onReset }: { mode: Mode; pr
                 </div>
               )}
               {trailerList.map((t) => {
-                const ok = eligible(t);
+                const lock = isIn ? null : checkoutBlock(t, getSettings(), nowMs());
+                const ok = eligible(t) && !lock;
+                const reason = [t.status === "Damaged" ? "Must be fixed first" : "", lock ?? ""].filter(Boolean).join(" · ");
+                const soon = !isIn ? worstCompliance(t, settings, startedAt) : undefined;
+                const lockAction = (cls: string) =>
+                  t.status === "Damaged" ? (
+                    <button onClick={() => setFixFor(t.id)} className={cls}>Fix damage</button>
+                  ) : (
+                    <button onClick={() => router.push(`/trailers/${t.id}`)} className={cls}>Update dates</button>
+                  );
                 const minors = openMinor(pickerIssues, t.id).length;
                 const lowTread = t.tires.some((x) => x.tread >= TREAD.legalMin && treadLevel(x.tread, settings) === "low") || !!t.brakes?.some((b) => b.lining >= 0 && brakeLevel(b.lining, settings) === "low");
                 const drv = pickerDrivers.find((d) => d.id === t.currentDriverId);
@@ -730,20 +756,21 @@ function WizardInner({ mode, presetId, presetDriver, onReset }: { mode: Mode; pr
                   <span className="flex flex-wrap items-center gap-1.5">
                     <MinorBadge count={minors} plain />
                     {lowTread && <span className="rounded-full border border-danger-line bg-danger-soft px-2 py-0.5 text-xs font-semibold text-danger-ink">Low tread</span>}
+                    {soon?.state === "soon" && <span data-testid="compliance-soon" className={`whitespace-nowrap rounded-full border px-2 py-0.5 text-xs font-semibold ${stateClass.soon}`}>{soon.text}</span>}
                   </span>
                 );
                 const plate = lpLabel(t.plate, t.plateState);
                 if (!ok)
                   return (
-                    <div key={t.id} role="listitem" data-testid="trailer-disabled" title={`${t.unit} has a damage that must be fixed first and cannot be checked out`} className="border-b border-l-4 border-l-transparent bg-tint px-4 py-2 text-muted last:border-b-0">
+                    <div key={t.id} role="listitem" data-testid="trailer-disabled" title={`${t.unit}: ${reason || "cannot be checked out"}`} className="border-b border-l-4 border-l-transparent bg-tint px-4 py-2 text-muted last:border-b-0">
                       <div className={`hidden min-h-14 items-center gap-3 md:grid ${pickerCols}`}>
                         <span className="font-bold opacity-60">{t.unit}</span>
                         <span className="truncate opacity-60">{t.type}</span>
                         <span className="truncate opacity-60">{t.make} · {t.year}</span>
                         <span className="truncate opacity-60">{plate}</span>
-                        <span className={`text-xs font-medium text-danger-ink ${isIn ? "col-span-3" : "col-span-1"}`}>Must be fixed first</span>
+                        <span className={`text-xs font-medium text-danger-ink ${isIn ? "col-span-3" : "col-span-1"}`}>{reason}</span>
                         {pill}
-                        <button onClick={() => setFixFor(t.id)} className="justify-self-end rounded-lg border border-danger-line bg-white px-2.5 py-1 text-xs font-semibold text-danger-ink hover:bg-danger-soft">Fix damage</button>
+                        {lockAction("justify-self-end rounded-lg border border-danger-line bg-white px-2.5 py-1 text-xs font-semibold text-danger-ink hover:bg-danger-soft")}
                       </div>
                       <div className="flex flex-col gap-1 md:hidden">
                         <div className="flex items-center justify-between gap-2">
@@ -752,8 +779,8 @@ function WizardInner({ mode, presetId, presetDriver, onReset }: { mode: Mode; pr
                         </div>
                         <p className="text-xs opacity-60">{t.make} · {plate}</p>
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-medium text-danger-ink">Must be fixed first: cannot be checked out</span>
-                          <button onClick={() => setFixFor(t.id)} className="rounded-lg border border-danger-line bg-white px-2.5 py-1 text-xs font-semibold text-danger-ink hover:bg-danger-soft">Fix damage</button>
+                          <span className="text-xs font-medium text-danger-ink">{reason}: cannot be checked out</span>
+                          {lockAction("rounded-lg border border-danger-line bg-white px-2.5 py-1 text-xs font-semibold text-danger-ink hover:bg-danger-soft")}
                         </div>
                       </div>
                     </div>

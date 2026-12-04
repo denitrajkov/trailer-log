@@ -22,10 +22,14 @@ export interface TireEvent { id: string; at: string; position: string; source: "
 export interface BrakeReading { position: string; lining: number; /** Check-in: the brake at this position was replaced (no wear is calculated). */ replaced?: boolean; }
 /** Status changes caused by damage (becoming Damaged, returning to the yard). */
 export interface StatusEvent { id: string; at: string; kind: "damaged" | "returned"; text: string; by: string; issueId?: string; }
+/** A compliance document (photo or PDF) stored as a data URL. */
+export interface ComplianceDoc { src: string; name: string; type: string; }
 export interface Trailer {
   company_id: string; id: string; unit: string; status: TrailerStatus; type: TrailerType;
   make: string; model: string; year: number; vin: string; plate: string; plateState?: string; length: number;
-  registrationExpiry: string; notes: string; currentDriverId?: string; tires: TireReading[]; tireEvents?: TireEvent[]; statusLog?: StatusEvent[]; brakes?: BrakeReading[]; photos?: string[];
+  /** Compliance (yyyy-mm-dd): last annual DOT inspection, when it expires (date + 12 months, editable) and when the registration expires */
+  inspectionDate?: string; inspectionExpiry?: string; registrationExpiry: string; inspectionDoc?: ComplianceDoc; registrationDoc?: ComplianceDoc;
+  notes: string; currentDriverId?: string; tires: TireReading[]; tireEvents?: TireEvent[]; statusLog?: StatusEvent[]; brakes?: BrakeReading[]; photos?: string[];
 }
 export interface Driver { company_id: string; id: string; name: string; phone: string; status: "Active" | "Off duty"; currentTrailerId?: string; initials: string; }
 export interface Customer { company_id: string; id: string; name: string; contact: string; phone: string; email: string; address: string; }

@@ -16,6 +16,16 @@ const makes = ["Utility", "Wabash", "Great Dane", "Hyundai Translead", "Stoughto
 const types = ["Dry Van", "Dry Van", "Dry Van", "Reefer"] as const;
 const plateStates = ["ILLINOIS", "INDIANA", "WISCONSIN", "MICHIGAN", "MAINE", "OHIO", "IOWA"].filter((s) => US_STATES.includes(s));
 
+/** yyyy-mm-dd, `offset` days from today (the compliance demo dates are relative to the first load). */
+const inDays = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
+const yearBefore = (iso: string) => `${Number(iso.slice(0, 4)) - 1}${iso.slice(4)}`;
+/** H19416: inspection expires in 14 days. H19417: everything valid. H19418: registration expired 5 days ago. */
+const COMPLIANCE = [
+  { inspectionExpiry: inDays(14), registrationExpiry: inDays(240) },
+  { inspectionExpiry: inDays(200), registrationExpiry: inDays(150) },
+  { inspectionExpiry: inDays(120), registrationExpiry: inDays(-5) },
+];
+
 /** The demo starts with exactly three trailers. */
 const UNITS = ["H19416", "H19417", "H19418"];
 const STATUSES: Trailer["status"][] = ["In Yard", "Checked Out", "In Yard"];
@@ -29,7 +39,7 @@ export const trailers: Trailer[] = UNITS.map((unit, i) => {
     company_id: company.id, id: `tr-${i + 1}`, unit, status, type, make,
     model: type === "Reefer" ? "Cargobull 3000R" : i % 2 ? "4000DX" : "VANMAX", year: 2015 + (i % 11),
     vin: `1UYVS253${String(12 + i).padStart(2, "0")}P${String(1000000 + i).slice(-6)}`,
-    plate: String(5500000 + i * 37), plateState: plateStates[i % plateStates.length], length: 53, registrationExpiry: i % 9 === 0 ? "01/15/2027" : "04/30/2027",
+    plate: String(5500000 + i * 37), plateState: plateStates[i % plateStates.length], length: 53, inspectionDate: yearBefore(COMPLIANCE[i].inspectionExpiry), inspectionExpiry: COMPLIANCE[i].inspectionExpiry, registrationExpiry: COMPLIANCE[i].registrationExpiry,
     notes: i % 17 === 0 ? "Monitor rear door seal." : "No special notes.", currentDriverId: driverNo ? `d-${driverNo}` : undefined,
     tires: TIRE_POSITIONS.map((position, t) => {
       // new-trailer defaults (Settings): every tire Michelin 12/32; H19418 keeps one worn tire for the low-tread demo

@@ -13,6 +13,7 @@ export type DemoSettings = {
   weeklyRent: number; tireRate: number; brakeRate: number; rentRounding: RentRounding;
   /** walk-around video rule per handoff type, and the recording limit in seconds */ walkAroundOut: VideoRule; walkAroundIn: VideoRule; maxVideoSec: number;
   /** values pre-filled for a NEW trailer (tires and brakes); every value can be changed */ defaultTireBrand: string; defaultTread: number; defaultBrakeLining: number;
+  /** Compliance: days before an inspection / registration date the trailer shows "Expiring soon" */ complianceWarnDays: number; /** Check-out: lock trailers with an expired inspection / registration */ blockExpiredCheckout: boolean;
   /** the ONE text every driver signs (Check-out and Check-in) */ agreementText: string; checklist: ChecklistItem[];
 };
 
@@ -53,6 +54,7 @@ export const DEFAULT_SETTINGS: DemoSettings = {
   weeklyRent: 200, tireRate: 12, brakeRate: 25, rentRounding: "up",
   walkAroundOut: "optional", walkAroundIn: "optional", maxVideoSec: 120,
   defaultTireBrand: "Michelin", defaultTread: 12, defaultBrakeLining: 5,
+  complianceWarnDays: 30, blockExpiredCheckout: true,
   agreementText: DEFAULT_AGREEMENT, checklist: DEFAULT_CHECKLIST,
 };
 

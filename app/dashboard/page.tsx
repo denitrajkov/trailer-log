@@ -11,6 +11,7 @@ import { getSettings } from "@/lib/data/settings";
 import { FEATURES } from "@/lib/features";
 import { FleetActivity } from "@/components/fleet-activity";
 import { fmtDateTime, daysOut, fmtDaysOut } from "@/lib/format";
+import { complianceEntries, fmtDate } from "@/lib/compliance";
 
 /** Check-outs older than this many days get an amber "days out" pill. */
 const LONG_OUT_DAYS = 7;
@@ -113,6 +114,11 @@ function DashboardBody() {
       .filter(({ out }) => out && daysOut(out.date, now) > 14)
       .slice(0, 2)
       .map(({ t, out }) => ({ title: "Long checkout", detail: `${t.unit} · out ${fmtDaysOut(daysOut(out!.date, now))}`, badge: "Medium", tone: "blue" as const, href: `/trailers/${t.id}` })),
+    // expired or expiring annual inspection / registration, soonest date first
+    ...trailers
+      .flatMap((t) => complianceEntries(t, settings, now).filter((e) => e.state === "expired" || e.state === "soon").map((e) => ({ t, e })))
+      .sort((a, b) => (a.e.date ?? "").localeCompare(b.e.date ?? ""))
+      .map(({ t, e }) => ({ title: `${e.item.label} ${e.state === "expired" ? "expired" : "expiring"}`, detail: `${t.unit} · ${e.text} (${fmtDate(e.date)})`, badge: e.state === "expired" ? "Expired" : "Soon", tone: (e.state === "expired" ? "red" : "orange") as "red" | "orange", href: `/trailers/${t.id}` })),
   ];
   const badgeColor = { orange: "bg-warn-soft text-warn-ink", red: "bg-danger-soft text-danger-ink", blue: "bg-info-soft text-info-ink" };
   const dot = { orange: "bg-warn", red: "bg-danger", blue: "bg-info" };

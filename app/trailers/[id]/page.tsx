@@ -14,6 +14,9 @@ import { lpLabel } from "@/lib/states";
 import { trailerStatusClass } from "@/lib/status";
 import { specLabel } from "@/lib/compare";
 import { withEditReplacements } from "@/lib/tires";
+import { auditCompliance, complianceEntries, fmtDate, stateClass } from "@/lib/compliance";
+import { DocView } from "@/components/compliance-doc";
+import { nowMs } from "@/lib/data/ids";
 import { issueStatusClass, fmtDay, openMajor, openMinor, sevOf, statusLabel } from "@/lib/issues";
 import { MinorBadge, SeverityPill } from "@/components/severity-pill";
 import { FixDamageDialog } from "@/components/fix-damage-dialog";
@@ -39,6 +42,7 @@ function TrailerDetailBody() {
   const [edit, setEdit] = useState(false);
   const [remove, setRemove] = useState(false);
   const [fixing, setFixing] = useState(false);
+  const [now] = useState(() => nowMs());
   const [hoverPos, setHoverPos] = useState<string | null>(null);
   const [zoom, setZoom] = useState<{ src: string; label: string } | null>(null);
   const settings = getSettings();
@@ -97,6 +101,7 @@ function TrailerDetailBody() {
     setTrailer(t);
     setEdit(false);
     audit("Trailer updated", t.unit, `/trailers/${t.id}`);
+    auditCompliance(trailer ?? undefined, t);
     toast(`${t.unit} updated`);
   };
   const deleteTrailer = () => {
@@ -125,6 +130,32 @@ function TrailerDetailBody() {
           <button onClick={() => setFixing(true)} className="rounded-lg bg-danger-solid px-4 py-2 text-sm font-semibold text-white">Fix damage</button>
         </div>
       )}
+      <section data-testid="compliance-card" className="mb-6 rounded-xl border bg-white p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="flex items-center gap-2 text-lg font-semibold text-navy">
+            <ClipboardCheck size={18} />
+            Compliance
+          </h2>
+          {canEdit && <button onClick={() => setEdit(true)} className="text-sm font-semibold text-link underline">Update dates &amp; documents</button>}
+        </div>
+        <div className="mt-4 grid gap-4 md:grid-cols-2">
+          {complianceEntries(trailer, settings, now).map((e) => (
+            <div key={e.item.key} data-testid={`compliance-${e.item.key}`} className="rounded-lg border p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="font-semibold">{e.item.label}</p>
+                <span data-state={e.state} className={`rounded-full border px-2.5 py-0.5 text-xs font-semibold ${stateClass[e.state]}`}>{e.text}</span>
+              </div>
+              <p className="mt-2 text-sm text-secondary">
+                {e.item.key === "inspection" && <>Last inspected: <b>{fmtDate(trailer.inspectionDate)}</b> · </>}
+                Expires: <b>{fmtDate(e.date)}</b>
+              </p>
+              <div className="mt-3">
+                <DocView doc={trailer[e.item.doc]} label={e.item.docLabel} />
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
       {openList.length > 0 && (
         <section data-testid="open-issues" className="mb-6 rounded-xl border border-danger-line bg-white p-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -201,7 +232,7 @@ function TrailerDetailBody() {
                 ["VIN", trailer.vin],
                 ["LP # (plate – state)", lpLabel(trailer.plate, trailer.plateState)],
                 ["Length", `${trailer.length} ft`],
-                ["Registration", trailer.registrationExpiry || "—"],
+                ["Registration expires", fmtDate(trailer.registrationExpiry)],
               ].map(([k, v]) => (
                 <div key={String(k)}>
                   <p className="label">{k}</p>
