@@ -109,7 +109,6 @@ const closed: Handoff[] = Array.from({ length: 4 }, (_, n) => {
   // brake 1AL of the first rental was replaced (worn to 3/8 on the way out, new 8/8 on the way back)
   const inBrakes: BrakeReading[] = (t.brakes as BrakeReading[]).map((b, idx) => (n === 0 && idx === 1 ? { ...b, lining: 8, replaced: true } : b));
   const outBrakes = inBrakes.map((b, idx) => (n === 0 && idx === 1 ? { position: b.position, lining: 3 } : { position: b.position, lining: Math.min(8, b.lining + ((n + idx) % 4 === 0 ? 2 : n % 3 === 0 && idx === 1 ? 1 : 0)) }));
-  const issueNote = n % 6 === 2 ? { "Mud flaps": "Left flap torn" } : undefined;
   const charges = computeCharges({ outDate: new Date(outAt).toISOString(), inDate: new Date(inAt).toISOString(), rental, outTires, inTires, outBrakes, inBrakes, rounding: DEFAULT_SETTINGS.rentRounding });
   if (n % 9 === 4) {
     charges.lines.push({ id: "other-clean", kind: "other", label: "Interior cleaning", qty: 1, unit: "each", rate: 75, amount: 75 });
@@ -119,8 +118,8 @@ const closed: Handoff[] = Array.from({ length: 4 }, (_, n) => {
   const out: Handoff = { ...base, id: `HO-${2001 + 2 * n}`, type: "Check-out", date: new Date(outAt).toISOString(), state: "Closed", linkedId: `HO-${2002 + 2 * n}`, durationSec: 540 + n * 41, damageReported: false, checklist: answers(undefined, t.type), tires: outTires, brakes: outBrakes, photos: n < 3 ? photosFor(n) : [] };
   const inn: Handoff = {
     ...base, id: `HO-${2002 + 2 * n}`, type: "Check-in", date: new Date(inAt).toISOString(), state: "Closed", linkedId: out.id, durationSec: 420 + n * 53,
-    damageReported: !!issueNote, damageTags: issueNote ? ["Left side: Other — torn mud flap"] : [],
-    checklist: answers(issueNote, t.type), tires: n < 5 ? withGauge(inTires) : inTires, brakes: inBrakes, photos: n < 3 ? photosFor(n + 5) : [], charges,
+    damageReported: false, damageTags: [],
+    checklist: answers(undefined, t.type), tires: n < 5 ? withGauge(inTires) : inTires, brakes: inBrakes, photos: n < 3 ? photosFor(n + 5) : [], charges,
   };
   return [out, inn];
 }).flat();
@@ -140,33 +139,15 @@ const open: Handoff[] = trailers.filter((t) => t.status === "Checked Out").map((
 });
 export const handoffs: Handoff[] = [...open, ...closed];
 
-// Open issues: every seeded check-in that came back with a checklist issue. Ids are unique, and the audit log below
-// is built from these same records, so an issue id always points at one trailer and one item.
-let issueNo = 1000;
-export const issues: Issue[] = closed
-  .filter((h) => h.type === "Check-in")
-  .flatMap((h) =>
-    Object.entries(h.checklist ?? {})
-      .filter(([, v]) => !v.ok)
-      .map(([item, v]) => {
-        const id = `ISS-${++issueNo}`;
-        const by = h.createdBy ?? "Alex Rivera";
-        return {
-          company_id: company.id, id, trailerId: h.trailerId, item, note: v.note, severity: "Minor" as const, photos: [],
-          reportedBy: by, reportedAt: h.date, handoffId: h.id, handoffType: "Check-in" as const,
-          driverId: h.driverId, driverName: drivers.find((d) => d.id === h.driverId)?.name ?? h.driverId, status: "Open" as const,
-          history: [{ id: `ise-${id}`, at: h.date, by, kind: "reported" as const, text: `MINOR damage found at check-in ${h.id}: ${v.note}`, handoffId: h.id }],
-        };
-      }),
-  );
+// The demo starts with NO damages: no issue records, no damage events in the audit log, no damage charges.
+export const issues: Issue[] = [];
 
 const unitOf = (id: string) => trailers.find((t) => t.id === id)?.unit ?? id;
 const stamp = (iso: string) => new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit", timeZone: "America/Chicago" });
-/** Seed audit log, newest first, derived from the seeded handoffs and issues. */
+/** Seed audit log, newest first, derived from the seeded handoffs. */
 export const auditEvents: AuditEvent[] = [
   ...open.map((h) => ({ at: h.date, user: users.find((u) => u.name === h.createdBy), action: "Check-out completed", detail: `${h.id} · ${unitOf(h.trailerId)} · ${h.rental?.customerName ?? ""}`, href: `/handoffs/${h.id}` })),
   ...closed.filter((h) => h.type === "Check-in").map((h) => ({ at: h.date, user: users.find((u) => u.name === h.createdBy), action: "Check-in completed", detail: `${h.id} · ${unitOf(h.trailerId)}`, href: `/handoffs/${h.id}` })),
-  ...issues.map((i) => ({ at: i.reportedAt, user: users.find((u) => u.name === i.reportedBy), action: "Damage reported", detail: `${i.id} · ${unitOf(i.trailerId)} · ${i.item}`, href: `/damages/${i.id}` })),
 ]
   .sort((a, b) => b.at.localeCompare(a.at))
   .map((e, n) => ({ company_id: company.id, id: `a-${n + 1}`, userId: e.user?.id ?? "u-safety", userName: e.user?.name ?? "Alex Rivera", action: e.action, detail: e.detail, timestamp: stamp(e.at), href: e.href }));
