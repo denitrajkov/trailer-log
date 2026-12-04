@@ -3,7 +3,7 @@ import type { BrakeReading, TireReading } from "@/lib/data/types";
 import { brakeLevel, levelColor, levelInk, REPLACED_COLOR, REPLACED_INK, treadLevel, type DemoSettings } from "@/lib/data/settings";
 
 /** Top-down trailer: tires (tread /32) and brakes (lining /8) per axle, coloured by the Settings thresholds. */
-export function TrailerDiagram({ tires, brakes, settings }: { tires: TireReading[]; brakes?: BrakeReading[]; settings: DemoSettings }) {
+export function TrailerDiagram({ tires, brakes, settings, compact = false }: { tires: TireReading[]; brakes?: BrakeReading[]; settings: DemoSettings; compact?: boolean }) {
   const axleX = { 1: 330, 2: 410 } as const;
   const tire = (pos: string) => tires.find((t) => t.position === pos);
   const brake = (pos: string) => brakes?.find((b) => b.position === pos);
@@ -43,7 +43,12 @@ export function TrailerDiagram({ tires, brakes, settings }: { tires: TireReading
     );
   };
   return (
-    <svg viewBox="0 0 520 192" role="img" aria-label="Trailer diagram with tires and brakes" className="h-auto w-full">
+    <svg
+      viewBox={compact ? "12 0 500 192" : "0 0 520 192"}
+      role="img"
+      aria-label="Trailer diagram with tires and brakes"
+      className={compact ? "mx-auto h-auto max-h-[180px] w-full max-w-[420px]" : "h-auto w-full"}
+    >
       <rect x={20} y={70} width={470} height={52} rx={8} fill="#f4f6fa" stroke="#c3ccd2" />
       <text x={40} y={101} fontSize="11" fill="#5b6b7f">
         FRONT

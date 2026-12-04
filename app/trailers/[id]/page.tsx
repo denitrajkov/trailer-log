@@ -221,38 +221,41 @@ function TrailerDetailBody() {
               <b className="text-ink">Notes:</b> {trailer.notes || "No special notes"}
             </p>
           </section>
-          <section className="rounded-xl border bg-white p-6">
+          <section className="rounded-xl border bg-white p-4">
             <div className="flex items-center justify-between">
               <h2 className="text-lg font-semibold text-navy">Tire readings</h2>
               <Gauge size={18} className="text-muted" />
             </div>
-            <div className="mt-4">
-              <TrailerDiagram tires={trailer.tires} brakes={trailer.brakes} settings={settings} />
+            <div className="mt-2">
+              <TrailerDiagram tires={trailer.tires} brakes={trailer.brakes} settings={settings} compact />
             </div>
-            <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-8">
-              {trailer.tires.map((t) => {
-                const prev = t.history.length > 1 ? t.history[t.history.length - 2] : undefined;
-                return (
-                  <div key={t.position} className={`rounded-lg border p-3 text-center ${treadClasses[treadLevel(t.tread, settings)]}`}>
-                    <p className="text-[10px] font-semibold">{t.position}</p>
-                    <p className="mt-2 text-xl font-bold">{t.tread}</p>
-                    <p className="text-[9px]">/32 in</p>
-                    {prev !== undefined && prev !== t.tread && <p className="mt-1 text-[10px]">{t.tread - prev > 0 ? "+" : ""}{t.tread - prev} vs prev</p>}
-                  </div>
-                );
-              })}
+            <div className="mt-2 grid grid-cols-4 gap-1.5 lg:grid-cols-8">
+              {trailer.tires.map((t) => (
+                <div
+                  key={t.position}
+                  title={`Tire ${t.position}: ${t.tread}/32`}
+                  className={`flex h-12 items-center justify-center gap-1.5 rounded-md border px-1 text-sm font-bold ${treadClasses[treadLevel(t.tread, settings)]}`}
+                >
+                  <span className="text-[11px] font-semibold">{t.position}</span>
+                  <span>{t.tread}/32</span>
+                </div>
+              ))}
             </div>
             {!!trailer.brakes?.length && (
-              <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+              <div className="mt-1.5 grid grid-cols-4 gap-1.5">
                 {trailer.brakes.map((b) => (
-                  <div key={b.position} className={`rounded-lg border p-3 text-center ${treadClasses[brakeLevel(b.lining, settings)]}`}>
-                    <p className="text-[10px] font-semibold">Brake {b.position}</p>
-                    <p className="mt-1 text-xl font-bold">{b.lining}<span className="text-[10px] font-normal">/8</span></p>
+                  <div
+                    key={b.position}
+                    title={`Brake ${b.position}: ${b.lining}/8`}
+                    className={`flex h-12 items-center justify-center gap-1.5 rounded-md border px-1 text-sm font-bold ${treadClasses[brakeLevel(b.lining, settings)]}`}
+                  >
+                    <span className="text-[11px] font-semibold">{b.position}</span>
+                    <span>{b.lining}/8</span>
                   </div>
                 ))}
               </div>
             )}
-            <p className="mt-3 text-xs text-muted">
+            <p className="mt-2 text-xs text-muted">
               Green ≥ {settings.greenThreshold}/32 · amber ≥ {settings.amberThreshold}/32 · red below. Brand {trailer.tires[0]?.brand}, size {trailer.tires[0]?.size}.
             </p>
           </section>
