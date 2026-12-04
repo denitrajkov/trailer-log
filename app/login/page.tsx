@@ -5,7 +5,6 @@ import {
   ArrowRight,
   ShieldCheck,
   ClipboardList,
-  Smartphone,
 } from "lucide-react";
 import { setSession } from "@/lib/data/session";
 import { audit } from "@/lib/data/actions";
