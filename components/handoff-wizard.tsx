@@ -610,7 +610,7 @@ function WizardInner({ mode, presetId, presetDriver, onReset }: { mode: Mode; pr
   const pickerIssues = data.issues();
   const pickerHandoffs = data.handoffs();
   const pickerDrivers = data.drivers();
-  const pickerCols = isIn ? "md:grid-cols-[80px_90px_1.1fr_1.1fr_1fr_80px_1.2fr_100px_28px]" : "md:grid-cols-[90px_100px_1.2fr_1.2fr_1.3fr_110px_104px]";
+  const pickerCols = isIn ? "md:grid-cols-[80px_90px_1.4fr_1.4fr_1fr_70px_1.1fr_92px_24px]" : "md:grid-cols-[90px_100px_1.5fr_1.5fr_1.2fr_92px_96px]";
   const chosenCustomer = customers.find((c) => c.id === customerId);
   const daysOut = previous ? calDaysOut(previous.date, new Date(when || nowMs()).getTime()) : 0;
 
@@ -715,7 +715,7 @@ function WizardInner({ mode, presetId, presetDriver, onReset }: { mode: Mode; pr
                   {isIn && <span>Driver</span>}
                   {isIn && <span>Days out</span>}
                   <span>Flags</span>
-                  <span>Status</span>
+                  <span className="justify-self-end">Status</span>
                   <span />
                 </div>
               )}
@@ -727,7 +727,7 @@ function WizardInner({ mode, presetId, presetDriver, onReset }: { mode: Mode; pr
                 const out = isIn ? findOpenStartInspection(pickerHandoffs, t.id) : undefined;
                 const days = out ? fmtDaysOut(calDaysOut(out.date, startedAt)) : "—";
                 const selected = trailerId === t.id;
-                const pill = <span className={`inline-block whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold ${trailerStatusClass[t.status]}`}>{t.status}</span>;
+                const pill = <span className={`inline-block justify-self-end whitespace-nowrap rounded-full border border-transparent px-2 py-0.5 text-xs font-semibold ${trailerStatusClass[t.status]}`}>{t.status}</span>;
                 const badges = (
                   <span className="flex flex-wrap items-center gap-1.5">
                     <MinorBadge count={minors} />
@@ -743,7 +743,7 @@ function WizardInner({ mode, presetId, presetDriver, onReset }: { mode: Mode; pr
                         <span className="truncate opacity-60">{t.type}</span>
                         <span className="truncate opacity-60">{t.make} · {t.year}</span>
                         <span className="truncate opacity-60">{plate}</span>
-                        <span className={`text-xs font-medium text-danger-ink ${isIn ? "col-span-3" : "col-span-1"}`}>Major damage: cannot be checked out</span>
+                        <span className={`text-xs font-medium text-danger-ink ${isIn ? "col-span-3" : "col-span-1"}`}>Major damage: locked</span>
                         {pill}
                         <button onClick={() => setFixFor(t.id)} className="justify-self-end rounded-lg border border-danger-line bg-white px-2.5 py-1 text-xs font-semibold text-danger-ink hover:bg-danger-soft">Fix damage</button>
                       </div>
