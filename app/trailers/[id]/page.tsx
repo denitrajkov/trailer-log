@@ -106,6 +106,10 @@ function TrailerDetailBody() {
   const minorCount = openMinor(issues, trailer.id).length;
   const resolved = issues.filter((i) => i.status !== "Open").sort((a, b) => (b.resolution?.at ?? "").localeCompare(a.resolution?.at ?? ""));
   const lastMeasured = [...handoffs].filter((h) => h.tires?.length).sort((x, y) => y.date.localeCompare(x.date))[0];
+  const proofPhotos = [
+    ...(lastMeasured?.tires ?? []).filter((t) => t.gauge).map((t) => ({ pos: t.position, src: t.gauge as string, label: `Tire ${t.position} gauge photo · ${t.tread}/32` })),
+    ...(lastMeasured?.brakes ?? []).filter((b) => b.photo).map((b) => ({ pos: b.position, src: b.photo as string, label: `Brake ${b.position} photo · ${b.lining}/8` })),
+  ];
   const driver = data.drivers().find((d) => d.id === trailer.currentDriverId);
   const timeline = [
     ...handoffs.map((h) => ({ key: h.id, at: h.date, title: `${h.type} completed`, href: `/handoffs/${h.id}`, kind: "handoff" as const })),
@@ -331,6 +335,19 @@ function TrailerDetailBody() {
                 </div>
               </div>
             </div>
+            {proofPhotos.length > 0 && (
+              <div data-testid="proof-photos" className="mt-4 border-t pt-3">
+                <p className="mb-2 text-xs font-medium text-slate-500">Tire gauge and brake photos · from {lastMeasured?.id}</p>
+                <div className="grid grid-cols-4 gap-2 sm:grid-cols-6">
+                  {proofPhotos.map((p) => (
+                    <button key={p.label} type="button" onClick={() => setZoom({ src: p.src, label: p.label })} aria-label={p.label} onMouseEnter={() => setHoverPos(p.pos)} onMouseLeave={() => setHoverPos(null)} className={`relative overflow-hidden rounded-lg border ${hoverPos === p.pos ? "ring-2 ring-navy" : ""}`}>
+                      <Photo src={p.src} alt={p.label} sizes="(min-width: 640px) 8vw, 22vw" className="h-16 w-full object-cover" />
+                      <span className="absolute bottom-0 left-0 bg-white/90 px-1 text-[10px] font-semibold">{p.pos}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
           </section>
         </div>
         <div className="contents lg:flex lg:flex-col lg:gap-6">
