@@ -33,13 +33,6 @@ export default function LoginPage() {
       icon: ClipboardList,
       tone: "bg-tint text-navy",
     },
-    {
-      title: "Driver",
-      name: "Jordan Smith",
-      desc: "Scan, inspect, and sign",
-      icon: Smartphone,
-      tone: "bg-warn-soft text-warn-ink",
-    },
   ];
   return (
     <main className="grid min-h-screen lg:grid-cols-[1.1fr_.9fr]">
