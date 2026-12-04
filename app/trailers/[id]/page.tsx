@@ -10,26 +10,43 @@ import { audit, toast } from "@/lib/data/actions";
 import { canManage, getSession, isAdmin } from "@/lib/data/session";
 import { brakeLevel, getSettings, treadClasses, treadLevel } from "@/lib/data/settings";
 import { TrailerVerticalDiagram } from "@/components/trailer-vertical-diagram";
-import { lpLabel } from "@/lib/states";
 import { trailerStatusClass } from "@/lib/status";
 import { specLabel } from "@/lib/compare";
 import { complianceEntries, fmtDate, stateClass } from "@/lib/compliance";
 import { DocView } from "@/components/compliance-doc";
 import { nowMs } from "@/lib/data/ids";
 import { issueStatusClass, fmtDay, openMajor, openMinor, sevOf, statusLabel } from "@/lib/issues";
-import { MinorBadge, SeverityPill } from "@/components/severity-pill";
+import { CanRentBadge, MinorBadge, SeverityPill } from "@/components/severity-pill";
 import { FixDamageDialog } from "@/components/fix-damage-dialog";
 import { trailerQrValue } from "@/lib/data/qr";
 import { groupPhotos } from "@/lib/compare";
 import { QRCodeSVG } from "qrcode.react";
 import { Lightbox } from "@/components/lightbox";
-import { Wrench, ArrowLeft, Pencil, Trash2, Camera, Clock, Gauge, TriangleAlert, ClipboardCheck, MoreHorizontal, PackageCheck, RefreshCw } from "lucide-react";
+import { Wrench, ArrowLeft, Pencil, Trash2, Camera, Clock, Gauge, TriangleAlert, ClipboardCheck, MoreHorizontal, PackageCheck, RefreshCw, History, X } from "lucide-react";
 
 export default function TrailerDetail() {
   return (
     <Shell>
       <TrailerDetailBody />
     </Shell>
+  );
+}
+
+function Head({ title, right }: { title: string; right?: React.ReactNode }) {
+return (
+    <div className="flex items-center justify-between gap-2">
+      <h2 className="text-base font-semibold text-navy">{title}</h2>
+      {right}
+    </div>
+  );
+}
+
+function KV({ k, v, mono }: { k: string; v: React.ReactNode; mono?: boolean }) {
+return (
+    <div className="min-w-0">
+      <p className="text-xs font-medium text-muted">{k}</p>
+      <p className={`mt-0.5 break-words text-[15px] font-semibold text-ink ${mono ? "font-mono text-[13px]" : ""}`}>{v === "" || v == null ? "—" : v}</p>
+    </div>
   );
 }
 
@@ -40,6 +57,7 @@ function TrailerDetailBody() {
   const [trailer, setTrailer] = useState<Trailer | null>(() => data.trailers().find((t) => t.id === id) || null);
   const [section, setSection] = useState<TrailerSection | null>(null);
   const [menu, setMenu] = useState(false);
+  const [log, setLog] = useState(false);
   const [remove, setRemove] = useState(false);
   const [fixing, setFixing] = useState(false);
   const [now] = useState(() => nowMs());
@@ -125,6 +143,17 @@ function TrailerDetailBody() {
     router.push("/trailers");
   };
 
+  const card = "rounded-xl border bg-white p-5";
+  const comp = Object.fromEntries(complianceEntries(trailer, settings, now).map((e) => [e.item.key, e]));
+  const pill = (e: (typeof comp)[string]) => (
+    <span data-state={e.state} className={`rounded-full border px-2.5 py-0.5 text-xs font-semibold ${stateClass[e.state]}`}>{e.text}</span>
+  );
+  const checkout = handoffs.filter((h) => h.type === "Check-out" && h.state === "Open").sort((a, b) => b.date.localeCompare(a.date))[0];
+  const daysOut = checkout ? Math.max(0, Math.floor((now - new Date(checkout.date).getTime()) / 86400000)) : 0;
+  const assigned = !!(driver || checkout) && trailer.status === "Checked Out";
+  const createdAt = [...(data.audit().filter((a) => a.detail.startsWith(trailer.unit) && /added|created/i.test(a.action)).map((a) => a.timestamp)), ...handoffs.map((h) => h.date)].sort()[0];
+  const logEvents = data.audit().filter((a) => a.href === `/trailers/${trailer.id}` || a.detail.startsWith(`${trailer.unit} `) || a.detail === trailer.unit).sort((a, b) => b.timestamp.localeCompare(a.timestamp));
+
   return (
     <>
       <button onClick={() => router.push("/trailers")} className="mb-6 flex items-center gap-2 text-sm text-muted">
@@ -140,69 +169,14 @@ function TrailerDetailBody() {
           <button onClick={() => setFixing(true)} className="rounded-lg bg-danger-solid px-4 py-2 text-sm font-semibold text-white">Fix damage</button>
         </div>
       )}
-      <section data-testid="compliance-card" className="mb-6 rounded-xl border bg-white p-5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="flex items-center gap-2 text-lg font-semibold text-navy">
-            <ClipboardCheck size={18} />
-            Compliance
-          </h2>
-        </div>
-        <div className="mt-4 grid gap-4 md:grid-cols-2">
-          {complianceEntries(trailer, settings, now).map((e) => (
-            <div key={e.item.key} data-testid={`compliance-${e.item.key}`} className="rounded-lg border p-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="font-semibold">{e.item.label}</p>
-                <span className="flex items-center gap-2">
-                  <span data-state={e.state} className={`rounded-full border px-2.5 py-0.5 text-xs font-semibold ${stateClass[e.state]}`}>{e.text}</span>
-                  {editBtn(e.item.key)}
-                </span>
-              </div>
-              <p className="mt-2 text-sm text-secondary">
-                {e.item.key === "inspection" && <>Last inspected: <b>{fmtDate(trailer.inspectionDate)}</b> · </>}
-                Expires: <b>{fmtDate(e.date)}</b>
-              </p>
-              <div className="mt-3">
-                <DocView doc={trailer[e.item.doc]} label={e.item.docLabel} />
-              </div>
-            </div>
-          ))}
-        </div>
-      </section>
-      {openList.length > 0 && (
-        <section data-testid="open-issues" className="mb-6 rounded-xl border border-danger-line bg-white p-5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="flex items-center gap-2 font-bold text-danger-ink">
-              <TriangleAlert size={18} />
-              Open damages ({openList.length})
-            </h2>
-            <button onClick={() => setFixing(true)} className="rounded-lg border border-danger-line bg-white px-3 py-1.5 text-sm font-semibold text-danger-ink hover:bg-danger-soft">Fix damage</button>
-          </div>
-          <ul className="mt-3 space-y-2">
-            {openList.map((i) => (
-              <li key={i.id}>
-                <button onClick={() => router.push(`/damages/${i.id}`)} className={`flex w-full flex-wrap items-center justify-between gap-2 rounded-lg px-4 py-2.5 text-left text-sm hover:brightness-95 ${sevOf(i) === "Major" ? "bg-danger-soft" : "bg-warn-soft"}`}>
-                  <span className="flex flex-wrap items-center gap-2">
-                    <SeverityPill severity={sevOf(i)} />
-                    <b>{i.item}</b> – {i.note} <span className="text-xs text-muted">(reported {fmtDay(i.reportedAt)})</span>
-                  </span>
-                  <span className="text-xs font-semibold text-link underline">{i.id}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <h1 className="text-[28px] font-bold text-navy">{trailer.unit}</h1>
             <span className={`rounded-full px-3 py-1 text-xs font-semibold ${trailerStatusClass[trailer.status]}`}>{trailer.status}</span>
             <MinorBadge count={minorCount} />
           </div>
-          <p className="mt-1 text-sm text-muted">
-            {trailer.make} {trailer.model} · {trailer.year}
-            {driver && ` · with ${driver.name}`}
-          </p>
+          {createdAt && <p className="mt-1 text-sm text-muted">Created on {fmtDay(createdAt)}</p>}
         </div>
         <div className="flex flex-wrap gap-2">
           {trailer.status === "In Yard" && (
@@ -217,6 +191,10 @@ function TrailerDetailBody() {
               Check in
             </button>
           )}
+          <button type="button" onClick={() => setLog(true)} className="flex items-center gap-2 rounded-lg border bg-white px-3 py-2 text-sm font-semibold text-secondary hover:bg-tint">
+            <History size={15} />
+            Change log
+          </button>
           {isAdmin(getSession().role) && (
             <div className="relative">
               <button type="button" aria-label="More actions" aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu((m) => !m)} className="rounded-lg border bg-white p-2 text-secondary hover:bg-tint">
@@ -237,39 +215,49 @@ function TrailerDetailBody() {
           )}
         </div>
       </div>
-      <div className="mt-6 grid gap-6 xl:grid-cols-[1fr_300px]">
-        <div className="space-y-6">
-          <section className="rounded-xl border bg-white p-6">
-            <div className="flex items-center justify-between">
-              <h2 className="text-lg font-semibold text-navy">Specifications</h2>
-              {editBtn("specs")}
+
+      {/* One column on mobile (order 5, 1, 2, 6, 3, 4, 7, 8); two columns from lg. The wrappers use display:contents on mobile so the order-* classes interleave the cards. */}
+      <div className="mt-6 grid grid-cols-1 items-start gap-6 lg:grid-cols-2">
+        <div className="contents lg:flex lg:flex-col lg:gap-6">
+          <section data-testid="card-basic" className={`${card} order-2`}>
+            <Head title="Basic info" right={editBtn("basic")} />
+            <div className="mt-4 grid grid-cols-2 gap-x-6 gap-y-4">
+              <KV k="Type" v={trailer.type} />
+              <KV k="Length" v={`${trailer.length} ft`} />
+              <KV k="Tire size" v={trailer.tires[0]?.size} />
+              <div className="col-span-2">
+                <KV k="Notes" v={trailer.notes || "No special notes"} />
+              </div>
             </div>
-            <div className="mt-4 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
-              {[
-                ["Make", trailer.make],
-                ["Model", trailer.model],
-                ["Year", trailer.year],
-                ["Type", trailer.type],
-                ["VIN", trailer.vin],
-                ["LP # (plate – state)", lpLabel(trailer.plate, trailer.plateState)],
-                ["Length", `${trailer.length} ft`],
-                              ].map(([k, v]) => (
-                <div key={String(k)}>
-                  <p className="label">{k}</p>
-                  <p className={`mt-1 break-all text-sm font-semibold ${k === "VIN" ? "font-mono text-[13px]" : ""}`}>{v}</p>
-                </div>
-              ))}
-            </div>
-            <p className="mt-6 border-t pt-4 text-sm text-muted">
-              <b className="text-ink">Notes:</b> {trailer.notes || "No special notes"}
-            </p>
           </section>
-          <section className="rounded-xl border bg-white p-4">
-            <div className="flex items-center justify-between">
-              <h2 className="text-lg font-semibold text-navy">Tire readings</h2>
-              <Gauge size={18} className="text-muted" />
+          <section data-testid="card-manufacturer" className={`${card} order-3`}>
+            <Head title="Manufacturer" right={editBtn("manufacturer")} />
+            <div className="mt-4 grid grid-cols-2 gap-x-6 gap-y-4">
+              <div className="col-span-2">
+                <KV k="VIN" v={trailer.vin} mono />
+              </div>
+              <KV k="Make" v={trailer.make} />
+              <KV k="Model" v={trailer.model} />
+              <KV k="Year" v={trailer.year} />
             </div>
-            <div className="mt-3 grid gap-5 md:grid-cols-[35fr_65fr]">
+          </section>
+          <section data-testid="compliance-inspection" className={`${card} order-5`}>
+            <Head title="Annual DOT inspection" right={editBtn("inspection")} />
+            <div className="mt-4 grid grid-cols-2 gap-x-6 gap-y-4">
+              <KV k="Inspection date" v={fmtDate(trailer.inspectionDate)} />
+              <KV k="Expires" v={fmtDate(comp.inspection.date)} />
+              <div className="col-span-2 flex items-center gap-2">
+                <span className="text-xs font-medium text-muted">Status</span>
+                {pill(comp.inspection)}
+              </div>
+            </div>
+            <div className="mt-4">
+              <DocView doc={trailer.inspectionDoc} label="Inspection certificate" />
+            </div>
+          </section>
+          <section data-testid="card-tires" className={`${card} order-6 @container`}>
+            <Head title="Tire readings" right={<Gauge size={18} className="text-muted" />} />
+            <div className="mt-3 grid gap-5 @lg:grid-cols-[35fr_65fr]">
               <TrailerVerticalDiagram tires={trailer.tires} brakes={trailer.brakes} settings={settings} hover={hoverPos} onHover={setHoverPos} />
               <div className="space-y-6">
                 <div>
@@ -330,101 +318,196 @@ function TrailerDetailBody() {
               </div>
             </div>
           </section>
-          <section className="rounded-xl border bg-white p-6">
-            <h2 className="text-lg font-semibold text-navy">Photo gallery</h2>
-            {gallery.length ? (
-              <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
-                {gallery.map((p, i) => (
-                  <button key={i} onClick={() => setZoom(p)} aria-label={`Enlarge ${p.label}`} className="relative">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={p.src} alt={p.label} className="h-32 w-full rounded-lg object-cover" />
-                    <span className="absolute bottom-1 left-1 rounded bg-white/90 px-2 py-0.5 text-[10px]">{p.label}</span>
-                  </button>
-                ))}
-              </div>
-            ) : (
-              <div className="mt-4 grid h-36 place-items-center rounded-lg border border-dashed bg-panel text-muted">
-                <div className="text-center">
-                  <Camera className="mx-auto" />
-                  <p className="mt-2 text-sm">No photos yet. They appear after a check-out or check-in.</p>
-                </div>
-              </div>
-            )}
-          </section>
-          {resolved.length > 0 && (
-            <section className="rounded-xl border bg-white p-6" data-testid="resolved-issues">
-              <h2 className="text-lg font-semibold text-navy">Damage history (fixed / closed)</h2>
-              <div className="mt-3 space-y-3">
-                {resolved.map((i) => (
-                  <div key={i.id} className="rounded-lg border p-3 text-sm">
-                    <button onClick={() => router.push(`/damages/${i.id}`)} className="flex w-full flex-wrap items-center justify-between gap-2 text-left">
-                      <span className="flex flex-wrap items-center gap-2">
-                        <SeverityPill severity={sevOf(i)} />
-                        <b>{i.item}</b> – {i.note}
-                      </span>
-                      <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${issueStatusClass[i.status]}`}>{statusLabel(i.status)} {i.resolution ? fmtDay(i.resolution.at) : ""}</span>
-                    </button>
-                    {i.resolution?.note && <p className="mt-1 text-xs text-muted">{i.resolution.note}</p>}
-                    {(i.photos.length > 0 || !!i.resolution?.photos?.length) && (
-                      <div className="mt-2 grid grid-cols-2 gap-3" data-testid="before-after">
-                        <div>
-                          <p className="mb-1 text-[11px] font-semibold text-danger-ink">BEFORE (damage)</p>
-                          <div className="flex flex-wrap gap-1">
-                            {i.photos.slice(0, 3).map((p, n) => (
-                              // eslint-disable-next-line @next/next/no-img-element
-                              <img key={n} src={p} alt={`${i.item} damage photo`} className="h-20 w-28 rounded object-cover" />
-                            ))}
-                          </div>
-                        </div>
-                        <div>
-                          <p className="mb-1 text-[11px] font-semibold text-ok-ink">AFTER (repair)</p>
-                          <div className="flex flex-wrap gap-1">
-                            {(i.resolution?.photos ?? []).slice(0, 3).map((p, n) => (
-                              // eslint-disable-next-line @next/next/no-img-element
-                              <img key={n} src={p} alt={`${i.item} repair photo`} className="h-20 w-28 rounded object-cover" />
-                            ))}
-                          </div>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                ))}
-              </div>
-            </section>
-          )}
         </div>
-        <aside className="space-y-6">
-          <section className="rounded-xl border bg-white p-6 text-center">
-            <h2 className="text-left font-semibold">Trailer QR</h2>
-            <div className="mx-auto mt-4 w-fit rounded-lg border p-3">
-              <QRCodeSVG value={trailerQrValue(trailer.id)} size={150} />
+        <div className="contents lg:flex lg:flex-col lg:gap-6">
+          <section data-testid="card-assignment" className={`${card} order-1`}>
+            <Head
+              title="Current assignment"
+              right={
+                <button type="button" onClick={() => document.getElementById("timeline")?.scrollIntoView({ behavior: "smooth" })} className="text-sm font-semibold text-link underline">
+                  History
+                </button>
+              }
+            />
+            <div className="mt-4 grid grid-cols-2 gap-x-6 gap-y-4">
+              <div>
+                <p className="text-xs font-medium text-muted">Status</p>
+                <span className={`mt-1 inline-block rounded-full px-3 py-1 text-xs font-semibold ${trailerStatusClass[trailer.status]}`}>{trailer.status}</span>
+              </div>
+              {assigned ? (
+                <>
+                  <KV k="Assigned driver" v={driver?.name ?? checkout?.rental?.driverName} />
+                  <KV k="Driver truck #" v={checkout?.rental?.driverTruck} />
+                  <KV k="Customer" v={checkout?.rental?.customerName} />
+                  <KV k="Date out" v={checkout ? fmtDay(checkout.date) : "—"} />
+                  <KV k="Days out" v={checkout ? daysOut : "—"} />
+                </>
+              ) : (
+                <p className="col-span-2 rounded-lg bg-panel px-3 py-2 text-sm text-muted">In yard — not assigned</p>
+              )}
             </div>
-            <p className="mt-3 text-sm font-semibold">{trailer.unit}</p>
-            <p className="text-xs text-muted">Scan at check-out / check-in</p>
-            {canEdit && (
-              <button onClick={() => router.push("/qr-labels")} className="mt-3 text-sm text-link underline">
-                Print labels
-              </button>
+          </section>
+          <section data-testid="compliance-registration" className={`${card} order-4`}>
+            <Head title="Tag (registration)" right={editBtn("registration")} />
+            <div className="mt-4 grid grid-cols-2 gap-x-6 gap-y-4">
+              <KV k="Plate number" v={trailer.plate} />
+              <KV k="State" v={trailer.plateState} />
+              <KV k="Registration expiration date" v={fmtDate(comp.registration.date)} />
+              <div>
+                <p className="text-xs font-medium text-muted">Status</p>
+                <span className="mt-1 inline-block">{pill(comp.registration)}</span>
+              </div>
+            </div>
+            <div className="mt-4">
+              <DocView doc={trailer.registrationDoc} label="Registration" />
+            </div>
+          </section>
+          <section data-testid="open-issues" className={`${card} order-7 ${openList.length ? "border-danger-line" : ""}`}>
+            <Head
+              title={`Open damages${openList.length ? ` (${openList.length})` : ""}`}
+              right={openList.length > 0 && <button onClick={() => setFixing(true)} className="rounded-lg border border-danger-line bg-white px-3 py-1.5 text-sm font-semibold text-danger-ink hover:bg-danger-soft">Fix damage</button>}
+            />
+            {openList.length ? (
+              <ul className="mt-3 space-y-2">
+                {openList.map((i) => (
+                  <li key={i.id}>
+                    <button onClick={() => router.push(`/damages/${i.id}`)} className={`flex w-full flex-wrap items-center justify-between gap-2 rounded-lg px-4 py-2.5 text-left text-sm hover:brightness-95 ${sevOf(i) === "Major" ? "bg-danger-soft" : "bg-warn-soft"}`}>
+                      <span className="flex flex-wrap items-center gap-2">
+                        <CanRentBadge severity={sevOf(i)} />
+                        <b>{i.item}</b> – {i.note} <span className="text-xs text-muted">(reported {fmtDay(i.reportedAt)})</span>
+                      </span>
+                      <span className="text-xs font-semibold text-link underline">{i.id}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="mt-3 rounded-lg bg-panel px-3 py-2 text-sm text-muted">No open damages</p>
             )}
           </section>
-          <section className="rounded-xl border bg-white p-6">
-            <h2 className="text-lg font-semibold text-navy">Timeline</h2>
-            <div className="mt-4 max-h-96 space-y-2 overflow-y-auto">
-              {timeline.map((e) => (
-                <button key={e.key} onClick={() => e.href && router.push(e.href)} className="flex w-full gap-3 rounded-lg p-2 text-left hover:bg-accent-soft">
-                  {e.kind === "damage" ? <TriangleAlert size={16} className="mt-0.5 text-danger-ink0" /> : e.kind === "returned" ? <Wrench size={16} className={`mt-0.5 ${e.kind === "returned" ? "text-ok-ink" : "text-warn-ink"}`} /> : e.kind === "tire" ? <RefreshCw size={16} className="mt-0.5 text-rep-ink" /> : <Clock size={16} className="mt-0.5 text-muted" />}
-                  <div>
-                    <p className="text-sm font-medium">{e.title}</p>
-                    {"detail" in e && e.detail && <p className={`text-xs ${e.kind === "tire" ? "text-rep-ink" : "text-secondary"}`}>{e.detail}</p>}
-                    <p className="text-xs text-muted">{new Date(e.at).toLocaleString("en-US")}</p>
-                  </div>
+        </div>
+      </div>
+
+      <section id="timeline" className={`${card} mt-6 scroll-mt-4`}>
+        <Head title="Timeline" />
+        <div className="mt-4 max-h-96 space-y-2 overflow-y-auto">
+          {timeline.map((e) => (
+            <button key={e.key} onClick={() => e.href && router.push(e.href)} className="flex w-full gap-3 rounded-lg p-2 text-left hover:bg-accent-soft">
+              {e.kind === "damage" ? <TriangleAlert size={16} className="mt-0.5 text-danger-ink0" /> : e.kind === "returned" ? <Wrench size={16} className={`mt-0.5 ${e.kind === "returned" ? "text-ok-ink" : "text-warn-ink"}`} /> : e.kind === "tire" ? <RefreshCw size={16} className="mt-0.5 text-rep-ink" /> : <Clock size={16} className="mt-0.5 text-muted" />}
+              <div>
+                <p className="text-sm font-medium">{e.title}</p>
+                {"detail" in e && e.detail && <p className={`text-xs ${e.kind === "tire" ? "text-rep-ink" : "text-secondary"}`}>{e.detail}</p>}
+                <p className="text-xs text-muted">{new Date(e.at).toLocaleString("en-US")}</p>
+              </div>
+            </button>
+          ))}
+          {!timeline.length && <p className="text-sm text-muted">No history yet</p>}
+        </div>
+      </section>
+
+      <div className="mt-6 grid items-start gap-6 lg:grid-cols-2">
+        <section className={card}>
+          <Head title="Photo gallery" />
+          {gallery.length ? (
+            <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
+              {gallery.map((p, i) => (
+                <button key={i} onClick={() => setZoom(p)} aria-label={`Enlarge ${p.label}`} className="relative">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={p.src} alt={p.label} className="h-32 w-full rounded-lg object-cover" />
+                  <span className="absolute bottom-1 left-1 rounded bg-white/90 px-2 py-0.5 text-[10px]">{p.label}</span>
                 </button>
               ))}
-              {!timeline.length && <p className="text-sm text-muted">No history yet</p>}
+            </div>
+          ) : (
+            <div className="mt-4 grid h-36 place-items-center rounded-lg border border-dashed bg-panel text-muted">
+              <div className="text-center">
+                <Camera className="mx-auto" />
+                <p className="mt-2 text-sm">No photos yet. They appear after a check-out or check-in.</p>
+              </div>
+            </div>
+          )}
+        </section>
+        <section className={`${card} text-center`}>
+          <h2 className="text-left text-base font-semibold text-navy">Trailer QR</h2>
+          <div className="mx-auto mt-4 w-fit rounded-lg border p-3">
+            <QRCodeSVG value={trailerQrValue(trailer.id)} size={150} />
+          </div>
+          <p className="mt-3 text-sm font-semibold">{trailer.unit}</p>
+          <p className="text-xs text-muted">Scan at check-out / check-in</p>
+          {canEdit && (
+            <button onClick={() => router.push("/qr-labels")} className="mt-3 text-sm text-link underline">
+              Print labels
+            </button>
+          )}
+        </section>
+        {resolved.length > 0 && (
+          <section className={`${card} lg:col-span-2`} data-testid="resolved-issues">
+            <Head title="Damage history (fixed / closed)" />
+            <div className="mt-3 space-y-3">
+              {resolved.map((i) => (
+                <div key={i.id} className="rounded-lg border p-3 text-sm">
+                  <button onClick={() => router.push(`/damages/${i.id}`)} className="flex w-full flex-wrap items-center justify-between gap-2 text-left">
+                    <span className="flex flex-wrap items-center gap-2">
+                      <SeverityPill severity={sevOf(i)} />
+                      <b>{i.item}</b> – {i.note}
+                    </span>
+                    <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${issueStatusClass[i.status]}`}>{statusLabel(i.status)} {i.resolution ? fmtDay(i.resolution.at) : ""}</span>
+                  </button>
+                  {i.resolution?.note && <p className="mt-1 text-xs text-muted">{i.resolution.note}</p>}
+                  {(i.photos.length > 0 || !!i.resolution?.photos?.length) && (
+                    <div className="mt-2 grid grid-cols-2 gap-3" data-testid="before-after">
+                      <div>
+                        <p className="mb-1 text-[11px] font-semibold text-danger-ink">BEFORE (damage)</p>
+                        <div className="flex flex-wrap gap-1">
+                          {i.photos.slice(0, 3).map((p, n) => (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img key={n} src={p} alt={`${i.item} damage photo`} className="h-20 w-28 rounded object-cover" />
+                          ))}
+                        </div>
+                      </div>
+                      <div>
+                        <p className="mb-1 text-[11px] font-semibold text-ok-ink">AFTER (repair)</p>
+                        <div className="flex flex-wrap gap-1">
+                          {(i.resolution?.photos ?? []).slice(0, 3).map((p, n) => (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img key={n} src={p} alt={`${i.item} repair photo`} className="h-20 w-28 rounded object-cover" />
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              ))}
             </div>
           </section>
-        </aside>
+        )}
       </div>
+      {log && (
+        <div className="fixed inset-0 z-[70] overflow-y-auto bg-navy/35 p-4 sm:p-8" role="dialog" aria-label="Change log">
+          <div className="mx-auto max-w-2xl rounded-xl bg-white shadow-2xl">
+            <div className="flex items-center justify-between border-b px-6 py-5">
+              <div>
+                <h2 className="text-lg font-semibold text-navy">Change log</h2>
+                <p className="text-sm text-muted">{trailer.unit}</p>
+              </div>
+              <button type="button" aria-label="Close" onClick={() => setLog(false)}><X size={20} /></button>
+            </div>
+            <ul className="max-h-[60vh] divide-y overflow-y-auto px-6">
+              {logEvents.map((a) => (
+                <li key={a.id} className="py-3 text-sm">
+                  <p className="font-semibold">{a.action}</p>
+                  <p className="text-secondary">{a.detail}</p>
+                  <p className="text-xs text-muted">{a.userName} · {new Date(a.timestamp).toLocaleString("en-US")}</p>
+                </li>
+              ))}
+              {!logEvents.length && <li className="py-8 text-center text-sm text-muted">No changes recorded for this trailer yet</li>}
+            </ul>
+            <div className="flex justify-end border-t px-6 py-4">
+              <button type="button" onClick={() => setLog(false)} className="rounded-lg border px-4 py-2 text-sm">Close</button>
+            </div>
+          </div>
+        </div>
+      )}
       {fixing && <FixDamageDialog trailerId={trailer.id} onClose={() => setFixing(false)} onChanged={() => setTrailer(data.trailers().find((x) => x.id === trailer.id) ?? trailer)} />}
       <Lightbox src={zoom?.src ?? null} label={zoom?.label} onClose={() => setZoom(null)} />
       {section && canEdit && <TrailerSectionDialog trailer={trailer} section={section} onSave={saveSection} onClose={() => setSection(null)} />}

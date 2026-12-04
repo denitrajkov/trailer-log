@@ -14,8 +14,8 @@ import { specLabel } from "@/lib/compare";
 import { withEditReplacements, TREAD } from "@/lib/tires";
 import { US_STATES } from "@/lib/states";
 
-export type TrailerSection = "specs" | "inspection" | "registration" | "tires" | "brakes";
-export const SECTION_TITLE: Record<TrailerSection, string> = { specs: "Specifications", inspection: "Annual inspection", registration: "Registration", tires: "Tires", brakes: "Brakes" };
+export type TrailerSection = "basic" | "manufacturer" | "inspection" | "registration" | "tires" | "brakes";
+export const SECTION_TITLE: Record<TrailerSection, string> = { basic: "Basic info", manufacturer: "Manufacturer", inspection: "Annual DOT inspection", registration: "Tag (registration)", tires: "Tires", brakes: "Brakes" };
 
 const input = "mt-1 h-10 w-full rounded-lg border px-3 font-normal outline-none focus:border-info";
 const cell = "h-9 rounded border px-2 text-xs";
@@ -29,7 +29,7 @@ type Props = { trailer: Trailer; onSave: SectionSave; onClose: () => void };
 /** One small dialog per trailer section. Only that section's fields; Save / Cancel; red-border validation like the rest of the app. */
 export function TrailerSectionDialog({ trailer, section, onSave, onClose }: Props & { section: TrailerSection }) {
   const props = { trailer, onSave, onClose };
-  if (section === "specs") return <SpecsForm {...props} />;
+  if (section === "basic" || section === "manufacturer") return <SpecsForm {...props} part={section} />;
   if (section === "inspection") return <InspectionForm {...props} />;
   if (section === "registration") return <RegistrationForm {...props} />;
   if (section === "tires") return <TiresForm {...props} />;
@@ -85,51 +85,58 @@ const docChange = (label: string, a: ComplianceDoc | undefined, b: ComplianceDoc
   out.push(b ? (a ? `${label} replaced (${b.name})` : `${label} added (${b.name})`) : `${label} removed`);
 };
 
-function SpecsForm({ trailer, onSave, onClose }: Props) {
-  const [v, setV] = useState({ unit: trailer.unit, vin: trailer.vin, make: trailer.make, model: trailer.model, year: trailer.year, type: trailer.type, length: trailer.length, plate: trailer.plate, plateState: trailer.plateState ?? "", notes: trailer.notes });
+function SpecsForm({ trailer, onSave, onClose, part }: Props & { part: "basic" | "manufacturer" }) {
+  const basic = part === "basic";
+  const [v, setV] = useState({ unit: trailer.unit, vin: trailer.vin, make: trailer.make, model: trailer.model, year: trailer.year, type: trailer.type, length: trailer.length, notes: trailer.notes });
   const set = (k: keyof typeof v, val: string | number) => setV((cur) => ({ ...cur, [k]: val }));
   const validate = () => {
     const E: Record<string, string> = {};
-    if (!v.unit.trim()) E.unit = "Unit number is required";
-    else if (data.trailers().some((t) => t.id !== trailer.id && t.unit.toLowerCase() === v.unit.trim().toLowerCase())) E.unit = "That unit number already exists";
-    if (v.vin.length !== 17) E.vin = "Enter a 17-character VIN";
-    if (!v.make.trim()) E.make = "Make is required";
-    if (!(v.year >= 1980 && v.year <= 2100)) E.year = "Enter a year (1980 or later)";
-    if (!(v.length > 0)) E.length = "Enter the length in feet";
-    if (!v.plate.trim()) E.plate = "Plate is required";
+    if (basic) {
+      if (!v.unit.trim()) E.unit = "Unit number is required";
+      else if (data.trailers().some((t) => t.id !== trailer.id && t.unit.toLowerCase() === v.unit.trim().toLowerCase())) E.unit = "That unit number already exists";
+      if (!(v.length > 0)) E.length = "Enter the length in feet";
+    } else {
+      if (v.vin.length !== 17) E.vin = "Enter a 17-character VIN";
+      if (!v.make.trim()) E.make = "Make is required";
+      if (!(v.year >= 1980 && v.year <= 2100)) E.year = "Enter a year (1980 or later)";
+    }
     return E;
   };
   const build: SectionBuilder = () => {
     const changes: string[] = [];
-    diff("Unit #", trailer.unit, v.unit.trim(), changes);
-    diff("VIN", trailer.vin, v.vin, changes);
-    diff("Make", trailer.make, v.make.trim(), changes);
-    diff("Model", trailer.model, v.model.trim(), changes);
-    diff("Year", String(trailer.year), String(v.year), changes);
-    diff("Type", trailer.type, v.type, changes);
-    diff("Length", `${trailer.length} ft`, `${v.length} ft`, changes);
-    diff("Plate", trailer.plate, v.plate.trim(), changes);
-    diff("Plate state", trailer.plateState ?? "", v.plateState, changes);
-    if (trailer.notes !== v.notes) changes.push("Notes changed");
-    return { next: { ...trailer, ...v, unit: v.unit.trim(), make: v.make.trim(), model: v.model.trim(), plate: v.plate.trim(), type: v.type as TrailerType }, changes };
+    if (basic) {
+      diff("Unit #", trailer.unit, v.unit.trim(), changes);
+      diff("Type", trailer.type, v.type, changes);
+      diff("Length", `${trailer.length} ft`, `${v.length} ft`, changes);
+      if (trailer.notes !== v.notes) changes.push("Notes changed");
+    } else {
+      diff("VIN", trailer.vin, v.vin, changes);
+      diff("Make", trailer.make, v.make.trim(), changes);
+      diff("Model", trailer.model, v.model.trim(), changes);
+      diff("Year", String(trailer.year), String(v.year), changes);
+    }
+    const next: Trailer = basic ? { ...trailer, unit: v.unit.trim(), type: v.type as TrailerType, length: v.length, notes: v.notes } : { ...trailer, vin: v.vin, make: v.make.trim(), model: v.model.trim(), year: v.year };
+    return { next, changes };
   };
   const form = useSectionForm(validate, build, onSave);
   const err = form.err;
-  const body = (
+  const body = basic ? (
     <div className="grid gap-4 sm:grid-cols-2">
       <Field label="Unit number" required error={err("unit")}><input value={v.unit} onChange={(e) => set("unit", e.target.value)} className={input} /></Field>
+      <Field label="Type"><select value={v.type} onChange={(e) => set("type", e.target.value)} className={input}><option>Dry Van</option><option>Reefer</option></select></Field>
+      <Field label="Length (ft)" required error={err("length")}><input type="number" value={v.length} onChange={(e) => set("length", Number(e.target.value))} className={input} /></Field>
+      <p className="self-end pb-2 text-xs text-muted">Tire size is changed in Tire readings.</p>
+      <Field label="Notes" className="sm:col-span-2"><textarea value={v.notes} onChange={(e) => set("notes", e.target.value)} className="mt-1 min-h-20 w-full rounded-lg border p-3 font-normal" /></Field>
+    </div>
+  ) : (
+    <div className="grid gap-4 sm:grid-cols-2">
       <Field label="VIN (17 characters)" required error={err("vin")}><input value={v.vin} onChange={(e) => set("vin", e.target.value)} className={input} /></Field>
       <Field label="Make" required error={err("make")}><input value={v.make} onChange={(e) => set("make", e.target.value)} className={input} /></Field>
       <Field label="Model"><input value={v.model} onChange={(e) => set("model", e.target.value)} className={input} /></Field>
       <Field label="Year" required error={err("year")}><input type="number" value={v.year} onChange={(e) => set("year", Number(e.target.value))} className={input} /></Field>
-      <Field label="Type"><select value={v.type} onChange={(e) => set("type", e.target.value)} className={input}><option>Dry Van</option><option>Reefer</option></select></Field>
-      <Field label="Length (ft)" required error={err("length")}><input type="number" value={v.length} onChange={(e) => set("length", Number(e.target.value))} className={input} /></Field>
-      <Field label="Plate" required error={err("plate")}><input value={v.plate} onChange={(e) => set("plate", e.target.value)} className={input} /></Field>
-      <Field label="Plate state"><select value={v.plateState} onChange={(e) => set("plateState", e.target.value)} className={input}>{US_STATES.map((st) => <option key={st}>{st}</option>)}</select></Field>
-      <Field label="Notes" className="sm:col-span-2"><textarea value={v.notes} onChange={(e) => set("notes", e.target.value)} className="mt-1 min-h-20 w-full rounded-lg border p-3 font-normal" /></Field>
     </div>
   );
-  return <Shell title="Specifications" unit={trailer.unit} form={form} onClose={onClose}>{body}</Shell>;
+  return <Shell title={SECTION_TITLE[part]} unit={trailer.unit} form={form} onClose={onClose}>{body}</Shell>;
 }
 
 function InspectionForm({ trailer, onSave, onClose }: Props) {
@@ -163,30 +170,42 @@ function InspectionForm({ trailer, onSave, onClose }: Props) {
       <DocField label="Inspection certificate" doc={doc} onChange={setDoc} />
     </div>
   );
-  return <Shell title="Annual inspection" unit={trailer.unit} form={form} onClose={onClose}>{body}</Shell>;
+  return <Shell title="Annual DOT inspection" unit={trailer.unit} form={form} onClose={onClose}>{body}</Shell>;
 }
 
 function RegistrationForm({ trailer, onSave, onClose }: Props) {
   const [expiry, setExpiry] = useState(trailer.registrationExpiry ?? "");
+  const [plate, setPlate] = useState(trailer.plate);
+  const [plateState, setPlateState] = useState(trailer.plateState ?? "");
   const [doc, setDoc] = useState<ComplianceDoc | undefined>(trailer.registrationDoc);
   const build: SectionBuilder = () => {
     const changes: string[] = [];
+    diff("Plate", trailer.plate, plate.trim(), changes);
+    diff("Plate state", trailer.plateState ?? "", plateState, changes);
     diff("Registration expiry", fmtDate(trailer.registrationExpiry), fmtDate(expiry), changes);
     docChange("Registration document", trailer.registrationDoc, doc, changes);
-    return { next: { ...trailer, registrationExpiry: expiry, registrationDoc: doc }, changes };
+    return { next: { ...trailer, plate: plate.trim(), plateState, registrationExpiry: expiry, registrationDoc: doc }, changes };
   };
-  const validate = () => ({} as Record<string, string>);
+  const validate = () => {
+    const E: Record<string, string> = {};
+    if (!plate.trim()) E.plate = "Plate is required";
+    return E;
+  };
   const form = useSectionForm(validate, build, onSave);
   const err = form.err;
   const body = (
     <div className="space-y-4">
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="Plate number" required error={err("plate")}><input value={plate} onChange={(e) => setPlate(e.target.value)} className={input} /></Field>
+        <Field label="State"><select value={plateState} onChange={(e) => setPlateState(e.target.value)} className={input}>{US_STATES.map((st) => <option key={st}>{st}</option>)}</select></Field>
+      </div>
       <Field label="Registration expiration date" error={err("expiry")}>
         <input type="date" aria-label="Registration expiration date" value={expiry} onChange={(e) => setExpiry(e.target.value)} className={input} />
       </Field>
       <DocField label="Registration" doc={doc} onChange={setDoc} />
     </div>
   );
-  return <Shell title="Registration" unit={trailer.unit} form={form} onClose={onClose}>{body}</Shell>;
+  return <Shell title="Tag (registration)" unit={trailer.unit} form={form} onClose={onClose}>{body}</Shell>;
 }
 
 function TiresForm({ trailer, onSave, onClose }: Props) {
