@@ -230,13 +230,13 @@ function TrailerDetailBody() {
             </div>
             <div className="mt-3 grid gap-5 md:grid-cols-[35fr_65fr]">
               <TrailerVerticalDiagram tires={trailer.tires} brakes={trailer.brakes} settings={settings} hover={hoverPos} onHover={setHoverPos} />
-              <div className="space-y-4">
+              <div className="space-y-6">
                 <div>
-                  <p className="label">Tires</p>
-                  <div className="mt-2 space-y-1.5">
+                  <p className="label font-bold text-slate-700">Tires</p>
+                  <div className="mt-2 space-y-2.5">
                     {([1, 2] as const).map((axle) => (
                       <div key={axle} className="flex flex-wrap items-center gap-1.5">
-                        <span className="w-14 text-xs font-semibold text-muted">Axle {axle}:</span>
+                        <span className="w-14 text-xs font-bold text-slate-700">Axle {axle}:</span>
                         {["LO", "LI", "RI", "RO"].map((io) => {
                           const t = trailer.tires.find((x) => x.position === `${axle}${io}`);
                           if (!t) return null;
@@ -257,7 +257,7 @@ function TrailerDetailBody() {
                 </div>
                 {!!trailer.brakes?.length && (
                   <div>
-                    <p className="label">Brakes</p>
+                    <p className="label font-bold text-slate-700">Brakes</p>
                     <div className="mt-2 flex flex-wrap gap-1.5">
                       {["1AL", "1AR", "2AL", "2AR"].map((pos) => {
                         const b = trailer.brakes?.find((x) => x.position === pos);

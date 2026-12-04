@@ -40,6 +40,7 @@ export function TrailerVerticalDiagram({
     return (
       <g key={pos} {...pointer(pos)}>
         <title>{`Tire ${pos}${t ? `: ${t.tread}/32` : ""}`}</title>
+        <rect x={cx - 16} y={y} width={32} height={30} rx={5} fill="#ffffff" />
         <rect x={cx - 16} y={y} width={32} height={30} rx={5} fill={color} fillOpacity={active(pos) ? 0.4 : 0.16} stroke={color} strokeWidth={active(pos) ? 3 : t?.replaced ? 2 : 1} />
         <text x={cx} y={y + 10} textAnchor="middle" fontSize="7" fill="#475569">
           {pos}
@@ -76,23 +77,23 @@ export function TrailerVerticalDiagram({
     <div className="relative mx-auto w-full max-w-[270px]">
       <svg viewBox="0 0 270 336" role="img" aria-label="Trailer diagram, top view, with tires and brakes" className="h-auto max-h-[320px] w-full">
         <rect x={80} y={22} width={110} height={308} rx={14} fill="#f4f6fa" stroke="#c3ccd2" strokeWidth={1.5} />
-        <text x={135} y={42} textAnchor="middle" fontSize="10" fontWeight="600" fill="#5b6b7f">
+        <text x={135} y={44} textAnchor="middle" fontSize="13" fontWeight="700" fill="#334155">
           FRONT
         </text>
-        <text x={135} y={322} textAnchor="middle" fontSize="10" fontWeight="600" fill="#5b6b7f">
+        <text x={135} y={318} textAnchor="middle" fontSize="13" fontWeight="700" fill="#334155">
           REAR
         </text>
-        <line x1={96} x2={174} y1={316} y2={316} stroke="#c3ccd2" strokeWidth={2} />
-        <text x={42} y={207} textAnchor="middle" fontSize="9" fontWeight="600" fill="#5b6b7f">
+        <text x={42} y={207} textAnchor="middle" fontSize="13" fontWeight="700" fill="#334155">
           LEFT
         </text>
-        <text x={228} y={207} textAnchor="middle" fontSize="9" fontWeight="600" fill="#5b6b7f">
+        <text x={228} y={207} textAnchor="middle" fontSize="13" fontWeight="700" fill="#334155">
           RIGHT
         </text>
         {([1, 2] as const).map((a) => (
           <g key={a}>
             <line x1={8} x2={262} y1={axleY[a]} y2={axleY[a]} stroke="#9aa7b4" strokeWidth={2} strokeDasharray="4 3" />
-            <text x={135} y={axleY[a] + 3} textAnchor="middle" fontSize="8" fill="#5b6b7f">
+            <rect x={107} y={axleY[a] - 17} width={56} height={13} rx={2} fill="#ffffff" />
+            <text x={135} y={axleY[a] - 7} textAnchor="middle" fontSize="10" fontWeight="700" fill="#334155">
               AXLE {a}
             </text>
           </g>
