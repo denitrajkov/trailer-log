@@ -9,7 +9,7 @@ import { ConfirmDialog } from "@/components/confirm";
 import { audit, toast } from "@/lib/data/actions";
 import { canManage, getSession } from "@/lib/data/session";
 import { brakeLevel, getSettings, treadClasses, treadLevel } from "@/lib/data/settings";
-import { TrailerDiagram } from "@/components/trailer-diagram";
+import { TrailerVerticalDiagram } from "@/components/trailer-vertical-diagram";
 import { lpLabel } from "@/lib/states";
 import { trailerStatusClass } from "@/lib/status";
 import { specLabel } from "@/lib/compare";
@@ -39,6 +39,7 @@ function TrailerDetailBody() {
   const [edit, setEdit] = useState(false);
   const [remove, setRemove] = useState(false);
   const [fixing, setFixing] = useState(false);
+  const [hoverPos, setHoverPos] = useState<string | null>(null);
   const [zoom, setZoom] = useState<{ src: string; label: string } | null>(null);
   const settings = getSettings();
   const canEdit = canManage(getSession().role);
@@ -61,6 +62,7 @@ function TrailerDetailBody() {
   const majorList = openMajor(issues, trailer.id);
   const minorCount = openMinor(issues, trailer.id).length;
   const resolved = issues.filter((i) => i.status !== "Open").sort((a, b) => (b.resolution?.at ?? "").localeCompare(a.resolution?.at ?? ""));
+  const lastMeasured = [...handoffs].filter((h) => h.tires?.length).sort((x, y) => y.date.localeCompare(x.date))[0];
   const driver = data.drivers().find((d) => d.id === trailer.currentDriverId);
   const timeline = [
     ...handoffs.map((h) => ({ key: h.id, at: h.date, title: `${h.type} ${h.status === "Completed" ? "completed" : h.status === "Reviewed" ? "reviewed" : "pending review"}`, href: `/handoffs/${h.id}`, kind: "handoff" as const })),
@@ -226,38 +228,66 @@ function TrailerDetailBody() {
               <h2 className="text-lg font-semibold text-navy">Tire readings</h2>
               <Gauge size={18} className="text-muted" />
             </div>
-            <div className="mt-2">
-              <TrailerDiagram tires={trailer.tires} brakes={trailer.brakes} settings={settings} compact />
-            </div>
-            <div className="mt-2 grid grid-cols-4 gap-1.5 lg:grid-cols-8">
-              {trailer.tires.map((t) => (
-                <div
-                  key={t.position}
-                  title={`Tire ${t.position}: ${t.tread}/32`}
-                  className={`flex h-12 items-center justify-center gap-1.5 rounded-md border px-1 text-sm font-bold ${treadClasses[treadLevel(t.tread, settings)]}`}
-                >
-                  <span className="text-[11px] font-semibold">{t.position}</span>
-                  <span>{t.tread}/32</span>
-                </div>
-              ))}
-            </div>
-            {!!trailer.brakes?.length && (
-              <div className="mt-1.5 grid grid-cols-4 gap-1.5">
-                {trailer.brakes.map((b) => (
-                  <div
-                    key={b.position}
-                    title={`Brake ${b.position}: ${b.lining}/8`}
-                    className={`flex h-12 items-center justify-center gap-1.5 rounded-md border px-1 text-sm font-bold ${treadClasses[brakeLevel(b.lining, settings)]}`}
-                  >
-                    <span className="text-[11px] font-semibold">{b.position}</span>
-                    <span>{b.lining}/8</span>
+            <div className="mt-3 grid gap-5 md:grid-cols-[35fr_65fr]">
+              <TrailerVerticalDiagram tires={trailer.tires} brakes={trailer.brakes} settings={settings} hover={hoverPos} onHover={setHoverPos} />
+              <div className="space-y-4">
+                <div>
+                  <p className="label">Tires</p>
+                  <div className="mt-2 space-y-1.5">
+                    {([1, 2] as const).map((axle) => (
+                      <div key={axle} className="flex flex-wrap items-center gap-1.5">
+                        <span className="w-14 text-xs font-semibold text-muted">Axle {axle}:</span>
+                        {["LO", "LI", "RI", "RO"].map((io) => {
+                          const t = trailer.tires.find((x) => x.position === `${axle}${io}`);
+                          if (!t) return null;
+                          return (
+                            <span
+                              key={t.position}
+                              onMouseEnter={() => setHoverPos(t.position)}
+                              onMouseLeave={() => setHoverPos(null)}
+                              className={`rounded-full border px-2.5 py-1 text-xs font-semibold ${t.replaced ? "border-rep-line bg-rep-soft text-rep-ink" : treadClasses[treadLevel(t.tread, settings)]} ${hoverPos === t.position ? "ring-2 ring-navy" : ""}`}
+                            >
+                              {t.position} {t.tread}/32
+                            </span>
+                          );
+                        })}
+                      </div>
+                    ))}
                   </div>
-                ))}
+                </div>
+                {!!trailer.brakes?.length && (
+                  <div>
+                    <p className="label">Brakes</p>
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      {["1AL", "1AR", "2AL", "2AR"].map((pos) => {
+                        const b = trailer.brakes?.find((x) => x.position === pos);
+                        if (!b) return null;
+                        return (
+                          <span
+                            key={pos}
+                            onMouseEnter={() => setHoverPos(pos)}
+                            onMouseLeave={() => setHoverPos(null)}
+                            className={`rounded-full border px-2.5 py-1 text-xs font-semibold ${b.replaced ? "border-rep-line bg-rep-soft text-rep-ink" : treadClasses[brakeLevel(b.lining, settings)]} ${hoverPos === pos ? "ring-2 ring-navy" : ""}`}
+                          >
+                            {pos} {b.lining}/8
+                          </span>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+                <div className="space-y-1 text-xs text-muted">
+                  <p>
+                    Green ≥ {settings.greenThreshold}/32 · amber ≥ {settings.amberThreshold}/32 · red below. Brand {trailer.tires[0]?.brand}, size {trailer.tires[0]?.size}.
+                  </p>
+                  {lastMeasured && (
+                    <p>
+                      Last measured: {fmtDay(lastMeasured.date)} ({lastMeasured.id})
+                    </p>
+                  )}
+                </div>
               </div>
-            )}
-            <p className="mt-2 text-xs text-muted">
-              Green ≥ {settings.greenThreshold}/32 · amber ≥ {settings.amberThreshold}/32 · red below. Brand {trailer.tires[0]?.brand}, size {trailer.tires[0]?.size}.
-            </p>
+            </div>
           </section>
           <section className="rounded-xl border bg-white p-6">
             <h2 className="text-lg font-semibold text-navy">Photo gallery</h2>
