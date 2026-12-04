@@ -20,6 +20,7 @@ import { itemSeverity } from "@/lib/data/defaults";
 import { damageRows, driverTotal, payerLabel, signatureText, withDamageCharges } from "@/lib/agreement";
 import { SeverityPill } from "./severity-pill";
 import { MinorBadge } from "./severity-pill";
+import { trailerStatusClass } from "@/lib/status";
 import { FixDamageDialog } from "./fix-damage-dialog";
 import { getPosition } from "@/lib/geo";
 import { WalkAroundVideoSection, type VideoDraft } from "@/components/walkaround-video";
@@ -606,6 +607,10 @@ function WizardInner({ mode, presetId, presetDriver, onReset }: { mode: Mode; pr
     .filter((t) => (eligible(t) || (!isIn && t.status === "Damaged")) && `${t.unit} ${t.vin} ${t.plate}`.toLowerCase().includes(query.trim().toLowerCase()))
     .sort((a, b) => a.unit.localeCompare(b.unit))
     .slice(0, 30);
+  const pickerIssues = data.issues();
+  const pickerHandoffs = data.handoffs();
+  const pickerDrivers = data.drivers();
+  const pickerCols = isIn ? "md:grid-cols-[80px_90px_1.1fr_1.1fr_1fr_80px_1.2fr_100px_28px]" : "md:grid-cols-[90px_100px_1.2fr_1.2fr_1.3fr_110px_104px]";
   const chosenCustomer = customers.find((c) => c.id === customerId);
   const daysOut = previous ? calDaysOut(previous.date, new Date(when || nowMs()).getTime()) : 0;
 
@@ -700,38 +705,96 @@ function WizardInner({ mode, presetId, presetDriver, onReset }: { mode: Mode; pr
             </div>
             {scanning && <div id="qr-reader" className="mt-4 overflow-hidden rounded-lg border" />}
             <InvalidGroup error={err("trailer")} className="mt-3 rounded-lg">
-            <div className="grid max-h-[55vh] content-start gap-2 overflow-y-auto sm:grid-cols-2 xl:grid-cols-3">
-              {trailerList.map((t) =>
-                eligible(t) ? (
+            <div role="list" aria-label="Trailers" className="max-h-[55vh] overflow-y-auto rounded-xl border bg-white">
+              {trailerList.length > 0 && (
+                <div className={`hidden gap-3 border-b bg-panel px-4 py-2 text-[11px] font-semibold uppercase tracking-wide text-muted md:grid ${pickerCols}`}>
+                  <span>Unit #</span>
+                  <span>Type</span>
+                  <span>Make · Year</span>
+                  <span>Plate – State</span>
+                  {isIn && <span>Driver</span>}
+                  {isIn && <span>Days out</span>}
+                  <span>Flags</span>
+                  <span>Status</span>
+                  <span />
+                </div>
+              )}
+              {trailerList.map((t) => {
+                const ok = eligible(t);
+                const minors = openMinor(pickerIssues, t.id).length;
+                const lowTread = t.tires.some((x) => x.tread >= TREAD.legalMin && treadLevel(x.tread, settings) === "low") || !!t.brakes?.some((b) => b.lining >= 0 && brakeLevel(b.lining, settings) === "low");
+                const drv = pickerDrivers.find((d) => d.id === t.currentDriverId);
+                const out = isIn ? findOpenStartInspection(pickerHandoffs, t.id) : undefined;
+                const days = out ? fmtDaysOut(calDaysOut(out.date, startedAt)) : "—";
+                const selected = trailerId === t.id;
+                const pill = <span className={`inline-block whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-semibold ${trailerStatusClass[t.status]}`}>{t.status}</span>;
+                const badges = (
+                  <span className="flex flex-wrap items-center gap-1.5">
+                    <MinorBadge count={minors} />
+                    {lowTread && <span className="rounded-full border border-danger-line bg-danger-soft px-2 py-0.5 text-xs font-semibold text-danger-ink">Low tread</span>}
+                  </span>
+                );
+                const plate = lpLabel(t.plate, t.plateState);
+                if (!ok)
+                  return (
+                    <div key={t.id} role="listitem" data-testid="trailer-disabled" title={`${t.unit} has a major damage and cannot be checked out`} className="border-b border-l-4 border-l-transparent bg-tint px-4 py-2 text-muted last:border-b-0">
+                      <div className={`hidden min-h-14 items-center gap-3 md:grid ${pickerCols}`}>
+                        <span className="font-bold opacity-60">{t.unit}</span>
+                        <span className="truncate opacity-60">{t.type}</span>
+                        <span className="truncate opacity-60">{t.make} · {t.year}</span>
+                        <span className="truncate opacity-60">{plate}</span>
+                        <span className={`text-xs font-medium text-danger-ink ${isIn ? "col-span-3" : "col-span-1"}`}>Major damage: cannot be checked out</span>
+                        {pill}
+                        <button onClick={() => setFixFor(t.id)} className="justify-self-end rounded-lg border border-danger-line bg-white px-2.5 py-1 text-xs font-semibold text-danger-ink hover:bg-danger-soft">Fix damage</button>
+                      </div>
+                      <div className="flex flex-col gap-1 md:hidden">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-bold opacity-60">{t.unit}</span>
+                          {pill}
+                        </div>
+                        <p className="text-xs opacity-60">{t.make} · {plate}</p>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-medium text-danger-ink">Major damage: cannot be checked out</span>
+                          <button onClick={() => setFixFor(t.id)} className="rounded-lg border border-danger-line bg-white px-2.5 py-1 text-xs font-semibold text-danger-ink hover:bg-danger-soft">Fix damage</button>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                return (
                   <button
                     key={t.id}
+                    role="listitem"
                     onClick={() => selectTrailer(t)}
-                    className={`flex w-full items-center justify-between rounded-lg border p-3 text-left ${trailerId === t.id ? "border-info bg-panel" : "hover:bg-accent-soft"}`}
+                    aria-pressed={selected}
+                    className={`block w-full border-b border-l-4 px-4 py-2 text-left last:border-b-0 ${selected ? "border-l-info bg-info-soft" : "border-l-transparent hover:bg-accent-soft"}`}
                   >
-                    <div>
-                      <p className="font-semibold">{t.unit}</p>
-                      <p className="text-xs text-muted">{t.make} · {lpLabel(t.plate, t.plateState)}</p>
-                    </div>
-                    <span className="flex items-center gap-2 text-xs">
-                      <MinorBadge count={openMinor(data.issues(), t.id).length} />
-                      {t.status}
+                    <span className={`hidden min-h-14 items-center gap-3 md:grid ${pickerCols}`}>
+                      <span className="font-bold">{t.unit}</span>
+                      <span className="truncate">{t.type}</span>
+                      <span className="truncate">{t.make} · {t.year}</span>
+                      <span className="truncate">{plate}</span>
+                      {isIn && <span className="truncate">{drv?.name ?? "—"}</span>}
+                      {isIn && <span>{days}</span>}
+                      {badges}
+                      {pill}
+                      <span className="flex justify-end">{selected && <Check size={18} className="text-info" aria-label="Selected" />}</span>
+                    </span>
+                    <span className="flex flex-col gap-1 md:hidden">
+                      <span className="flex items-center justify-between gap-2">
+                        <span className="font-bold">{t.unit}</span>
+                        <span className="flex items-center gap-2">
+                          {pill}
+                          {selected && <Check size={18} className="text-info" aria-label="Selected" />}
+                        </span>
+                      </span>
+                      <span className="text-xs text-muted">{t.make} · {plate}{isIn ? ` · ${drv?.name ?? "—"} · ${days}` : ""}</span>
+                      {(minors > 0 || lowTread) && badges}
                     </span>
                   </button>
-                ) : (
-                  <div key={t.id} data-testid="trailer-disabled" title={`${t.unit} has a major damage and cannot be checked out`} className="flex w-full items-center justify-between gap-2 rounded-lg border border-dashed bg-tint p-3 text-left text-muted">
-                    <div className="opacity-60">
-                      <p className="font-semibold">{t.unit}</p>
-                      <p className="text-xs">{t.make} · {lpLabel(t.plate, t.plateState)}</p>
-                    </div>
-                    <span className="flex items-center gap-2">
-                      <span className="rounded-full bg-danger-solid px-2.5 py-1 text-xs font-bold text-white">Damage</span>
-                      <button onClick={() => setFixFor(t.id)} className="rounded-lg border border-danger-line bg-white px-2.5 py-1 text-xs font-semibold text-danger-ink hover:bg-danger-soft">Fix damage</button>
-                    </span>
-                  </div>
-                ),
-              )}
+                );
+              })}
               {!trailerList.some((t) => eligible(t)) && (
-                <p className="py-6 text-center text-sm text-muted sm:col-span-2 xl:col-span-3">{isIn ? "No trailers are currently checked out." : "No trailers in the yard match."}</p>
+                <p className="py-6 text-center text-sm text-muted">{isIn ? "No trailers are currently checked out." : "No trailers in the yard match."}</p>
               )}
             </div>
             </InvalidGroup>
