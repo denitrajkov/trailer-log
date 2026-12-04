@@ -22,7 +22,8 @@ import { trailerQrValue } from "@/lib/data/qr";
 import { groupPhotos } from "@/lib/compare";
 import { QRCodeSVG } from "qrcode.react";
 import { Lightbox } from "@/components/lightbox";
-import { Wrench, ArrowLeft, Pencil, Trash2, Camera, Clock, Gauge, TriangleAlert, ClipboardCheck, MoreHorizontal, PackageCheck, RefreshCw, History, X } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
+import { Truck, Factory, ShieldCheck, Tag, User, QrCode, Wrench, ArrowLeft, Pencil, Trash2, Camera, Clock, Gauge, TriangleAlert, ClipboardCheck, MoreHorizontal, PackageCheck, RefreshCw, History, X } from "lucide-react";
 
 export default function TrailerDetail() {
   return (
@@ -32,10 +33,27 @@ export default function TrailerDetail() {
   );
 }
 
-function Head({ title, right }: { title: string; right?: React.ReactNode }) {
-return (
-    <div className="flex items-center justify-between gap-2">
-      <h2 className="text-base font-semibold text-navy">{title}</h2>
+/** Card colour themes: 3px left border, tinted header strip and icon colour. */
+const TONES = {
+  blue: { border: "border-l-blue-500", strip: "bg-blue-50", icon: "text-blue-600" },
+  indigo: { border: "border-l-indigo-500", strip: "bg-indigo-50", icon: "text-indigo-600" },
+  green: { border: "border-l-emerald-500", strip: "bg-emerald-50", icon: "text-emerald-600" },
+  amber: { border: "border-l-amber-500", strip: "bg-amber-50", icon: "text-amber-600" },
+  red: { border: "border-l-red-500", strip: "bg-red-50", icon: "text-red-600" },
+  teal: { border: "border-l-teal-500", strip: "bg-teal-50", icon: "text-teal-600" },
+  gray: { border: "border-l-slate-400", strip: "bg-slate-50", icon: "text-slate-500" },
+} as const;
+type Tone = keyof typeof TONES;
+/** Card shell: the header strip is the first child, every other child gets the horizontal padding. */
+const cardCls = (tone: Tone, extra = "") => `overflow-hidden rounded-xl border border-l-[3px] ${TONES[tone].border} bg-white pb-4 [&>:not(:first-child)]:mx-5 ${extra}`;
+
+function Head({ title, icon: Icon, tone, right }: { title: string; icon: LucideIcon; tone: Tone; right?: React.ReactNode }) {
+  return (
+    <div className={`flex items-center justify-between gap-2 border-b px-5 py-2.5 ${TONES[tone].strip}`}>
+      <h2 className="flex items-center gap-2 text-base font-bold text-navy">
+        <Icon size={17} className={TONES[tone].icon} />
+        {title}
+      </h2>
       {right}
     </div>
   );
@@ -44,8 +62,8 @@ return (
 function KV({ k, v, mono }: { k: string; v: React.ReactNode; mono?: boolean }) {
 return (
     <div className="min-w-0">
-      <p className="text-xs font-medium text-muted">{k}</p>
-      <p className={`mt-0.5 break-words text-[15px] font-semibold text-ink ${mono ? "font-mono text-[13px]" : ""}`}>{v === "" || v == null ? "—" : v}</p>
+      <p className="text-xs font-medium text-slate-500">{k}</p>
+      <p className={`mt-0.5 break-words text-[15px] font-bold text-ink ${mono ? "font-mono text-[13px]" : ""}`}>{v === "" || v == null ? "—" : v}</p>
     </div>
   );
 }
@@ -143,7 +161,6 @@ function TrailerDetailBody() {
     router.push("/trailers");
   };
 
-  const card = "rounded-xl border bg-white p-5";
   const comp = Object.fromEntries(complianceEntries(trailer, settings, now).map((e) => [e.item.key, e]));
   const pill = (e: (typeof comp)[string]) => (
     <span data-state={e.state} className={`rounded-full border px-2.5 py-0.5 text-xs font-semibold ${stateClass[e.state]}`}>{e.text}</span>
@@ -219,16 +236,16 @@ function TrailerDetailBody() {
       {/* One column on mobile (order 5, 1, 2, 6, 3, 4, 7, 8); two columns from lg. The wrappers use display:contents on mobile so the order-* classes interleave the cards. */}
       <div className="mt-6 grid grid-cols-1 items-start gap-6 lg:grid-cols-2">
         <div className="contents lg:flex lg:flex-col lg:gap-6">
-          <section data-testid="card-basic" className="order-2 rounded-xl border bg-white px-5 py-3.5">
-            <Head title="Basic info" right={editBtn("basic")} />
+          <section data-testid="card-basic" className={cardCls("blue", "order-2")}>
+            <Head title="Basic info" icon={Truck} tone="blue" right={editBtn("basic")} />
             <div className="mt-3 grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-3">
               <KV k="Type" v={trailer.type} />
               <KV k="Length" v={`${trailer.length} ft`} />
               <KV k="Tire size" v={trailer.tires[0]?.size} />
             </div>
           </section>
-          <section data-testid="card-manufacturer" className="order-3 rounded-xl border bg-white px-5 py-3.5">
-            <Head title="Manufacturer" right={editBtn("manufacturer")} />
+          <section data-testid="card-manufacturer" className={cardCls("indigo", "order-3")}>
+            <Head title="Manufacturer" icon={Factory} tone="indigo" right={editBtn("manufacturer")} />
             <div className="mt-3 grid grid-cols-2 gap-x-6 gap-y-3 xl:grid-cols-[minmax(0,2.2fr)_1fr_1fr_0.6fr]">
               <div className="order-1">
                 <KV k="VIN" v={trailer.vin} mono />
@@ -244,22 +261,23 @@ function TrailerDetailBody() {
               </div>
             </div>
           </section>
-          <section data-testid="compliance-inspection" className={`${card} order-5`}>
-            <Head title="Annual DOT inspection" right={editBtn("inspection")} />
-            <div className="mt-4 grid grid-cols-2 gap-x-6 gap-y-4">
+          <section data-testid="compliance-inspection" className={cardCls("green", "order-5")}>
+            <Head title="Annual DOT inspection" icon={ShieldCheck} tone="green" right={editBtn("inspection")} />
+            <div className="mt-3 grid grid-cols-2 gap-x-5 gap-y-3 sm:flex sm:flex-wrap sm:items-end">
               <KV k="Inspection date" v={fmtDate(trailer.inspectionDate)} />
               <KV k="Expires" v={fmtDate(comp.inspection.date)} />
-              <div className="col-span-2 flex items-center gap-2">
-                <span className="text-xs font-medium text-muted">Status</span>
+              <div>
+                <p className="mb-0.5 text-xs font-medium text-slate-500">Status</p>
                 {pill(comp.inspection)}
               </div>
-            </div>
-            <div className="mt-4">
-              <DocView doc={trailer.inspectionDoc} label="Inspection certificate" />
+              <div>
+                <p className="mb-0.5 text-xs font-medium text-slate-500">Certificate</p>
+                <DocView doc={trailer.inspectionDoc} label="Inspection certificate" compact />
+              </div>
             </div>
           </section>
-          <section data-testid="card-tires" className={`${card} order-6 @container`}>
-            <Head title="Tire readings" right={<Gauge size={18} className="text-muted" />} />
+          <section data-testid="card-tires" className={cardCls("teal", "order-6 @container")}>
+            <Head title="Tire readings" icon={Gauge} tone="teal" />
             <div className="mt-3 grid gap-5 @lg:grid-cols-[35fr_65fr]">
               <TrailerVerticalDiagram tires={trailer.tires} brakes={trailer.brakes} settings={settings} hover={hoverPos} onHover={setHoverPos} />
               <div className="space-y-6">
@@ -323,9 +341,11 @@ function TrailerDetailBody() {
           </section>
         </div>
         <div className="contents lg:flex lg:flex-col lg:gap-6">
-          <section data-testid="card-assignment" className={`${card} order-1`}>
+          <section data-testid="card-assignment" className={cardCls("blue", "order-1")}>
             <Head
               title="Current assignment"
+              icon={User}
+              tone="blue"
               right={
                 <button type="button" onClick={() => document.getElementById("timeline")?.scrollIntoView({ behavior: "smooth" })} className="text-sm font-semibold text-link underline">
                   History
@@ -350,23 +370,26 @@ function TrailerDetailBody() {
               )}
             </div>
           </section>
-          <section data-testid="compliance-registration" className={`${card} order-4`}>
-            <Head title="Tag (registration)" right={editBtn("registration")} />
-            <div className="mt-4 grid grid-cols-2 gap-x-6 gap-y-4">
+          <section data-testid="compliance-registration" className={cardCls("amber", "order-4")}>
+            <Head title="Tag (registration)" icon={Tag} tone="amber" right={editBtn("registration")} />
+            <div className="mt-3 grid grid-cols-2 gap-x-5 gap-y-3 sm:flex sm:flex-wrap sm:items-end">
               <KV k="Plate number" v={trailer.plate} />
               <KV k="State" v={trailer.plateState} />
-              <KV k="Registration expiration date" v={fmtDate(comp.registration.date)} />
+              <KV k="Registration expires" v={fmtDate(comp.registration.date)} />
               <div>
-                <p className="text-xs font-medium text-muted">Status</p>
-                <span className="mt-1 inline-block">{pill(comp.registration)}</span>
+                <p className="mb-0.5 text-xs font-medium text-slate-500">Status</p>
+                {pill(comp.registration)}
+              </div>
+              <div>
+                <p className="mb-0.5 text-xs font-medium text-slate-500">Document</p>
+                <DocView doc={trailer.registrationDoc} label="Registration" compact />
               </div>
             </div>
-            <div className="mt-4">
-              <DocView doc={trailer.registrationDoc} label="Registration" />
-            </div>
           </section>
-          <section data-testid="open-issues" className={`${card} order-7 ${openList.length ? "border-danger-line" : ""}`}>
+          <section data-testid="open-issues" className={cardCls("red", "order-7")}>
             <Head
+              icon={TriangleAlert}
+              tone="red"
               title={`Open damages${openList.length ? ` (${openList.length})` : ""}`}
               right={openList.length > 0 && <button onClick={() => setFixing(true)} className="rounded-lg border border-danger-line bg-white px-3 py-1.5 text-sm font-semibold text-danger-ink hover:bg-danger-soft">Fix damage</button>}
             />
@@ -391,8 +414,8 @@ function TrailerDetailBody() {
         </div>
       </div>
 
-      <section id="timeline" className={`${card} mt-6 scroll-mt-4`}>
-        <Head title="Timeline" />
+      <section id="timeline" className={cardCls("gray", "mt-6 scroll-mt-4")}>
+        <Head title="Timeline" icon={Clock} tone="gray" />
         <div className="mt-4 max-h-96 space-y-2 overflow-y-auto">
           {timeline.map((e) => (
             <button key={e.key} onClick={() => e.href && router.push(e.href)} className="flex w-full gap-3 rounded-lg p-2 text-left hover:bg-accent-soft">
@@ -409,8 +432,8 @@ function TrailerDetailBody() {
       </section>
 
       <div className="mt-6 grid items-start gap-6 lg:grid-cols-2">
-        <section className={card}>
-          <Head title="Photo gallery" />
+        <section className={cardCls("gray")}>
+          <Head title="Photo gallery" icon={Camera} tone="gray" />
           {gallery.length ? (
             <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
               {gallery.map((p, i) => (
@@ -430,8 +453,9 @@ function TrailerDetailBody() {
             </div>
           )}
         </section>
-        <section className={`${card} text-center`}>
-          <h2 className="text-left text-base font-semibold text-navy">Trailer QR</h2>
+        <section className={cardCls("gray")}>
+          <Head title="Trailer QR" icon={QrCode} tone="gray" />
+          <div className="text-center">
           <div className="mx-auto mt-4 w-fit rounded-lg border p-3">
             <QRCodeSVG value={trailerQrValue(trailer.id)} size={150} />
           </div>
@@ -442,10 +466,11 @@ function TrailerDetailBody() {
               Print labels
             </button>
           )}
+          </div>
         </section>
         {resolved.length > 0 && (
-          <section className={`${card} lg:col-span-2`} data-testid="resolved-issues">
-            <Head title="Damage history (fixed / closed)" />
+          <section className={cardCls("gray", "lg:col-span-2")} data-testid="resolved-issues">
+            <Head title="Damage history (fixed / closed)" icon={Wrench} tone="gray" />
             <div className="mt-3 space-y-3">
               {resolved.map((i) => (
                 <div key={i.id} className="rounded-lg border p-3 text-sm">

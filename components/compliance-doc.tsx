@@ -35,25 +35,26 @@ export function openDoc(doc: ComplianceDoc) {
   }
 }
 
-export function DocThumb({ doc, label }: { doc: ComplianceDoc; label: string }) {
+export function DocThumb({ doc, label, small = false }: { doc: ComplianceDoc; label: string; small?: boolean }) {
+  const size = small ? "h-10 w-10" : "h-14 w-14";
   return doc.type === "application/pdf" ? (
-    <span className="grid h-14 w-14 shrink-0 place-items-center rounded-lg border bg-panel text-danger-ink" aria-label={`${label} (PDF)`}>
-      <FileText size={22} />
+    <span className={`grid ${size} shrink-0 place-items-center rounded-lg border bg-panel text-danger-ink`} aria-label={`${label} (PDF)`}>
+      <FileText size={small ? 18 : 22} />
     </span>
   ) : (
     // eslint-disable-next-line @next/next/no-img-element
-    <img src={doc.src} alt={label} className="h-14 w-14 shrink-0 rounded-lg border object-cover" />
+    <img src={doc.src} alt={label} className={`${size} shrink-0 rounded-lg border object-cover`} />
   );
 }
 
 /** Thumbnail + View for a stored document (read-only). */
-export function DocView({ doc, label }: { doc?: ComplianceDoc; label: string }) {
-  if (!doc) return <p className="text-xs text-muted">No {label.toLowerCase()} uploaded</p>;
+export function DocView({ doc, label, compact = false }: { doc?: ComplianceDoc; label: string; compact?: boolean }) {
+  if (!doc) return <p className={compact ? "text-sm font-semibold text-muted" : "text-xs text-muted"}>{compact ? "None uploaded" : `No ${label.toLowerCase()} uploaded`}</p>;
   return (
-    <div className="flex items-center gap-3">
-      <DocThumb doc={doc} label={label} />
+    <div className="flex items-center gap-2">
+      <DocThumb doc={doc} label={label} small={compact} />
       <div className="min-w-0 text-sm">
-        <p className="truncate text-xs text-muted">{doc.name}</p>
+        {!compact && <p className="truncate text-xs text-muted">{doc.name}</p>}
         <button type="button" onClick={() => openDoc(doc)} className="font-semibold text-link underline">View</button>
       </div>
     </div>
