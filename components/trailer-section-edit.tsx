@@ -87,7 +87,7 @@ const docChange = (label: string, a: ComplianceDoc | undefined, b: ComplianceDoc
 
 function SpecsForm({ trailer, onSave, onClose, part }: Props & { part: "basic" | "manufacturer" }) {
   const basic = part === "basic";
-  const [v, setV] = useState({ unit: trailer.unit, vin: trailer.vin, make: trailer.make, model: trailer.model, year: trailer.year, type: trailer.type, length: trailer.length, notes: trailer.notes });
+  const [v, setV] = useState({ unit: trailer.unit, vin: trailer.vin, make: trailer.make, model: trailer.model, year: trailer.year, type: trailer.type, length: trailer.length });
   const set = (k: keyof typeof v, val: string | number) => setV((cur) => ({ ...cur, [k]: val }));
   const validate = () => {
     const E: Record<string, string> = {};
@@ -108,14 +108,13 @@ function SpecsForm({ trailer, onSave, onClose, part }: Props & { part: "basic" |
       diff("Unit #", trailer.unit, v.unit.trim(), changes);
       diff("Type", trailer.type, v.type, changes);
       diff("Length", `${trailer.length} ft`, `${v.length} ft`, changes);
-      if (trailer.notes !== v.notes) changes.push("Notes changed");
     } else {
       diff("VIN", trailer.vin, v.vin, changes);
       diff("Make", trailer.make, v.make.trim(), changes);
       diff("Model", trailer.model, v.model.trim(), changes);
       diff("Year", String(trailer.year), String(v.year), changes);
     }
-    const next: Trailer = basic ? { ...trailer, unit: v.unit.trim(), type: v.type as TrailerType, length: v.length, notes: v.notes } : { ...trailer, vin: v.vin, make: v.make.trim(), model: v.model.trim(), year: v.year };
+    const next: Trailer = basic ? { ...trailer, unit: v.unit.trim(), type: v.type as TrailerType, length: v.length } : { ...trailer, vin: v.vin, make: v.make.trim(), model: v.model.trim(), year: v.year };
     return { next, changes };
   };
   const form = useSectionForm(validate, build, onSave);
@@ -126,7 +125,6 @@ function SpecsForm({ trailer, onSave, onClose, part }: Props & { part: "basic" |
       <Field label="Type"><select value={v.type} onChange={(e) => set("type", e.target.value)} className={input}><option>Dry Van</option><option>Reefer</option></select></Field>
       <Field label="Length (ft)" required error={err("length")}><input type="number" value={v.length} onChange={(e) => set("length", Number(e.target.value))} className={input} /></Field>
       <p className="self-end pb-2 text-xs text-muted">Tire size is changed in Tire readings.</p>
-      <Field label="Notes" className="sm:col-span-2"><textarea value={v.notes} onChange={(e) => set("notes", e.target.value)} className="mt-1 min-h-20 w-full rounded-lg border p-3 font-normal" /></Field>
     </div>
   ) : (
     <div className="grid gap-4 sm:grid-cols-2">

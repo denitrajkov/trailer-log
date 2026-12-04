@@ -175,14 +175,6 @@ export function TrailerForm({
               {v.status === "Damaged" && <option>Damaged</option>}
             </select>
           </label>
-          <label className="sm:col-span-2 text-sm font-medium">
-            Notes
-            <textarea
-              value={v.notes}
-              onChange={(e) => update("notes", e.target.value)}
-              className="mt-1 min-h-20 w-full rounded-lg border p-3 font-normal"
-            />
-          </label>
         </div>
         <div className="border-t px-6 py-6" data-testid="compliance-section">
           <h3 className="mb-1 font-semibold">Compliance</h3>

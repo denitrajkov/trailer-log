@@ -219,26 +219,29 @@ function TrailerDetailBody() {
       {/* One column on mobile (order 5, 1, 2, 6, 3, 4, 7, 8); two columns from lg. The wrappers use display:contents on mobile so the order-* classes interleave the cards. */}
       <div className="mt-6 grid grid-cols-1 items-start gap-6 lg:grid-cols-2">
         <div className="contents lg:flex lg:flex-col lg:gap-6">
-          <section data-testid="card-basic" className={`${card} order-2`}>
+          <section data-testid="card-basic" className="order-2 rounded-xl border bg-white px-5 py-3.5">
             <Head title="Basic info" right={editBtn("basic")} />
-            <div className="mt-4 grid grid-cols-2 gap-x-6 gap-y-4">
+            <div className="mt-3 grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-3">
               <KV k="Type" v={trailer.type} />
               <KV k="Length" v={`${trailer.length} ft`} />
               <KV k="Tire size" v={trailer.tires[0]?.size} />
-              <div className="col-span-2">
-                <KV k="Notes" v={trailer.notes || "No special notes"} />
-              </div>
             </div>
           </section>
-          <section data-testid="card-manufacturer" className={`${card} order-3`}>
+          <section data-testid="card-manufacturer" className="order-3 rounded-xl border bg-white px-5 py-3.5">
             <Head title="Manufacturer" right={editBtn("manufacturer")} />
-            <div className="mt-4 grid grid-cols-2 gap-x-6 gap-y-4">
-              <div className="col-span-2">
+            <div className="mt-3 grid grid-cols-2 gap-x-6 gap-y-3 xl:grid-cols-[minmax(0,2.2fr)_1fr_1fr_0.6fr]">
+              <div className="order-1">
                 <KV k="VIN" v={trailer.vin} mono />
               </div>
-              <KV k="Make" v={trailer.make} />
-              <KV k="Model" v={trailer.model} />
-              <KV k="Year" v={trailer.year} />
+              <div className="order-2 xl:order-4">
+                <KV k="Year" v={trailer.year} />
+              </div>
+              <div className="order-3 xl:order-2">
+                <KV k="Make" v={trailer.make} />
+              </div>
+              <div className="order-4 xl:order-3">
+                <KV k="Model" v={trailer.model} />
+              </div>
             </div>
           </section>
           <section data-testid="compliance-inspection" className={`${card} order-5`}>
