@@ -26,8 +26,8 @@ const COMPLIANCE = [
   { inspectionExpiry: inDays(120), registrationExpiry: inDays(-5) },
 ];
 
-// Real demo photos of trailer H19416 (public/images/trailers/h19416, optimised JPEG). Other trailers keep the placeholders.
-const REAL_UNIT = "H19416";
+// Real demo photos (public/images/trailers/h19416, optimised JPEG), shared by every demo trailer.
+const COVERS = ["cover.jpg", "cover-2.jpg", "cover-3.jpg"];
 const IMG = "/images/trailers/h19416/";
 const ANGLE_FILE: Record<string, string> = {
   Front: "front.jpg", "Rear doors (closed)": "rear-doors.jpg", "Left side": "left.jpg", "Right side": "right.jpg",
@@ -59,7 +59,7 @@ export const trailers: Trailer[] = UNITS.map((unit, i) => {
       return { position, brand: DEFAULT_SETTINGS.defaultTireBrand, size: "275/80R22.5", tread, history: [tread] };
     }),
     brakes: BRAKE_POSITIONS.map((position) => ({ position, lining: DEFAULT_SETTINGS.defaultBrakeLining })),
-    ...(unit === REAL_UNIT ? { cover: `${IMG}cover.jpg`, photos: EXTRA_PHOTOS } : {}),
+    cover: `${IMG}${COVERS[i % COVERS.length]}`, photos: EXTRA_PHOTOS,
   };
 });
 
@@ -108,7 +108,7 @@ const realBrakes = (brakes: BrakeReading[]) => brakes.map((b) => (BRAKE_ORDER.in
 const yard = trailers.filter((t) => t.status === "In Yard");
 const closed: Handoff[] = Array.from({ length: 4 }, (_, n) => {
   const t = yard[n % yard.length];
-  const real = t.unit === REAL_UNIT;
+  const real = true;
   const d = drivers[(n * 3) % drivers.length];
   const outAt = Date.UTC(2026, 8, 1, 14) + n * 12 * DAY;
   const days = 5 + ((n * 3) % 12);
@@ -149,8 +149,8 @@ const open: Handoff[] = trailers.filter((t) => t.status === "Checked Out").map((
     state: "Open" as const, createdBy: "Jordan Smith", department: "Rental", location: "Chicago Yard", durationSec: 600 + n * 37, damageReported: false,
     geo: geo(n + 3), rental: rentalFor(t, n + 3, d.name, at.slice(0, 10)), agreed: true, agreementText: DEFAULT_AGREEMENT,
     signature: signatureSvg(d.name), staffSignature: signatureSvg("Jordan Smith"), checklist: answers(undefined, t.type),
-    tires: withGauge(t.tires.map((x) => ({ ...x, tread: Math.min(32, x.tread + 1) }))), brakes: (t.brakes as BrakeReading[]).map((b) => ({ ...b, lining: Math.min(8, b.lining + 1) })),
-    photos: n < 4 ? photosFor(n + 11) : [],
+    tires: realGauges(t.tires.map((x) => ({ ...x, tread: Math.min(32, x.tread + 1) }))), brakes: realBrakes((t.brakes as BrakeReading[]).map((b) => ({ ...b, lining: Math.min(8, b.lining + 1) }))),
+    photos: n < 4 ? photosFor(n + 11, true) : [],
   };
 });
 export const handoffs: Handoff[] = [...open, ...closed];
