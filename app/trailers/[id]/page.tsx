@@ -19,6 +19,7 @@ import { CanRentBadge, MinorBadge, SeverityPill } from "@/components/severity-pi
 import { FixDamageDialog } from "@/components/fix-damage-dialog";
 import { trailerQrValue } from "@/lib/data/qr";
 import { groupPhotos } from "@/lib/compare";
+import { Photo, TrailerCover } from "@/components/photo";
 import { QRCodeSVG } from "qrcode.react";
 import { Lightbox } from "@/components/lightbox";
 import type { LucideIcon } from "lucide-react";
@@ -188,6 +189,7 @@ function TrailerDetailBody() {
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <div className="flex flex-wrap items-center gap-3">
+            <TrailerCover src={trailer.cover} alt={trailer.unit} className="h-14 w-20" priority />
             <h1 className="text-[28px] font-bold text-navy">{trailer.unit}</h1>
             <span className={`rounded-full px-3 py-1 text-xs font-semibold ${trailerStatusClass[trailer.status]}`}>{trailer.status}</span>
             <MinorBadge count={minorCount} />
@@ -421,8 +423,7 @@ function TrailerDetailBody() {
             <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
               {gallery.map((p, i) => (
                 <button key={i} onClick={() => setZoom(p)} aria-label={`Enlarge ${p.label}`} className="relative">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={p.src} alt={p.label} className="h-32 w-full rounded-lg object-cover" />
+                  <Photo src={p.src} alt={p.label} sizes="(min-width: 1024px) 15vw, 45vw" className="h-32 w-full rounded-lg object-cover" />
                   <span className="absolute bottom-1 left-1 rounded bg-white/90 px-2 py-0.5 text-[10px]">{p.label}</span>
                 </button>
               ))}

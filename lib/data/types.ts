@@ -30,6 +30,7 @@ export interface Trailer {
   /** Compliance (yyyy-mm-dd): last annual DOT inspection, when it expires (date + 12 months, editable) and when the registration expires */
   inspectionDate?: string; inspectionExpiry?: string; registrationExpiry: string; inspectionDoc?: ComplianceDoc; registrationDoc?: ComplianceDoc;
   notes: string; currentDriverId?: string; tires: TireReading[]; tireEvents?: TireEvent[]; statusLog?: StatusEvent[]; brakes?: BrakeReading[]; photos?: string[];
+  /** cover photo (a file under /images/trailers); trailers without one show a placeholder */ cover?: string;
 }
 export interface Driver { company_id: string; id: string; name: string; phone: string; status: "Active" | "Off duty"; currentTrailerId?: string; initials: string; }
 export interface Customer { company_id: string; id: string; name: string; contact: string; phone: string; email: string; address: string; }

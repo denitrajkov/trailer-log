@@ -1,5 +1,6 @@
 "use client";
 import type { Handoff, WalkAroundVideo } from "@/lib/data/types";
+import { Photo } from "@/components/photo";
 import { useState } from "react";
 import { WalkAroundPlayer } from "@/components/walkaround-video";
 import { HandoffSpin } from "@/components/spin-viewer";
@@ -144,8 +145,7 @@ export function HandoffComparison({ current, previous }: { current: Side; previo
                 <div className="grid grid-cols-2 gap-2">
                   {[before[a]?.[0], after[a]?.[0]].map((src, i) =>
                     src ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img key={i} src={src} alt={`${a} ${i ? "check-in" : "check-out"}`} className="h-24 w-full rounded-lg border object-cover" />
+                      <Photo key={i} src={src} alt={`${a} ${i ? "check-in" : "check-out"}`} sizes="(min-width: 1280px) 12vw, 25vw" className="h-24 w-full rounded-lg border object-cover" />
                     ) : (
                       <div key={i} className="grid h-24 place-items-center rounded-lg border border-dashed bg-panel text-xs text-muted">
                         No {i ? "check-in" : "check-out"} photo

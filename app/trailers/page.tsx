@@ -10,6 +10,7 @@ import { audit, toast } from "@/lib/data/actions";
 import { getSession, canManage } from "@/lib/data/session";
 import { getSettings } from "@/lib/data/settings";
 import { lpLabel } from "@/lib/states";
+import { TrailerCover } from "@/components/photo";
 import { trailerStatusClass } from "@/lib/status";
 import { openMinor } from "@/lib/issues";
 import { MinorBadge } from "@/components/severity-pill";
@@ -190,7 +191,12 @@ function TrailersList({ initialStatus, initialLow, initialCompliance }: { initia
               <tbody>
                 {rows.map((t) => (
                   <tr key={t.id} onClick={() => router.push(`/trailers/${t.id}`)} className="cursor-pointer border-b text-sm last:border-0 hover:bg-accent-soft">
-                    <td className="px-6 py-4 font-bold text-navy">{t.unit}</td>
+                    <td className="px-6 py-3 font-bold text-navy">
+                      <span className="flex items-center gap-3">
+                        <TrailerCover src={t.cover} alt={t.unit} className="h-9 w-12" />
+                        {t.unit}
+                      </span>
+                    </td>
                     <td>{t.type}</td>
                     <td>
                       {t.make}

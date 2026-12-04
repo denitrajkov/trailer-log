@@ -26,6 +26,13 @@ const COMPLIANCE = [
   { inspectionExpiry: inDays(120), registrationExpiry: inDays(-5) },
 ];
 
+// Real demo photos (public/images/trailers, optimised WebP), one file per required angle.
+const IMG = "/images/trailers/";
+const ANGLE_FILE: Record<string, string> = {
+  Front: "front.webp", "Rear doors (closed)": "rear-doors.webp", "Left side": "left-side.webp", "Right side": "right-side.webp",
+  "Interior (doors open)": "interior.webp", "Tires – left side": "tires-left.webp", "Tires – right side": "tires-right.webp",
+};
+const COVERS = ["left-side.webp", "front.webp", "right-side.webp"];
 /** The demo starts with exactly three trailers. */
 const UNITS = ["H19416", "H19417", "H19418"];
 const STATUSES: Trailer["status"][] = ["In Yard", "Checked Out", "In Yard"];
@@ -47,6 +54,7 @@ export const trailers: Trailer[] = UNITS.map((unit, i) => {
       return { position, brand: DEFAULT_SETTINGS.defaultTireBrand, size: "275/80R22.5", tread, history: [tread] };
     }),
     brakes: BRAKE_POSITIONS.map((position) => ({ position, lining: DEFAULT_SETTINGS.defaultBrakeLining })),
+    cover: `/images/trailers/${COVERS[i % COVERS.length]}`,
   };
 });
 
@@ -87,7 +95,7 @@ const rentalFor = (t: Trailer, n: number, driverName: string, dateOfRent: string
 };
 const geo = (n: number) => ({ lat: 41.8369 + ((n * 13) % 10) / 1000, lng: -87.6847 + ((n * 7) % 10) / 1000, accuracy: 25 });
 const withGauge = (tires: TireReading[]) => tires.map((x, i) => (i < 2 ? { ...x, gauge: gaugeSvg(x.tread) } : x));
-const photosFor = (n: number) => DEFAULT_SETTINGS.photoAngles.map((a, i) => `${a}|${photoSvg(a, 200 + ((n + i) * 17) % 120)}`);
+const photosFor = (n: number) => DEFAULT_SETTINGS.photoAngles.map((a, i) => `${a}|${ANGLE_FILE[a] ? IMG + ANGLE_FILE[a] : photoSvg(a, 200 + ((n + i) * 17) % 120)}`);
 
 // Closed rentals: a Check-out and its matching Check-in, with wear charges
 const yard = trailers.filter((t) => t.status === "In Yard");

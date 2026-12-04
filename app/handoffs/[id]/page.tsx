@@ -1,5 +1,6 @@
 "use client";
 import { DEPARTMENT } from "@/lib/data/defaults";
+import { Photo } from "@/components/photo";
 import { useState } from "react";
 import { Shell } from "@/components/shell";
 import { HandoffComparison } from "@/components/handoff-comparison";
@@ -474,8 +475,7 @@ function HandoffDetailPageBody() {
                     <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
                       {srcs.map((src, i) => (
                         <button key={i} onClick={() => setZoom({ src, label: angle })} aria-label={`Enlarge ${angle} photo`} className="overflow-hidden rounded-lg border">
-                          {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img src={src} alt={`${angle} photo`} className="h-24 w-full object-cover" />
+                          <Photo src={src} alt={`${angle} photo`} sizes="(min-width: 640px) 15vw, 45vw" className="h-24 w-full object-cover" />
                         </button>
                       ))}
                     </div>
