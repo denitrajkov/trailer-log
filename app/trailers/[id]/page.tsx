@@ -4,17 +4,16 @@ import { useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { data, write } from "@/lib/data/storage";
 import type { Trailer } from "@/lib/data/types";
-import { TrailerForm } from "@/components/trailer-form";
+import { SECTION_TITLE, TrailerSectionDialog, type TrailerSection } from "@/components/trailer-section-edit";
 import { ConfirmDialog } from "@/components/confirm";
 import { audit, toast } from "@/lib/data/actions";
-import { canManage, getSession } from "@/lib/data/session";
+import { canManage, getSession, isAdmin } from "@/lib/data/session";
 import { brakeLevel, getSettings, treadClasses, treadLevel } from "@/lib/data/settings";
 import { TrailerVerticalDiagram } from "@/components/trailer-vertical-diagram";
 import { lpLabel } from "@/lib/states";
 import { trailerStatusClass } from "@/lib/status";
 import { specLabel } from "@/lib/compare";
-import { withEditReplacements } from "@/lib/tires";
-import { auditCompliance, complianceEntries, fmtDate, stateClass } from "@/lib/compliance";
+import { complianceEntries, fmtDate, stateClass } from "@/lib/compliance";
 import { DocView } from "@/components/compliance-doc";
 import { nowMs } from "@/lib/data/ids";
 import { issueStatusClass, fmtDay, openMajor, openMinor, sevOf, statusLabel } from "@/lib/issues";
@@ -24,7 +23,7 @@ import { trailerQrValue } from "@/lib/data/qr";
 import { groupPhotos } from "@/lib/compare";
 import { QRCodeSVG } from "qrcode.react";
 import { Lightbox } from "@/components/lightbox";
-import { Wrench, ArrowLeft, Pencil, Trash2, Camera, Clock, Gauge, TriangleAlert, ClipboardCheck, PackageCheck, RefreshCw } from "lucide-react";
+import { Wrench, ArrowLeft, Pencil, Trash2, Camera, Clock, Gauge, TriangleAlert, ClipboardCheck, MoreHorizontal, PackageCheck, RefreshCw } from "lucide-react";
 
 export default function TrailerDetail() {
   return (
@@ -39,7 +38,8 @@ function TrailerDetailBody() {
   const router = useRouter();
   const { id } = useParams<{ id: string }>();
   const [trailer, setTrailer] = useState<Trailer | null>(() => data.trailers().find((t) => t.id === id) || null);
-  const [edit, setEdit] = useState(false);
+  const [section, setSection] = useState<TrailerSection | null>(null);
+  const [menu, setMenu] = useState(false);
   const [remove, setRemove] = useState(false);
   const [fixing, setFixing] = useState(false);
   const [now] = useState(() => nowMs());
@@ -95,15 +95,25 @@ function TrailerDetailBody() {
       : []),
   ];
 
-  const save = (t: Trailer) => {
-    t = withEditReplacements(trailer ?? undefined, t, getSession().name);
-    if (!write("trailers", data.trailers().map((x) => (x.id === t.id ? t : x)))) return;
-    setTrailer(t);
-    setEdit(false);
-    audit("Trailer updated", t.unit, `/trailers/${t.id}`);
-    auditCompliance(trailer ?? undefined, t);
-    toast(`${t.unit} updated`);
+  /** Saves one section: toast, the card updates at once, and ONE audit entry says exactly what changed. */
+  const saveSection = (next: Trailer, changes: string[]) => {
+    const key = section as TrailerSection;
+    if (!changes.length) {
+      setSection(null);
+      return toast("No changes to save");
+    }
+    if (!write("trailers", data.trailers().map((x) => (x.id === next.id ? next : x)))) return;
+    setTrailer(next);
+    setSection(null);
+    audit(`${SECTION_TITLE[key]} updated`, `${next.unit} · ${changes.join("; ")}`, `/trailers/${next.id}`);
+    toast(`${SECTION_TITLE[key]} updated`);
   };
+  const editBtn = (k: TrailerSection) =>
+    canEdit && (
+      <button type="button" aria-label={`Edit ${SECTION_TITLE[k]}`} title={`Edit ${SECTION_TITLE[k].toLowerCase()}`} onClick={() => setSection(k)} className="rounded-lg border bg-white p-1.5 text-muted hover:bg-tint hover:text-navy">
+        <Pencil size={14} />
+      </button>
+    );
   const deleteTrailer = () => {
     if (trailer.status === "Checked Out") {
       setRemove(false);
@@ -136,14 +146,16 @@ function TrailerDetailBody() {
             <ClipboardCheck size={18} />
             Compliance
           </h2>
-          {canEdit && <button onClick={() => setEdit(true)} className="text-sm font-semibold text-link underline">Update dates &amp; documents</button>}
         </div>
         <div className="mt-4 grid gap-4 md:grid-cols-2">
           {complianceEntries(trailer, settings, now).map((e) => (
             <div key={e.item.key} data-testid={`compliance-${e.item.key}`} className="rounded-lg border p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="font-semibold">{e.item.label}</p>
-                <span data-state={e.state} className={`rounded-full border px-2.5 py-0.5 text-xs font-semibold ${stateClass[e.state]}`}>{e.text}</span>
+                <span className="flex items-center gap-2">
+                  <span data-state={e.state} className={`rounded-full border px-2.5 py-0.5 text-xs font-semibold ${stateClass[e.state]}`}>{e.text}</span>
+                  {editBtn(e.item.key)}
+                </span>
               </div>
               <p className="mt-2 text-sm text-secondary">
                 {e.item.key === "inspection" && <>Last inspected: <b>{fmtDate(trailer.inspectionDate)}</b> · </>}
@@ -205,24 +217,33 @@ function TrailerDetailBody() {
               Check in
             </button>
           )}
-          {canEdit && (
-            <>
-              <button onClick={() => setEdit(true)} className="flex items-center gap-2 rounded-lg border bg-white px-3 py-2 text-sm">
-                <Pencil size={15} />
-                Edit
+          {isAdmin(getSession().role) && (
+            <div className="relative">
+              <button type="button" aria-label="More actions" aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu((m) => !m)} className="rounded-lg border bg-white p-2 text-secondary hover:bg-tint">
+                <MoreHorizontal size={16} />
               </button>
-              <button onClick={() => setRemove(true)} className="flex items-center gap-2 rounded-lg border border-danger-line bg-white px-3 py-2 text-sm text-danger-ink">
-                <Trash2 size={15} />
-                Delete
-              </button>
-            </>
+              {menu && (
+                <>
+                  <button type="button" aria-label="Close menu" className="fixed inset-0 z-10 cursor-default" onClick={() => setMenu(false)} />
+                  <div role="menu" className="absolute right-0 z-20 mt-1 w-48 rounded-lg border bg-white py-1 shadow-lg">
+                    <button role="menuitem" onClick={() => { setMenu(false); setRemove(true); }} className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-danger-ink hover:bg-danger-soft">
+                      <Trash2 size={15} />
+                      Delete trailer
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
           )}
         </div>
       </div>
       <div className="mt-6 grid gap-6 xl:grid-cols-[1fr_300px]">
         <div className="space-y-6">
           <section className="rounded-xl border bg-white p-6">
-            <h2 className="text-lg font-semibold text-navy">Specifications</h2>
+            <div className="flex items-center justify-between">
+              <h2 className="text-lg font-semibold text-navy">Specifications</h2>
+              {editBtn("specs")}
+            </div>
             <div className="mt-4 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
               {[
                 ["Make", trailer.make],
@@ -232,8 +253,7 @@ function TrailerDetailBody() {
                 ["VIN", trailer.vin],
                 ["LP # (plate – state)", lpLabel(trailer.plate, trailer.plateState)],
                 ["Length", `${trailer.length} ft`],
-                ["Registration expires", fmtDate(trailer.registrationExpiry)],
-              ].map(([k, v]) => (
+                              ].map(([k, v]) => (
                 <div key={String(k)}>
                   <p className="label">{k}</p>
                   <p className={`mt-1 break-all text-sm font-semibold ${k === "VIN" ? "font-mono text-[13px]" : ""}`}>{v}</p>
@@ -253,7 +273,7 @@ function TrailerDetailBody() {
               <TrailerVerticalDiagram tires={trailer.tires} brakes={trailer.brakes} settings={settings} hover={hoverPos} onHover={setHoverPos} />
               <div className="space-y-6">
                 <div>
-                  <p className="label font-bold text-slate-700">Tires</p>
+                  <p className="label flex items-center gap-2 font-bold text-slate-700">Tires {editBtn("tires")}</p>
                   <div className="mt-2 space-y-2.5">
                     {([1, 2] as const).map((axle) => (
                       <div key={axle} className="flex flex-wrap items-center gap-1.5">
@@ -278,7 +298,7 @@ function TrailerDetailBody() {
                 </div>
                 {!!trailer.brakes?.length && (
                   <div>
-                    <p className="label font-bold text-slate-700">Brakes</p>
+                    <p className="label flex items-center gap-2 font-bold text-slate-700">Brakes {editBtn("brakes")}</p>
                     <div className="mt-2 flex flex-wrap gap-1.5">
                       {["1AL", "1AR", "2AL", "2AR"].map((pos) => {
                         const b = trailer.brakes?.find((x) => x.position === pos);
@@ -407,7 +427,7 @@ function TrailerDetailBody() {
       </div>
       {fixing && <FixDamageDialog trailerId={trailer.id} onClose={() => setFixing(false)} onChanged={() => setTrailer(data.trailers().find((x) => x.id === trailer.id) ?? trailer)} />}
       <Lightbox src={zoom?.src ?? null} label={zoom?.label} onClose={() => setZoom(null)} />
-      {edit && <TrailerForm trailer={trailer} onClose={() => setEdit(false)} onSave={save} />}
+      {section && canEdit && <TrailerSectionDialog trailer={trailer} section={section} onSave={saveSection} onClose={() => setSection(null)} />}
       <ConfirmDialog open={remove} title={`Delete ${trailer.unit}?`} detail="This removes the trailer from demo data. Handoff history is kept." onCancel={() => setRemove(false)} onConfirm={deleteTrailer} />
     </>
   );
