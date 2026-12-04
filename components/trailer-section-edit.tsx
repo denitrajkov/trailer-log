@@ -1,9 +1,8 @@
 "use client";
 import { useState, type ReactNode } from "react";
 import { X } from "lucide-react";
-import type { BrakeReading, ComplianceDoc, TireEvent, TireReading, Trailer, TrailerType } from "@/lib/data/types";
+import type { BrakeReading, TireEvent, TireReading, Trailer, TrailerType } from "@/lib/data/types";
 import { Field, InvalidSummary, MSG, useAttempt } from "@/components/field";
-import { DocField } from "@/components/compliance-doc";
 import { TreadWarning } from "@/components/tread-warning";
 import { data } from "@/lib/data/storage";
 import { audit } from "@/lib/data/actions";
@@ -80,11 +79,6 @@ function Shell({ title, unit, form, onClose, children }: { title: string; unit: 
 const diff = (label: string, a: string, b: string, out: string[]) => {
   if (a !== b) out.push(`${label}: ${a || "—"} → ${b || "—"}`);
 };
-const docChange = (label: string, a: ComplianceDoc | undefined, b: ComplianceDoc | undefined, out: string[]) => {
-  if (a?.src === b?.src) return;
-  out.push(b ? (a ? `${label} replaced (${b.name})` : `${label} added (${b.name})`) : `${label} removed`);
-};
-
 function SpecsForm({ trailer, onSave, onClose, part }: Props & { part: "basic" | "manufacturer" }) {
   const basic = part === "basic";
   const [v, setV] = useState({ unit: trailer.unit, vin: trailer.vin, make: trailer.make, model: trailer.model, year: trailer.year, type: trailer.type, length: trailer.length });
@@ -140,7 +134,6 @@ function SpecsForm({ trailer, onSave, onClose, part }: Props & { part: "basic" |
 function InspectionForm({ trailer, onSave, onClose }: Props) {
   const [date, setDate] = useState(trailer.inspectionDate ?? "");
   const [expiry, setExpiry] = useState(trailer.inspectionExpiry ?? "");
-  const [doc, setDoc] = useState<ComplianceDoc | undefined>(trailer.inspectionDoc);
   const validate = () => {
     const E: Record<string, string> = {};
     if (date && expiry && expiry < date) E.expiry = "Expiry is before the inspection date";
@@ -150,8 +143,7 @@ function InspectionForm({ trailer, onSave, onClose }: Props) {
     const changes: string[] = [];
     diff("Inspection date", fmtDate(trailer.inspectionDate), fmtDate(date), changes);
     diff("Inspection expiry", fmtDate(trailer.inspectionExpiry), fmtDate(expiry), changes);
-    docChange("Certificate", trailer.inspectionDoc, doc, changes);
-    return { next: { ...trailer, inspectionDate: date, inspectionExpiry: expiry, inspectionDoc: doc }, changes };
+    return { next: { ...trailer, inspectionDate: date, inspectionExpiry: expiry }, changes };
   };
   const form = useSectionForm(validate, build, onSave);
   const err = form.err;
@@ -165,7 +157,6 @@ function InspectionForm({ trailer, onSave, onClose }: Props) {
           <input type="date" aria-label="Annual inspection expires" value={expiry} onChange={(e) => setExpiry(e.target.value)} className={input} />
         </Field>
       </div>
-      <DocField label="Inspection certificate" doc={doc} onChange={setDoc} />
     </div>
   );
   return <Shell title="Annual DOT inspection" unit={trailer.unit} form={form} onClose={onClose}>{body}</Shell>;
@@ -175,14 +166,12 @@ function RegistrationForm({ trailer, onSave, onClose }: Props) {
   const [expiry, setExpiry] = useState(trailer.registrationExpiry ?? "");
   const [plate, setPlate] = useState(trailer.plate);
   const [plateState, setPlateState] = useState(trailer.plateState ?? "");
-  const [doc, setDoc] = useState<ComplianceDoc | undefined>(trailer.registrationDoc);
   const build: SectionBuilder = () => {
     const changes: string[] = [];
     diff("Plate", trailer.plate, plate.trim(), changes);
     diff("Plate state", trailer.plateState ?? "", plateState, changes);
     diff("Registration expiry", fmtDate(trailer.registrationExpiry), fmtDate(expiry), changes);
-    docChange("Registration document", trailer.registrationDoc, doc, changes);
-    return { next: { ...trailer, plate: plate.trim(), plateState, registrationExpiry: expiry, registrationDoc: doc }, changes };
+    return { next: { ...trailer, plate: plate.trim(), plateState, registrationExpiry: expiry }, changes };
   };
   const validate = () => {
     const E: Record<string, string> = {};
@@ -200,7 +189,6 @@ function RegistrationForm({ trailer, onSave, onClose }: Props) {
       <Field label="Registration expiration date" error={err("expiry")}>
         <input type="date" aria-label="Registration expiration date" value={expiry} onChange={(e) => setExpiry(e.target.value)} className={input} />
       </Field>
-      <DocField label="Registration" doc={doc} onChange={setDoc} />
     </div>
   );
   return <Shell title="Tag (registration)" unit={trailer.unit} form={form} onClose={onClose}>{body}</Shell>;

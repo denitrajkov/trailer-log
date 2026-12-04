@@ -13,7 +13,6 @@ import { TrailerVerticalDiagram } from "@/components/trailer-vertical-diagram";
 import { trailerStatusClass } from "@/lib/status";
 import { specLabel } from "@/lib/compare";
 import { complianceEntries, fmtDate, stateClass } from "@/lib/compliance";
-import { DocView } from "@/components/compliance-doc";
 import { nowMs } from "@/lib/data/ids";
 import { issueStatusClass, fmtDay, openMajor, openMinor, sevOf, statusLabel } from "@/lib/issues";
 import { CanRentBadge, MinorBadge, SeverityPill } from "@/components/severity-pill";
@@ -238,7 +237,7 @@ function TrailerDetailBody() {
         <div className="contents lg:flex lg:flex-col lg:gap-6">
           <section data-testid="card-basic" className={cardCls("blue", "order-2")}>
             <Head title="Basic info" icon={Truck} tone="blue" right={editBtn("basic")} />
-            <div className="mt-3 grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-3">
+            <div className="mt-3 grid grid-cols-2 gap-x-5 gap-y-3 sm:grid-cols-3">
               <KV k="Type" v={trailer.type} />
               <KV k="Length" v={`${trailer.length} ft`} />
               <KV k="Tire size" v={trailer.tires[0]?.size} />
@@ -246,33 +245,21 @@ function TrailerDetailBody() {
           </section>
           <section data-testid="card-manufacturer" className={cardCls("indigo", "order-3")}>
             <Head title="Manufacturer" icon={Factory} tone="indigo" right={editBtn("manufacturer")} />
-            <div className="mt-3 grid grid-cols-2 gap-x-6 gap-y-3 xl:grid-cols-[minmax(0,2.2fr)_1fr_1fr_0.6fr]">
-              <div className="order-1">
-                <KV k="VIN" v={trailer.vin} mono />
-              </div>
-              <div className="order-2 xl:order-4">
-                <KV k="Year" v={trailer.year} />
-              </div>
-              <div className="order-3 xl:order-2">
-                <KV k="Make" v={trailer.make} />
-              </div>
-              <div className="order-4 xl:order-3">
-                <KV k="Model" v={trailer.model} />
-              </div>
+            <div className="mt-3 grid grid-cols-2 gap-x-5 gap-y-3 sm:grid-cols-[minmax(0,2.2fr)_1fr_1fr_0.7fr]">
+              <KV k="VIN" v={trailer.vin} mono />
+              <KV k="Make" v={trailer.make} />
+              <KV k="Model" v={trailer.model} />
+              <KV k="Year" v={trailer.year} />
             </div>
           </section>
           <section data-testid="compliance-inspection" className={cardCls("green", "order-5")}>
             <Head title="Annual DOT inspection" icon={ShieldCheck} tone="green" right={editBtn("inspection")} />
-            <div className="mt-3 grid grid-cols-2 gap-x-5 gap-y-3 sm:flex sm:flex-wrap sm:items-end">
+            <div className="mt-3 grid grid-cols-2 gap-x-5 gap-y-3 sm:grid-cols-3">
               <KV k="Inspection date" v={fmtDate(trailer.inspectionDate)} />
               <KV k="Expires" v={fmtDate(comp.inspection.date)} />
               <div>
                 <p className="mb-0.5 text-xs font-medium text-slate-500">Status</p>
                 {pill(comp.inspection)}
-              </div>
-              <div>
-                <p className="mb-0.5 text-xs font-medium text-slate-500">Certificate</p>
-                <DocView doc={trailer.inspectionDoc} label="Inspection certificate" compact />
               </div>
             </div>
           </section>
@@ -372,17 +359,13 @@ function TrailerDetailBody() {
           </section>
           <section data-testid="compliance-registration" className={cardCls("amber", "order-4")}>
             <Head title="Tag (registration)" icon={Tag} tone="amber" right={editBtn("registration")} />
-            <div className="mt-3 grid grid-cols-2 gap-x-5 gap-y-3 sm:flex sm:flex-wrap sm:items-end">
+            <div className="mt-3 grid grid-cols-2 gap-x-5 gap-y-3 sm:grid-cols-4">
               <KV k="Plate number" v={trailer.plate} />
               <KV k="State" v={trailer.plateState} />
               <KV k="Registration expires" v={fmtDate(comp.registration.date)} />
               <div>
                 <p className="mb-0.5 text-xs font-medium text-slate-500">Status</p>
                 {pill(comp.registration)}
-              </div>
-              <div>
-                <p className="mb-0.5 text-xs font-medium text-slate-500">Document</p>
-                <DocView doc={trailer.registrationDoc} label="Registration" compact />
               </div>
             </div>
           </section>
