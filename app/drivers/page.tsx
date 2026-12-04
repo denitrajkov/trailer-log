@@ -8,7 +8,6 @@ import { audit, toast } from "@/lib/data/actions";
 import { getSession } from "@/lib/data/session";
 import { initialsOf, newId } from "@/lib/data/ids";
 import { ConfirmDialog } from "@/components/confirm";
-import { driverCharges } from "@/lib/review";
 import { driverIssueCharges } from "@/lib/issues";
 import { money } from "@/lib/format";
 import { Plus, Pencil, Trash2, Phone, Truck, Search } from "lucide-react";
@@ -75,10 +74,9 @@ export default function DriversPage() {
   };
 
   const list = drivers.filter((d) => `${d.name} ${d.phone}`.toLowerCase().includes(q.toLowerCase()));
-  const charged = selected ? driverCharges(data.handoffs(), selected.id) : null;
   const dmgCharged = selected ? driverIssueCharges(data.issues(), selected.id) : null;
-  const chargeTotal = (charged?.total ?? 0) + (dmgCharged?.total ?? 0);
-  const chargeCount = (charged?.list.length ?? 0) + (dmgCharged?.list.length ?? 0);
+  const chargeTotal = dmgCharged?.total ?? 0;
+  const chargeCount = dmgCharged?.list.length ?? 0;
   const history = selected ? data.handoffs().filter((h) => h.driverId === selected.id) : [];
   const field = "mt-1 h-10 w-full rounded-lg border px-3";
 
@@ -172,21 +170,12 @@ export default function DriversPage() {
                 <p className="mt-1 text-2xl font-bold text-navy">{money(chargeTotal)}</p>
                 <p className="text-xs text-muted">{chargeCount ? `${chargeCount} charge${chargeCount === 1 ? "" : "s"}` : "No driver charges"}</p>
                 {dmgCharged?.list.map((i) => (
-                  <button key={i.id} data-testid="driver-charge-row" onClick={() => router.push(`/handoffs/${i.responsibility?.handoffId ?? i.handoffId}`)} className="mt-2 flex w-full justify-between rounded-md bg-white px-3 py-2 text-left text-sm hover:bg-accent-soft">
+                  <button key={i.id} data-testid="driver-charge-row" onClick={() => router.push(`/damages/${i.id}`)} className="mt-2 flex w-full justify-between rounded-md bg-white px-3 py-2 text-left text-sm hover:bg-accent-soft">
                     <span>
-                      <b>{unitOf(i.trailerId) || i.trailerId}</b> · {i.item} ({i.severity.toUpperCase()}) · {new Date(i.responsibility?.at ?? i.reportedAt).toLocaleDateString("en-US")}
-                      <span className="block text-xs text-muted">{i.id}</span>
+                      <b>{unitOf(i.trailerId) || i.trailerId}</b> · {i.item} · {new Date(i.responsibility?.at ?? i.reportedAt).toLocaleDateString("en-US")}
+                      <span className="block text-xs text-muted">{i.id}{i.responsibility?.reason ? ` · ${i.responsibility.reason}` : ""}</span>
                     </span>
                     <span className="font-semibold">{money(i.responsibility?.amount ?? 0)}</span>
-                  </button>
-                ))}
-                {charged?.list.map((h) => (
-                  <button key={h.id} onClick={() => router.push(`/handoffs/${h.id}`)} className="mt-2 flex w-full justify-between rounded-md bg-white px-3 py-2 text-left text-sm hover:bg-accent-soft">
-                    <span>
-                      <b>{unitOf(h.trailerId) || h.trailerId}</b> · {new Date(h.date).toLocaleDateString("en-US")}
-                      <span className="block text-xs text-muted">{h.review?.reason}</span>
-                    </span>
-                    <span className="font-semibold">{money(h.review?.amount ?? 0)}</span>
                   </button>
                 ))}
               </div>

@@ -1,8 +1,8 @@
 export type TrailerStatus = "In Yard" | "Checked Out" | "Damaged";
 export type Severity = "Major" | "Minor";
-/** Who pays for a damage found at check-in. */
-export type Payer = "driver" | "company" | "later";
-export interface Responsibility { payer: Payer; /** driver: charge in $ */ amount?: number; /** company: optional reason */ reason?: string; by: string; at: string; driverId?: string; handoffId?: string; }
+/** The office decision on a damage: charge the driver (amount + reason) or no charge (reason: pre-existing, road hazard, normal wear, other). */
+export type Payer = "driver" | "company";
+export interface Responsibility { payer: Payer; /** driver: charge in $ */ amount?: number; /** reason (required for both outcomes) */ reason?: string; by: string; at: string; driverId?: string; handoffId?: string; }
 export type TrailerType = "Dry Van" | "Reefer";
 export type UserRole = "Admin" | "Dispatcher / Safety" | "Driver";
 
@@ -43,7 +43,7 @@ export interface Issue {
   /** the handoff it came from, and who had the trailer at the time */
   handoffId: string; handoffType: "Check-out" | "Check-in"; driverId: string; driverName: string;
   status: "Open" | "Repaired" | "Closed";
-  /** who pays (decided at check-in or later) */ responsibility?: Responsibility;
+  /** the office decision (Damage page): charge or no charge. Undecided = NEW. */ responsibility?: Responsibility;
   /** MAJOR = safety related (trailer becomes Damaged), MINOR = cosmetic */ severity: Severity;
   resolution?: { kind: "repaired" | "closed"; at: string; by: string; note: string; photos?: string[]; cost?: number; repairedBy?: string };
   history: IssueEvent[];
@@ -51,8 +51,7 @@ export interface Issue {
 /** Snapshot of an open issue that a trailer left the yard with (shown on the Check-out report / PDF). */
 export interface KnownIssue { id: string; severity: Severity; item: string; note: string; reportedAt: string; }
 
-export interface ChecklistAnswer { ok: boolean; note: string; /** chosen option label */ value?: string; /** Check-out: an already open issue the new driver is not blamed for. */ known?: boolean; issueId?: string; /** set when the item is marked Issue */ severity?: Severity;
-  /** Check-in: who pays for this damage, the driver charge ($) and the company reason */ payer?: Payer; payAmount?: number; payReason?: string; }
+export interface ChecklistAnswer { ok: boolean; note: string; /** chosen option label */ value?: string; /** Check-out: an already open issue the new driver is not blamed for. */ known?: boolean; issueId?: string; /** set when the item is marked Issue (Minor = "Can rent: Yes", Major = "Can rent: No") */ severity?: Severity; }
 export interface RentalInfo {
   customerId: string; customerName: string; dateOfRent: string; driverName: string; driverTruck: string;
   unit: string; vin: string; year: number; make: string; plate: string; plateState: string;
@@ -68,9 +67,6 @@ export interface Charges { lines: ChargeLine[]; days: number; weeks: number; tot
 export interface Comment { id: string; author: string; at: string; text: string; }
 export interface ESign { token: string; requestedAt: string; requestedBy: string; signedAt?: string; }
 
-export type ReviewDecision = "no-damage" | "driver-charge" | "not-driver" | "maintenance";
-export interface Review { decision: ReviewDecision; /** driver-charge: amount in $ */ amount?: number; /** reason (required for charge / not driver) */ reason?: string; note?: string; by: string; at: string; }
-
 export interface WalkAroundVideo {
   recordedAt: string; durationSec: number; sizeBytes: number; mimeType: string; recordedBy: string;
   source: "recorded" | "uploaded"; geo?: { lat: number; lng: number; accuracy?: number } | null;
@@ -80,9 +76,7 @@ export interface WalkAroundVideo {
 
 export interface Handoff {
   company_id: string; id: string; trailerId: string; driverId: string; type: "Check-out" | "Check-in";
-  date: string; /** review status */ status: "Completed" | "Pending review" | "Reviewed"; createdBy?: string;
-  /** Outcome of the Admin / Dispatcher review of a "Pending review" check-in. */
-  review?: Review;
+  date: string; status: "Completed"; createdBy?: string;
   /** Check-out stays Open until its matching Check-in closes it. */
   state?: "Open" | "Closed"; linkedId?: string;
   department?: string; location?: string; durationSec?: number; damageReported?: boolean;

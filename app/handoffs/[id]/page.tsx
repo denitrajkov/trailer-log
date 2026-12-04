@@ -11,10 +11,6 @@ import { ChargesSummary } from "@/components/charges-summary";
 import { useParams, useRouter } from "next/navigation";
 import { data, write } from "@/lib/data/storage";
 import type { ChargeLine, Handoff } from "@/lib/data/types";
-import { ReviewResult } from "@/components/review-panel";
-import { PayerPanel } from "@/components/payer-panel";
-import { damageRows, driverTotal, payerLabel } from "@/lib/agreement";
-import { canReview, decisionClass, decisionLabel, reviewStatusClass } from "@/lib/review";
 import { audit, toast } from "@/lib/data/actions";
 import { brakeLevel, getSettings, treadClasses, treadLevel } from "@/lib/data/settings";
 import { canManage, getSession } from "@/lib/data/session";
@@ -22,8 +18,8 @@ import { newId } from "@/lib/data/ids";
 import { checklistIssues, findMatchingStartInspection, groupPhotos, replacementText } from "@/lib/compare";
 import { downloadHandoffPdf, downloadInvoicePdf } from "@/lib/pdf";
 import { downloadMediaZip } from "@/lib/zip";
-import { fmtDay, issueLine, issueStatusClass, sevOf, statusLabel } from "@/lib/issues";
-import { SeverityPill } from "@/components/severity-pill";
+import { fmtDay, issueLine, sevOf, stageClass, stageOf } from "@/lib/issues";
+import { CanRentBadge, SeverityPill } from "@/components/severity-pill";
 import { sumCharges } from "@/lib/charges";
 import { fmtDateTime, fmtDuration, money } from "@/lib/format";
 import { lpLabel } from "@/lib/states";
@@ -211,21 +207,8 @@ function HandoffDetailPageBody() {
         <div className="flex flex-wrap gap-2">
           <span className={`rounded-full px-3 py-1 text-xs font-semibold ${handoff.state === "Open" ? "bg-info-soft text-info-ink" : "bg-tint text-secondary"}`}>{handoff.state ?? "—"}</span>
           <span className={`rounded-full px-3 py-1 text-xs font-semibold ${handoff.damageReported ? "bg-danger-soft text-danger-ink" : "bg-ok-soft text-ok-ink"}`}>{handoff.damageReported ? "Damage Reported" : "No Damage"}</span>
-          <span data-testid="review-status" className={`rounded-full px-3 py-1 text-xs font-semibold ${reviewStatusClass[handoff.status]}`}>{handoff.status}</span>
-          {handoff.review && (
-            <span data-testid="decision-badge" className={`rounded-full px-3 py-1 text-xs font-semibold ${decisionClass[handoff.review.decision]}`}>
-              {decisionLabel(handoff.review.decision)}
-              {handoff.review.decision === "driver-charge" && handoff.review.amount !== undefined ? ` · ${money(handoff.review.amount)}` : ""}
-            </span>
-          )}
         </div>
       </div>
-
-      {handoff.type === "Check-in" && handoff.status === "Pending review" && canReview(session.role) && <PayerPanel handoff={handoff} onSaved={setHandoff} />}
-      {handoff.type === "Check-in" && handoff.status === "Pending review" && !canReview(session.role) && (
-        <p className="mb-6 rounded-lg border border-warn-line bg-warn-soft px-4 py-3 text-sm text-warn-ink print:hidden">This check-in is waiting for a decision on who pays for the damages, by an admin or dispatcher.</p>
-      )}
-      {handoff.review && <ReviewResult review={handoff.review} />}
 
       <div className="grid gap-6 xl:grid-cols-[1.35fr_1fr]">
         <div className="min-w-0 space-y-6">
@@ -388,15 +371,14 @@ function HandoffDetailPageBody() {
               <ul className="mt-3 space-y-2">
                 {handoffIssues.map((i) => (
                   <li key={i.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-danger-soft/60 px-3 py-2 text-sm">
-                    <span className="flex flex-wrap items-center gap-2"><SeverityPill severity={sevOf(i)} /><b>{i.item}</b> – {i.note} <span className="rounded bg-white px-1.5 py-0.5 text-xs font-semibold" data-testid="who-pays">{payerLabel({ payer: handoff.checklist?.[i.item]?.payer, amount: handoff.checklist?.[i.item]?.payAmount, reason: handoff.checklist?.[i.item]?.payReason })}</span> <span className="text-xs text-muted">(reported {fmtDay(i.reportedAt)})</span></span>
+                    <span className="flex flex-wrap items-center gap-2"><CanRentBadge severity={sevOf(i)} /><b>{i.item}</b> – {i.note} <span className="text-xs text-muted">(reported {fmtDay(i.reportedAt)})</span></span>
                     <span className="flex items-center gap-2">
-                      <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${issueStatusClass[i.status]}`}>{statusLabel(i.status)}</span>
+                      <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${stageClass[stageOf(i)]}`}>{stageOf(i).toUpperCase()}</span>
                       <button onClick={() => router.push(`/damages/${i.id}`)} className="text-xs font-semibold text-link underline">{i.id}</button>
                     </span>
                   </li>
                 ))}
               </ul>
-              {handoff.type === "Check-in" && <p data-testid="total-driver-charges" className="mt-3 font-bold text-navy">Total driver charges: {money(driverTotal(damageRows(handoff.checklist)))}</p>}
             </section>
           )}
 

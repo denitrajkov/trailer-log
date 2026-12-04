@@ -6,7 +6,7 @@ import { data, write } from "@/lib/data/storage";
 import type { DemoUser, UserRole } from "@/lib/data/types";
 import { getSettings, saveSettings, type DemoSettings } from "@/lib/data/settings";
 import { itemSeverity, type ChecklistItem } from "@/lib/data/defaults";
-import { DEFAULT_AGREEMENT, DEFAULT_CHARGES_TEXT, DEFAULT_CHECKLIST, DEFAULT_PENDING_TEXT } from "@/lib/data/defaults";
+import { DEFAULT_AGREEMENT, DEFAULT_CHECKLIST } from "@/lib/data/defaults";
 import { audit, toast } from "@/lib/data/actions";
 import { getSession, setSession } from "@/lib/data/session";
 import { initialsOf, newId } from "@/lib/data/ids";
@@ -87,8 +87,6 @@ export default function SettingsPage() {
   if (!(settings.defaultTread >= 0 && settings.defaultTread <= 32)) E.defaultTread = "Enter 0 to 32";
   if (!(settings.defaultBrakeLining >= 0 && settings.defaultBrakeLining <= 8)) E.defaultBrakeLining = "Enter 0 to 8";
   if (!settings.agreementText.trim()) E.agreementText = "The agreement text cannot be empty";
-  if (!settings.agreementPendingText.trim()) E.agreementPendingText = "This text cannot be empty";
-  if (!settings.agreementChargesText.trim()) E.agreementChargesText = "This text cannot be empty";
   const err = (k: string) => (attempted ? E[k] : undefined);
   const save = () => {
     attempt(Object.keys(E).length > 0);
@@ -100,7 +98,7 @@ export default function SettingsPage() {
     if (!settings.defaultTireBrand.trim() || !(settings.defaultTread >= 0 && settings.defaultTread <= 32) || !(settings.defaultBrakeLining >= 0 && settings.defaultBrakeLining <= 8)) return toast("Default tire brand is required, tread is 0 to 32 and brake lining 0 to 8", "error");
     if ([settings.weeklyRent, ...(FEATURES.wearCharges ? [settings.tireRate, settings.brakeRate] : [])].some((n) => !(n >= 0))) return toast("Rental rates must be 0 or more", "error");
     if (settings.checklist.some((i) => !i.label.trim() || !i.options.length || i.options.some((o) => !o.label.trim()))) return toast("Every checklist item needs a name and at least one answer option", "error");
-    if (!settings.agreementText.trim() || !settings.agreementPendingText.trim() || !settings.agreementChargesText.trim()) return toast("The agreement and signature texts cannot be empty", "error");
+    if (!settings.agreementText.trim()) return toast("The signature text cannot be empty", "error");
     if (saveSettings(settings)) {
       audit("Settings updated", "Company, rental rates, thresholds, checklist or agreement changed");
       toast("Settings saved");
@@ -303,27 +301,14 @@ export default function SettingsPage() {
         <StringList title="Required photo angles" items={settings.photoAngles} onChange={(v) => set("photoAngles", v)} placeholder="Add an angle, e.g. Landing gear" />
         <section className={card}>
           <div className="flex items-center justify-between">
-            <h2 className="text-lg font-semibold text-navy">Rental agreement text</h2>
+            <h2 className="text-lg font-semibold text-navy">Driver signature text</h2>
             <button onClick={() => set("agreementText", DEFAULT_AGREEMENT)} className="text-xs text-link underline">
               Restore default
             </button>
           </div>
-          <textarea value={settings.agreementText} onChange={(e) => set("agreementText", e.target.value)} aria-label="Agreement text" aria-invalid={err("agreementText") ? true : undefined} aria-describedby={err("agreementText") ? "agreementText-msg" : undefined} className="mt-3 min-h-40 w-full rounded-lg border p-3 text-sm" />
+          <textarea value={settings.agreementText} onChange={(e) => set("agreementText", e.target.value)} aria-label="Signature text" aria-invalid={err("agreementText") ? true : undefined} aria-describedby={err("agreementText") ? "agreementText-msg" : undefined} className="mt-3 min-h-40 w-full rounded-lg border p-3 text-sm" />
           <ErrorText id="agreementText-msg">{err("agreementText")}</ErrorText>
-          <p className="mt-1 text-xs text-muted">Signed when the check-in has no damages (or only company-paid ones).</p>
-          <div className="mt-6 flex items-center justify-between">
-            <h3 className="font-semibold text-navy">Signature text: damages, decide later</h3>
-            <button onClick={() => set("agreementPendingText", DEFAULT_PENDING_TEXT)} className="text-xs text-link underline">Restore default</button>
-          </div>
-          <textarea value={settings.agreementPendingText} onChange={(e) => set("agreementPendingText", e.target.value)} aria-label="Pending damages text" aria-invalid={err("agreementPendingText") ? true : undefined} aria-describedby={err("agreementPendingText") ? "pending-msg" : undefined} className="mt-2 min-h-24 w-full rounded-lg border p-3 text-sm" />
-          <ErrorText id="pending-msg">{err("agreementPendingText")}</ErrorText>
-          <div className="mt-6 flex items-center justify-between">
-            <h3 className="font-semibold text-navy">Signature text: driver charges</h3>
-            <button onClick={() => set("agreementChargesText", DEFAULT_CHARGES_TEXT)} className="text-xs text-link underline">Restore default</button>
-          </div>
-          <textarea value={settings.agreementChargesText} onChange={(e) => set("agreementChargesText", e.target.value)} aria-label="Driver charges text" aria-invalid={err("agreementChargesText") ? true : undefined} aria-describedby={err("agreementChargesText") ? "charges-msg" : undefined} className="mt-2 min-h-24 w-full rounded-lg border p-3 text-sm" />
-          <ErrorText id="charges-msg">{err("agreementChargesText")}</ErrorText>
-          <p className="mt-1 text-xs text-muted">Use {"{total}"} where the total charge should appear. If both apply, both texts are shown with the damages named.</p>
+          <p className="mt-1 text-xs text-muted">One text, signed by the driver at every Check-out and Check-in. Charges are decided later by the office, on the Damage page.</p>
         </section>
       </div>
 
@@ -348,9 +333,9 @@ export default function SettingsPage() {
               <div className="flex items-center gap-2">
                 <input value={it.label} aria-label={`Item ${i + 1} name`} onChange={(e) => patchItem(i, { label: e.target.value })} className="h-9 flex-1 rounded border px-2 text-sm font-medium" />
                 <input value={it.group ?? ""} list="checklist-groups" placeholder="Section" aria-label={`${it.label} section`} onChange={(e) => patchItem(i, { group: e.target.value })} className="h-9 w-32 rounded border px-2 text-xs" />
-                <select aria-label={`${it.label} default severity`} title="Default damage severity when marked Issue" value={itemSeverity(items, it.label)} onChange={(e) => patchItem(i, { severity: e.target.value as "Major" | "Minor" })} className={`h-9 rounded border px-2 text-xs font-semibold ${itemSeverity(items, it.label) === "Major" ? "border-danger-line text-danger-ink" : "border-warn-line text-warn-ink"}`}>
-                  <option value="Major">MAJOR</option>
-                  <option value="Minor">MINOR</option>
+                <select aria-label={`${it.label} default severity`} title="Pre-selected answer to: Can this trailer be rented out like this?" value={itemSeverity(items, it.label)} onChange={(e) => patchItem(i, { severity: e.target.value as "Major" | "Minor" })} className={`h-9 rounded border px-2 text-xs font-semibold ${itemSeverity(items, it.label) === "Major" ? "border-danger-line text-danger-ink" : "border-warn-line text-warn-ink"}`}>
+                  <option value="Major">Pre-select: No, must be fixed</option>
+                  <option value="Minor">Pre-select: Yes, cosmetic</option>
                 </select>
                 <button aria-label={`Move ${it.label} up`} disabled={i === 0} onClick={() => move(i, -1)} className="rounded p-1.5 hover:bg-tint disabled:opacity-30"><ArrowUp size={15} /></button>
                 <button aria-label={`Move ${it.label} down`} disabled={i === items.length - 1} onClick={() => move(i, 1)} className="rounded p-1.5 hover:bg-tint disabled:opacity-30"><ArrowDown size={15} /></button>

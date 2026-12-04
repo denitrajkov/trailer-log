@@ -3,7 +3,7 @@ import { Shell } from "@/components/shell";
 import { data } from "@/lib/data/storage";
 import { useState } from "react";
 import { Truck, LogOut, Circle, ArrowRightLeft, PieChart, TriangleAlert, History } from "lucide-react";
-import { daysOpen, openIssues, sevOf } from "@/lib/issues";
+import { daysOpen, openIssues, sevOf, stageOf } from "@/lib/issues";
 import { useRouter } from "next/navigation";
 import { getSession } from "@/lib/data/session";
 import { canReview } from "@/lib/review";
@@ -58,7 +58,8 @@ function DashboardBody() {
   const unit = (id: string) => trailers.find((t) => t.id === id)?.unit ?? id;
   const pct = (n: number) => (trailers.length ? Math.round((n / trailers.length) * 100) : 0);
 
-  const pendingReview = handoffs.filter((h) => h.type === "Check-in" && h.status === "Pending review").length;
+  const toReview = issues.filter((i) => stageOf(i) === "New").length;
+  const blocked = trailers.filter((t) => t.status === "Damaged").length;
   const kpis = [
     { label: "Total trailers", value: trailers.length, sub: "All fleet units", Icon: Truck, tone: "navy", href: "/trailers", top: "border-t-navy", accent: "text-navy" },
     { label: "In yard", value: count("In Yard"), sub: `${pct(count("In Yard"))}% of the fleet · available now`, Icon: Circle, tone: "ok", href: "/trailers?status=In%20Yard", top: "border-t-ok", accent: "text-ok-ink" },
@@ -135,16 +136,23 @@ function DashboardBody() {
           </h1>
         </div>
         <div className="flex flex-wrap items-center gap-3">
-          {canReview(session.role) && (
-            <button
-              data-testid="pending-review-counter"
-              onClick={() => router.push("/reports?status=Pending%20review")}
-              className={`flex items-center gap-2 rounded-full border px-3 py-1.5 text-sm font-semibold ${pendingReview ? "border-warn-line bg-warn-soft text-warn-ink hover:brightness-95" : "border-line bg-white text-secondary hover:bg-tint"}`}
-            >
-              <span className={`grid h-6 min-w-6 place-items-center rounded-full px-1.5 text-xs font-bold ${pendingReview ? "bg-warn-solid text-white" : "bg-tint text-secondary"}`}>{pendingReview}</span>
-              Pending review
-            </button>
-          )}
+          {canReview(session.role) &&
+            (
+              [
+                ["damages-to-review-counter", "Damages to review", toReview, "/damages?stage=New", "warn"],
+                ["trailers-blocked-counter", "Trailers blocked", blocked, "/damages?canRent=No", "danger"],
+              ] as const
+            ).map(([testid, label, n, href, tone]) => (
+              <button
+                key={testid}
+                data-testid={testid}
+                onClick={() => router.push(href)}
+                className={`flex items-center gap-2 rounded-full border px-3 py-1.5 text-sm font-semibold ${n ? (tone === "warn" ? "border-warn-line bg-warn-soft text-warn-ink" : "border-danger-line bg-danger-soft text-danger-ink") + " hover:brightness-95" : "border-line bg-white text-secondary hover:bg-tint"}`}
+              >
+                <span className={`grid h-6 min-w-6 place-items-center rounded-full px-1.5 text-xs font-bold ${n ? (tone === "warn" ? "bg-warn-solid" : "bg-danger-solid") + " text-white" : "bg-tint text-secondary"}`}>{n}</span>
+                {label}
+              </button>
+            ))}
           <button onClick={() => router.push("/check-out")} className="rounded-lg bg-accent px-5 py-2.5 text-sm font-bold text-navy shadow-sm ring-accent-strong/0 transition hover:shadow-md hover:ring-2 hover:ring-accent-strong">
             + Check-out
           </button>

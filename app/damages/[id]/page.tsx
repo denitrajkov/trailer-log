@@ -2,7 +2,7 @@
 import { Shell } from "@/components/shell";
 import { useState } from "react";
 import { useParams, useRouter } from "next/navigation";
-import { ArrowLeft, ArrowLeftRight, Camera, CheckCircle2, History, TriangleAlert, Wrench, XCircle, X } from "lucide-react";
+import { ArrowLeft, ArrowLeftRight, Camera, CheckCircle2, CircleDollarSign, History, TriangleAlert, Wrench, XCircle, X } from "lucide-react";
 import { data } from "@/lib/data/storage";
 import type { Issue } from "@/lib/data/types";
 import { getSession } from "@/lib/data/session";
@@ -11,9 +11,9 @@ import { toast } from "@/lib/data/actions";
 import { nowMs } from "@/lib/data/ids";
 import { compressImage } from "@/lib/image";
 import { money, fmtDateTime } from "@/lib/format";
-import { changeSeverity, daysOpen, fmtDay, issueStatusClass, resolveIssue, sevOf, statusLabel } from "@/lib/issues";
+import { changeSeverity, daysOpen, decideCharge, fmtDay, NO_CHARGE_REASONS, resolveIssue, sevOf, stageClass, stageOf } from "@/lib/issues";
 import { payerLabel } from "@/lib/agreement";
-import { SeverityPill } from "@/components/severity-pill";
+import { CanRentBadge } from "@/components/severity-pill";
 import { findOpenStartInspection } from "@/lib/compare";
 import { HandoffComparison } from "@/components/handoff-comparison";
 import { Lightbox } from "@/components/lightbox";
@@ -36,7 +36,11 @@ function IssueBody() {
   const [issue, setIssue] = useState<Issue | null>(() => data.issues().find((i) => i.id === id) ?? null);
   const [now] = useState(() => nowMs());
   const [zoom, setZoom] = useState<{ src: string; label: string } | null>(null);
-  const [dialog, setDialog] = useState<"repair" | "close" | null>(null);
+  const [dialog, setDialog] = useState<"repair" | "close" | "decide" | null>(null);
+  const [payer, setPayer] = useState<"driver" | "company" | "">("");
+  const [amount, setAmount] = useState("");
+  const [reason, setReason] = useState("");
+  const [reasonOther, setReasonOther] = useState("");
   const [note, setNote] = useState("");
   const [photos, setPhotos] = useState<string[]>([]);
   const [date, setDate] = useState("");
@@ -49,7 +53,7 @@ function IssueBody() {
     return (
       <div className="rounded-xl border bg-white p-12 text-center">
         <p className="font-semibold">Issue not found</p>
-        <button onClick={() => router.push("/damages")} className="mt-4 text-sm text-link">Back to Damage / Open issues</button>
+        <button onClick={() => router.push("/damages")} className="mt-4 text-sm text-link">Back to Damage</button>
       </div>
     );
 
@@ -66,7 +70,11 @@ function IssueBody() {
   const afterAnswer = origin?.checklist?.[issue.item];
   const history = [...issue.history].sort((a, b) => a.at.localeCompare(b.at));
 
-  const open = (kind: "repair" | "close") => {
+  const open = (kind: "repair" | "close" | "decide") => {
+    setPayer("");
+    setAmount("");
+    setReason("");
+    setReasonOther("");
     setNote("");
     setPhotos([]);
     setCost("");
@@ -86,7 +94,28 @@ function IssueBody() {
     }
   };
   const submit = () => {
-    if (!allowed || issue.status !== "Open") return;
+    if (!allowed) return;
+    if (dialog === "decide") {
+      if (issue.status === "Closed" || issue.responsibility) return;
+      if (!payer) return setError("Choose Charge driver or No charge.");
+      let amt: number | undefined;
+      if (payer === "driver") {
+        amt = Math.round(Number(amount) * 100) / 100;
+        if (!(amt > 0)) return setError("Enter the charge amount ($, more than 0).");
+        if (!reason.trim()) return setError("Enter the reason for the charge (required).");
+      } else {
+        if (!reason) return setError("Choose the reason for no charge (required).");
+        if (reason === "Other" && !reasonOther.trim()) return setError("Describe the reason (required).");
+      }
+      const full = payer === "driver" ? reason.trim() : reason === "Other" ? `Other: ${reasonOther.trim()}` : reason;
+      const next = decideCharge(issue, { payer, amount: amt, reason: full });
+      if (!next) return;
+      setIssue(next);
+      setDialog(null);
+      toast(payer === "driver" ? `Charge of ${money(amt ?? 0)} saved to ${issue.driverName}` : "No charge recorded");
+      return;
+    }
+    if (issue.status !== "Open") return;
     let res;
     if (dialog === "repair") {
       if (!note.trim()) return setError("Enter the repair note (required).");
@@ -117,29 +146,30 @@ function IssueBody() {
     <>
       <button onClick={() => router.push("/damages")} className="mb-6 flex items-center gap-2 text-sm text-muted">
         <ArrowLeft size={16} />
-        Damage / Open issues
+        Damage
       </button>
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <p className="text-xs font-semibold text-muted">DAMAGE · {issue.id}</p>
           <h1 className="mt-1 flex flex-wrap items-center gap-3 text-[28px] font-bold text-navy">
             {issue.item}
-            <span data-testid="issue-status" className={`rounded-full px-3 py-1 text-xs font-semibold ${issueStatusClass[issue.status]}`}>{statusLabel(issue.status)}</span>
-            <SeverityPill severity={sevOf(issue)} />
+            <span data-testid="issue-status" className={`rounded-full px-3 py-1 text-xs font-semibold ${stageClass[stageOf(issue)]}`}>{stageOf(issue).toUpperCase()}</span>
+            <CanRentBadge severity={sevOf(issue)} />
           </h1>
           <p className="mt-1 text-sm text-muted">
             <button onClick={() => router.push(`/trailers/${issue.trailerId}`)} className="font-semibold text-link underline">{trailer?.unit ?? issue.trailerId}</button>
             {issue.status === "Open" ? ` · open for ${daysOpen(issue, now)} day${daysOpen(issue, now) === 1 ? "" : "s"}` : ""}
           </p>
         </div>
-        {allowed && issue.status === "Open" && (
+        {allowed && issue.status !== "Closed" && (
           <div className="flex flex-wrap gap-2">
-            <button onClick={() => open("repair")} className="flex items-center gap-2 rounded-lg bg-ok-solid px-4 py-2 text-sm font-semibold text-white"><Wrench size={15} />Mark as fixed</button>
-            <button onClick={() => open("close")} className="flex items-center gap-2 rounded-lg border bg-white px-4 py-2 text-sm font-semibold"><XCircle size={15} />Not a damage / Close</button>
+            {!issue.responsibility && <button onClick={() => open("decide")} className="flex items-center gap-2 rounded-lg bg-navy px-4 py-2 text-sm font-semibold text-white"><CircleDollarSign size={15} />Decide charge</button>}
+            {issue.status === "Open" && <button onClick={() => open("repair")} className="flex items-center gap-2 rounded-lg bg-ok-solid px-4 py-2 text-sm font-semibold text-white"><Wrench size={15} />Fix</button>}
+            {issue.status === "Open" && <button onClick={() => open("close")} className="flex items-center gap-2 rounded-lg border bg-white px-4 py-2 text-sm font-semibold"><XCircle size={15} />Close – not a damage</button>}
           </div>
         )}
       </div>
-      {!allowed && issue.status === "Open" && <p className="mt-3 text-xs text-muted">Only admins and dispatchers can fix or close damages.</p>}
+      {!allowed && issue.status !== "Closed" && <p className="mt-3 text-xs text-muted">Only admins and dispatchers can decide charges, fix or close damages.</p>}
 
       <div className="mt-6 grid gap-6 xl:grid-cols-[1.3fr_1fr]">
         <div className="min-w-0 space-y-6">
@@ -148,9 +178,9 @@ function IssueBody() {
             <p className="mt-3 text-sm">{issue.note}</p>
             {allowed && issue.status === "Open" && (
               <label className="mt-3 flex items-center gap-2 text-sm font-medium">
-                Severity
+                Can rent
                 <select
-                  aria-label="Change severity"
+                  aria-label="Change can rent"
                   value={sevOf(issue)}
                   onChange={(e) => {
                     const r = changeSeverity(issue, e.target.value as "Major" | "Minor");
@@ -161,8 +191,8 @@ function IssueBody() {
                   }}
                   className="h-9 rounded-lg border px-2 text-sm font-semibold"
                 >
-                  <option value="Major">MAJOR</option>
-                  <option value="Minor">MINOR</option>
+                  <option value="Major">No, must be fixed first</option>
+                  <option value="Minor">Yes, it&apos;s cosmetic</option>
                 </select>
               </label>
             )}
@@ -172,7 +202,9 @@ function IssueBody() {
                   ["Reported by", issue.reportedBy],
                   ["Reported at", fmtDateTime(issue.reportedAt)],
                   ["Driver at the time", issue.driverName],
-                  ["Who pays", issue.responsibility ? payerLabel(issue.responsibility) : "—"],
+                  ["Can rent", sevOf(issue) === "Major" ? "No" : "Yes"],
+                  ["Days open", issue.status === "Open" ? String(daysOpen(issue, now)) : "—"],
+                  ["Charge decision", issue.responsibility ? `${payerLabel(issue.responsibility)}${issue.responsibility.reason ? ` — ${issue.responsibility.reason}` : ""}` : "Not decided yet"],
                   ["Found at", origin ? `${issue.handoffType} ${issue.handoffId}` : issue.handoffId],
                 ] as const
               ).map(([k, v]) => (
@@ -182,7 +214,7 @@ function IssueBody() {
                 </div>
               ))}
             </div>
-            <h3 className="mt-6 flex items-center gap-2 text-sm font-semibold"><Camera size={15} />Original photos</h3>
+            <h3 className="mt-6 flex items-center gap-2 text-sm font-semibold"><Camera size={15} />Photos from the {issue.handoffType.toLowerCase()} (after)</h3>
             {issue.photos.length ? (
               <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3">{issue.photos.map((p, n) => thumb(p, `${issue.item} original photo ${n + 1}`))}</div>
             ) : (
@@ -270,13 +302,56 @@ function IssueBody() {
       </div>
 
       {dialog && (
-        <div className="fixed inset-0 z-[70] grid place-items-center overflow-y-auto bg-navy/30 p-4" role="dialog" aria-label={dialog === "repair" ? "Mark as fixed" : "Close damage"}>
+        <div className="fixed inset-0 z-[70] grid place-items-center overflow-y-auto bg-navy/30 p-4" role="dialog" aria-label={dialog === "repair" ? "Fix damage" : dialog === "decide" ? "Decide charge" : "Close damage"}>
           <div className="w-full max-w-md rounded-xl bg-white p-6">
-            <h2 className="text-lg font-semibold">{dialog === "repair" ? `Mark ${issue.item} as fixed` : "Not a damage / Close"}</h2>
-            <label className="mt-4 block text-sm font-medium">
+            <h2 className="text-lg font-semibold">{dialog === "repair" ? `Fix: ${issue.item}` : dialog === "decide" ? `Decide charge: ${issue.item}` : "Close – not a damage"}</h2>
+            {dialog === "decide" && (
+              <div className="mt-4 space-y-3">
+                <div role="group" aria-label="Decision" className="flex gap-2">
+                  {(
+                    [
+                      ["driver", "Charge driver"],
+                      ["company", "No charge"],
+                    ] as const
+                  ).map(([v, label]) => (
+                    <button key={v} type="button" aria-pressed={payer === v} onClick={() => { setPayer(v); setReason(""); setError(""); }} className={`h-10 flex-1 rounded-lg border text-sm font-semibold ${payer === v ? "border-navy bg-navy text-white" : "bg-white text-secondary hover:bg-accent-soft"}`}>
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                {payer === "driver" && (
+                  <>
+                    <label className="block text-sm font-medium">
+                      Amount ($) *
+                      <input type="number" min="0" step="0.01" inputMode="decimal" aria-label="Charge amount" value={amount} onChange={(e) => setAmount(e.target.value)} className="mt-1 h-10 w-full rounded-lg border px-3" />
+                    </label>
+                    <label className="block text-sm font-medium">
+                      Reason *
+                      <input aria-label="Charge reason" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Why is the driver charged?" className="mt-1 h-10 w-full rounded-lg border px-3" />
+                    </label>
+                    <p className="text-xs text-muted">Saved to {issue.driverName}&apos;s charges and the audit log.</p>
+                  </>
+                )}
+                {payer === "company" && (
+                  <>
+                    <label className="block text-sm font-medium">
+                      Reason *
+                      <select aria-label="No charge reason" value={reason} onChange={(e) => setReason(e.target.value)} className="mt-1 h-10 w-full rounded-lg border px-3">
+                        <option value="">Choose a reason…</option>
+                        {NO_CHARGE_REASONS.map((r) => (
+                          <option key={r}>{r}</option>
+                        ))}
+                      </select>
+                    </label>
+                    {reason === "Other" && <input aria-label="Other reason" value={reasonOther} onChange={(e) => setReasonOther(e.target.value)} placeholder="Describe the reason" className="h-10 w-full rounded-lg border px-3 text-sm" />}
+                  </>
+                )}
+              </div>
+            )}
+            {dialog !== "decide" && <label className="mt-4 block text-sm font-medium">
               {dialog === "repair" ? "Repair note *" : "Reason *"}
               <textarea aria-label={dialog === "repair" ? "Repair note" : "Close reason"} value={note} onChange={(e) => setNote(e.target.value)} rows={3} className="mt-1 w-full rounded-lg border px-3 py-2 text-sm" placeholder={dialog === "repair" ? "What was repaired?" : "Why is this not an issue?"} />
-            </label>
+            </label>}
             {dialog === "repair" && (
               <>
                 <div className="mt-3">
@@ -315,7 +390,7 @@ function IssueBody() {
             {error && <p role="alert" className="mt-3 rounded-lg bg-danger-soft px-3 py-2 text-sm text-danger-ink">{error}</p>}
             <div className="mt-5 flex justify-end gap-3">
               <button onClick={() => setDialog(null)} className="rounded-lg border px-4 py-2 text-sm">Cancel</button>
-              <button onClick={submit} className="rounded-lg bg-navy px-4 py-2 text-sm font-semibold text-white">{dialog === "repair" ? "Mark as fixed" : "Close damage"}</button>
+              <button onClick={submit} className="rounded-lg bg-navy px-4 py-2 text-sm font-semibold text-white">{dialog === "repair" ? "Fix" : dialog === "decide" ? "Save decision" : "Close damage"}</button>
             </div>
           </div>
         </div>

@@ -9,7 +9,7 @@ import { toast } from "@/lib/data/actions";
 import { nowMs } from "@/lib/data/ids";
 import { compressImage } from "@/lib/image";
 import { fmtDay, openIssues, resolveIssue, sevOf } from "@/lib/issues";
-import { SeverityPill } from "./severity-pill";
+import { CanRentBadge } from "./severity-pill";
 
 /** "Fix damage": every open damage of one trailer, each with Mark as fixed / Not a damage – Close. */
 export function FixDamageDialog({ trailerId, onClose, onChanged }: { trailerId: string; onClose: () => void; onChanged?: () => void }) {
@@ -27,7 +27,7 @@ export function FixDamageDialog({ trailerId, onClose, onChanged }: { trailerId: 
         <div className="flex items-start justify-between gap-3">
           <div>
             <h2 className="text-lg font-semibold text-navy">Fix damage · {unit}</h2>
-            <p className="text-sm text-muted">{list.length ? `${list.length} open damage${list.length === 1 ? "" : "s"}. When every MAJOR damage is fixed or closed, the trailer returns to the yard.` : "No open damages."}</p>
+            <p className="text-sm text-muted">{list.length ? `${list.length} open damage${list.length === 1 ? "" : "s"}. When every damage with “Can rent: No” is fixed or closed, the trailer returns to the yard.` : "No open damages."}</p>
           </div>
           <button aria-label="Close" onClick={onClose} className="rounded p-1 hover:bg-tint"><X size={18} /></button>
         </div>
@@ -90,7 +90,7 @@ function DamageCard({ issue, allowed, onDone }: { issue: Issue; allowed: boolean
   return (
     <div data-testid="damage-card" data-item={issue.item} className={`rounded-xl border p-4 ${sevOf(issue) === "Major" ? "border-danger-line bg-danger-soft/40" : "border-warn-line bg-warn-soft/40"}`}>
       <div className="flex flex-wrap items-center gap-2">
-        <SeverityPill severity={sevOf(issue)} />
+        <CanRentBadge severity={sevOf(issue)} />
         <b>{issue.item}</b>
         <span className="text-xs text-muted">{issue.id} · reported {fmtDay(issue.reportedAt)} by {issue.reportedBy}</span>
       </div>

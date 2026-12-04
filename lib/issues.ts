@@ -3,13 +3,12 @@ import { audit } from "./data/actions";
 import { getSession } from "./data/session";
 import { newId } from "./data/ids";
 import { groupPhotos } from "./compare";
-import type { Handoff, Issue, IssueEvent, KnownIssue, Payer, Responsibility, Severity, StatusEvent, Trailer } from "./data/types";
-import { damageRows, payerLabel, withDamageCharges } from "./agreement";
-import { money } from "./format";
+import type { Handoff, Issue, IssueEvent, KnownIssue, Responsibility, Severity, StatusEvent, Trailer } from "./data/types";
+import { payerLabel } from "./agreement";
 
 const DAY = 86_400_000;
 /** Label of the pre-marked checklist answer for an item that is already a known open MINOR damage. */
-export const KNOWN_LABEL = "Known minor damage";
+export const KNOWN_LABEL = "Known damage (can rent)";
 export const FIXED_RETURN = "Damage fixed — returned to yard";
 
 export const SEVERITY_HELP: Record<Severity, { title: string; examples: string }> = {
@@ -60,7 +59,7 @@ export function syncTrailerStatus(trailerId: string, issue?: Issue): "damaged" |
   const majors = openMajor(data.issues(), trailerId);
   if (majors.length && t.status === "In Yard") {
     const first = majors[0];
-    if (setTrailerStatus(trailerId, "Damaged", { kind: "damaged", text: `Damaged — major damage: ${first.item}`, issueId: first.id })) audit("Trailer marked Damaged", `${t.unit} · major damage: ${first.item}`, `/trailers/${trailerId}`);
+    if (setTrailerStatus(trailerId, "Damaged", { kind: "damaged", text: `Damaged — must be fixed first: ${first.item}`, issueId: first.id })) audit("Trailer marked Damaged", `${t.unit} · must be fixed first: ${first.item}`, `/trailers/${trailerId}`);
     return "damaged";
   }
   if (!majors.length && t.status === "Damaged") {
@@ -87,19 +86,13 @@ export function reportTireBelowLegal(trailerId: string, positions: string, drive
   const issue: Issue = {
     company_id: getSession().company_id, id: nextIssueId(all), trailerId, item: LEGAL_MIN_ITEM, note, photos: [], severity: "Major",
     reportedBy: by, reportedAt: at, handoffId, handoffType: "Check-out", driverId: driver.id, driverName: driver.name, status: "Open",
-    history: [ev("reported", `MAJOR damage created automatically at check-out: ${note}`, { at, by })],
+    history: [ev("reported", `Damage created automatically at check-out (cannot be rented): ${note}`, { at, by })],
   };
   write("issues", [issue, ...all]);
   const unit = data.trailers().find((t) => t.id === trailerId)?.unit ?? trailerId;
-  audit("Damage reported", `${issue.id} · ${unit} · MAJOR · ${LEGAL_MIN_ITEM}: ${note}`, `/damages/${issue.id}`);
+  audit("Damage reported", `${issue.id} · ${unit} · can rent: No · ${LEGAL_MIN_ITEM}: ${note}`, `/damages/${issue.id}`);
   syncTrailerStatus(trailerId, issue);
   return issue;
-}
-
-/** The "who pays" decision recorded on a check-in checklist answer. */
-function respOf(h: Handoff, a: { payer?: Payer; payAmount?: number; payReason?: string }): Responsibility | undefined {
-  if (h.type !== "Check-in" || !a.payer) return undefined;
-  return { payer: a.payer, amount: a.payer === "driver" ? a.payAmount : undefined, reason: a.payer === "company" ? a.payReason || undefined : undefined, by: getSession().name, at: new Date().toISOString(), driverId: h.driverId, handoffId: h.id };
 }
 
 /**
@@ -116,27 +109,24 @@ export function syncIssuesFromHandoff(h: Handoff, driverName: string, atIso: str
   for (const [item, a] of Object.entries(h.checklist ?? {})) {
     if (a.ok) continue;
     if (a.known) {
-      next = next.map((i) => (i.id === a.issueId ? { ...i, history: [...i.history, ev("released", `Trailer released at check-out ${h.id} to ${driverName} with this known minor damage (acknowledged by the driver)`, { handoffId: h.id, by })] } : i));
+      next = next.map((i) => (i.id === a.issueId ? { ...i, history: [...i.history, ev("released", `Trailer released at check-out ${h.id} to ${driverName} with this known damage (acknowledged by the driver)`, { handoffId: h.id, by })] } : i));
       continue;
     }
     const severity: Severity = a.severity ?? "Minor";
     const existing = next.find((i) => i.trailerId === h.trailerId && i.item === item && i.status === "Open");
     if (existing) {
       const raise = severity === "Major" && sevOf(existing) === "Minor";
-      const resp = respOf(h, a);
       next = next.map((i) =>
         i.id === existing.id
-          ? { ...i, severity: raise ? "Major" : sevOf(i), responsibility: resp ?? i.responsibility, history: [...i.history, ev("seen-again", `Reported again at ${h.type.toLowerCase()} ${h.id}${a.note ? `: ${a.note}` : ""}${raise ? " — raised to MAJOR" : ""}`, { handoffId: h.id, by }), ...(resp ? [ev("decision", `Who pays: ${payerLabel({ payer: resp.payer, amount: resp.amount, reason: resp.reason })}`, { handoffId: h.id, by })] : [])] }
+          ? { ...i, severity: raise ? "Major" : sevOf(i), history: [...i.history, ev("seen-again", `Reported again at ${h.type.toLowerCase()} ${h.id}${a.note ? `: ${a.note}` : ""}${raise ? " — now: cannot be rented" : ""}`, { handoffId: h.id, by })] }
           : i,
       );
-      if (resp) audit(resp.payer === "later" ? "Damage decision postponed" : "Damage responsibility decided", `${existing.id} · ${item} · ${payerLabel(resp)}`, `/damages/${existing.id}`);
       continue;
     }
     const issue: Issue = {
       company_id: getSession().company_id, id: nextIssueId(next), trailerId: h.trailerId, item, note: a.note, severity, photos: photosByItem[`Issue: ${item}`] ?? [],
       reportedBy: by, reportedAt: atIso, handoffId: h.id, handoffType: h.type, driverId: h.driverId, driverName, status: "Open",
-      responsibility: respOf(h, a),
-      history: [ev("reported", `${severity.toUpperCase()} damage found at ${h.type.toLowerCase()} ${h.id}: ${a.note}`, { at: atIso, handoffId: h.id, by }), ...(respOf(h, a) ? [ev("decision", `Who pays: ${payerLabel({ payer: respOf(h, a)!.payer, amount: respOf(h, a)!.amount, reason: respOf(h, a)!.reason })}`, { at: atIso, handoffId: h.id, by })] : [])],
+      history: [ev("reported", `Damage found at ${h.type.toLowerCase()} ${h.id} (${severity === "Major" ? "cannot be rented" : "can be rented"}): ${a.note}`, { at: atIso, handoffId: h.id, by })],
     };
     next = [issue, ...next];
     created.push(issue);
@@ -144,8 +134,7 @@ export function syncIssuesFromHandoff(h: Handoff, driverName: string, atIso: str
   write("issues", next);
   const unit = data.trailers().find((t) => t.id === h.trailerId)?.unit ?? h.trailerId;
   for (const i of created) {
-    audit("Damage reported", `${i.id} · ${unit} · ${i.severity.toUpperCase()} · ${i.item}: ${i.note}`, `/damages/${i.id}`);
-    if (i.responsibility) audit(i.responsibility.payer === "later" ? "Damage decision postponed" : "Damage responsibility decided", `${i.id} · ${i.item} · ${payerLabel(i.responsibility)}`, `/damages/${i.id}`);
+    audit("Damage reported", `${i.id} · ${unit} · can rent: ${i.severity === "Major" ? "No" : "Yes"} · ${i.item}: ${i.note}`, `/damages/${i.id}`);
   }
   return created;
 }
@@ -187,30 +176,26 @@ export function driverIssueCharges(all: Issue[], driverId: string) {
   return { list, total: Math.round(list.reduce((t, i) => t + (i.responsibility?.amount ?? 0), 0) * 100) / 100 };
 }
 
-/** Check-in items still waiting for the "who pays" decision (also old Pending review check-ins without one). */
-export function pendingItems(h: Handoff): string[] {
-  return Object.entries(h.checklist ?? {}).filter(([, a]) => !a.ok && !a.known && (a.payer === "later" || (!a.payer && h.status === "Pending review"))).map(([k]) => k);
-}
+/** Where a damage is in the office flow: NEW (nothing decided) → DECIDED (charge or no charge) → FIXED, or CLOSED (not a damage). */
+export type Stage = "New" | "Decided" | "Fixed" | "Closed";
+export const stageOf = (i: Issue): Stage => (i.status === "Closed" ? "Closed" : i.status === "Repaired" ? "Fixed" : i.responsibility ? "Decided" : "New");
+export const stageClass: Record<Stage, string> = {
+  New: "bg-danger-soft text-danger-ink",
+  Decided: "bg-info-soft text-info-ink",
+  Fixed: "bg-ok-soft text-ok-ink",
+  Closed: "bg-tint text-secondary",
+};
+/** Reasons offered for "No charge". */
+export const NO_CHARGE_REASONS = ["Pre-existing", "Road hazard", "Normal wear", "Other"] as const;
+/** Damages to review: NEW ones, and fixed ones whose charge was never decided. */
+export const needsDecision = (i: Issue) => i.status !== "Closed" && !i.responsibility;
 
-/**
- * Decide "who pays" for a postponed damage of a check-in: saved on the damage, the check-in (checklist + charge line), the audit log;
- * when nothing is pending any more the check-in becomes Completed.
- */
-export function decideResponsibility(h: Handoff, item: string, d: { payer: "driver" | "company"; amount?: number; reason?: string }): Handoff | null {
-  const by = getSession().name;
-  const at = new Date().toISOString();
-  const a = h.checklist?.[item];
-  if (!a) return null;
-  const resp: Responsibility = { payer: d.payer, amount: d.payer === "driver" ? d.amount : undefined, reason: d.payer === "company" ? d.reason || undefined : undefined, by, at, driverId: h.driverId, handoffId: h.id };
-  const checklist = { ...h.checklist, [item]: { ...a, payer: d.payer, payAmount: resp.amount, payReason: resp.reason } };
-  let next: Handoff = { ...h, checklist };
-  next = { ...next, charges: withDamageCharges(next.charges, damageRows(checklist)) };
-  if (!pendingItems(next).length) next = { ...next, status: "Completed" };
-  if (!write("handoffs", data.handoffs().map((x) => (x.id === h.id ? next : x)))) return null;
-  const issue = data.issues().find((i) => i.trailerId === h.trailerId && i.item === item && (i.handoffId === h.id || i.status === "Open"));
-  if (issue) write("issues", data.issues().map((i) => (i.id === issue.id ? { ...i, responsibility: resp, history: [...i.history, ev("decision", `Who pays decided: ${payerLabel(resp)}`, { handoffId: h.id })] } : i)));
-  const unit = data.trailers().find((t) => t.id === h.trailerId)?.unit ?? h.trailerId;
-  audit("Damage responsibility decided", `${h.id} · ${unit} · ${item} · ${payerLabel(resp)}${resp.amount ? ` (charge ${money(resp.amount)})` : ""}`, `/handoffs/${h.id}`);
-  if (next.status === "Completed" && h.status === "Pending review") audit("Check-in completed after decision", `${h.id} · ${unit} · all damages decided`, `/handoffs/${h.id}`);
+/** Office decision on a damage: charge the driver (amount + reason) or no charge (reason). Saved on the damage (so on the driver's charges) and in the audit log. */
+export function decideCharge(issue: Issue, d: { payer: "driver" | "company"; amount?: number; reason: string }): Issue | null {
+  const resp: Responsibility = { payer: d.payer, amount: d.payer === "driver" ? d.amount : undefined, reason: d.reason.trim(), by: getSession().name, at: new Date().toISOString(), driverId: issue.driverId, handoffId: issue.handoffId };
+  const next: Issue = { ...issue, responsibility: resp, history: [...issue.history, ev("decision", `Decision: ${payerLabel(resp)}${resp.reason ? ` — ${resp.reason}` : ""}`)] };
+  if (!write("issues", data.issues().map((i) => (i.id === issue.id ? next : i)))) return null;
+  const unit = data.trailers().find((t) => t.id === issue.trailerId)?.unit ?? issue.trailerId;
+  audit(d.payer === "driver" ? "Damage charge decided" : "Damage: no charge decided", `${issue.id} · ${unit} · ${issue.item} · ${payerLabel(resp)} (${resp.reason}) · driver ${issue.driverName}`, `/damages/${issue.id}`);
   return next;
 }

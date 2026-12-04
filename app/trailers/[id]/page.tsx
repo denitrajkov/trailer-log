@@ -65,7 +65,7 @@ function TrailerDetailBody() {
   const lastMeasured = [...handoffs].filter((h) => h.tires?.length).sort((x, y) => y.date.localeCompare(x.date))[0];
   const driver = data.drivers().find((d) => d.id === trailer.currentDriverId);
   const timeline = [
-    ...handoffs.map((h) => ({ key: h.id, at: h.date, title: `${h.type} ${h.status === "Completed" ? "completed" : h.status === "Reviewed" ? "reviewed" : "pending review"}`, href: `/handoffs/${h.id}`, kind: "handoff" as const })),
+    ...handoffs.map((h) => ({ key: h.id, at: h.date, title: `${h.type} completed`, href: `/handoffs/${h.id}`, kind: "handoff" as const })),
     ...issues.flatMap((i) => i.history.filter((e) => e.kind === "reported" || e.kind === "repaired" || e.kind === "closed").map((e) => ({ key: `${i.id}-${e.id}`, at: e.at, title: `${i.id} · ${i.item} ${e.kind === "reported" ? `${sevOf(i).toUpperCase()} damage reported` : e.kind === "repaired" ? "fixed" : "closed"}`, detail: e.text, href: `/damages/${i.id}`, kind: (e.kind === "reported" ? "damage" : "returned") as "damage" | "returned" }))),
     ...(trailer.statusLog ?? []).map((e) => ({
       key: e.id,
@@ -120,19 +120,9 @@ function TrailerDetailBody() {
         <div data-testid="damaged-banner" className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-danger-line bg-danger-soft px-5 py-4 text-danger-ink">
           <div className="flex items-start gap-3">
             <TriangleAlert size={20} className="mt-0.5 shrink-0" />
-            <p className="font-semibold">Damaged — {majorList.length} major damage{majorList.length === 1 ? "" : "s"} open. This trailer cannot be checked out until {majorList.length === 1 ? "it is" : "they are"} fixed.</p>
+            <p className="font-semibold">Damaged — {majorList.length} damage{majorList.length === 1 ? "" : "s"} must be fixed first. This trailer cannot be checked out until {majorList.length === 1 ? "it is" : "they are"} fixed.</p>
           </div>
           <button onClick={() => setFixing(true)} className="rounded-lg bg-danger-solid px-4 py-2 text-sm font-semibold text-white">Fix damage</button>
-        </div>
-      )}
-      {handoffs.some((h) => h.status === "Pending review") && (
-        <div data-testid="pending-note" className="mb-6 rounded-xl border border-warn-line bg-warn-soft px-5 py-3 text-sm text-warn-ink">
-          {handoffs.filter((h) => h.status === "Pending review").map((h) => (
-            <p key={h.id}>
-              <b>Pending review:</b> who pays for the damages of check-in{" "}
-              <button onClick={() => router.push(`/handoffs/${h.id}`)} className="font-semibold underline">{h.id}</button> is not decided yet.
-            </p>
-          ))}
         </div>
       )}
       {openList.length > 0 && (

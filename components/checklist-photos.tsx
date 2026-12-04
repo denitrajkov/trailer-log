@@ -1,12 +1,12 @@
 "use client";
 import { useState } from "react";
 import { Camera, Check, ChevronDown, ChevronRight, Plus, RefreshCw, Trash2, X } from "lucide-react";
-import type { ChecklistAnswer, Issue, Payer, Severity } from "@/lib/data/types";
+import type { ChecklistAnswer, Issue, Severity } from "@/lib/data/types";
 import type { ChecklistItem, ChecklistOption } from "@/lib/data/defaults";
 import { compressImage } from "@/lib/image";
 import { toast } from "@/lib/data/actions";
 import { ConfirmDialog } from "@/components/confirm";
-import { fmtDay, KNOWN_LABEL, SEVERITY_HELP } from "@/lib/issues";
+import { fmtDay, KNOWN_LABEL } from "@/lib/issues";
 import { MSG, Req } from "@/components/field";
 
 export type Photo = { angle: string; src: string };
@@ -20,24 +20,17 @@ const isIssuePhoto = (p: Photo) => p.angle.startsWith(ISSUE_PREFIX);
 const isExtraPhoto = (p: Photo, required: string[]) => !required.includes(p.angle) && !isIssuePhoto(p);
 
 /** Everything the step still needs, used by the step itself, the sticky bar and the Next button. */
-export const COMPANY_REASONS = ["Pre-existing", "Road hazard", "Normal wear", "Other"] as const;
-
 /** The Reefer unit is only checked on Reefer trailers; every other type never sees it. */
 export const visibleChecklist = (items: ChecklistItem[], trailerType?: string) => items.filter((i) => i.label !== "Reefer unit" || trailerType === "Reefer");
 
-export function checklistStatus(items: ChecklistItem[], checklist: Record<string, ChecklistAnswer>, photos: Photo[], requiredAngles: string[], needPayer = false) {
+export function checklistStatus(items: ChecklistItem[], checklist: Record<string, ChecklistAnswer>, photos: Photo[], requiredAngles: string[]) {
   const unanswered = items.filter((i) => !checklist[i.label]).map((i) => i.label);
   const missingNotes = items.filter((i) => checklist[i.label] && !checklist[i.label].ok && !checklist[i.label].known && !checklist[i.label].note.trim()).map((i) => i.label);
-  const issueItems = items.filter((i) => checklist[i.label] && !checklist[i.label].ok && !checklist[i.label].known);
-  const missingPayer = needPayer ? issueItems.filter((i) => !checklist[i.label].payer).map((i) => i.label) : [];
-  const missingAmount = needPayer ? issueItems.filter((i) => checklist[i.label].payer === "driver" && !((checklist[i.label].payAmount ?? 0) > 0)).map((i) => i.label) : [];
   const missingPhotos = requiredAngles.filter((a) => !photos.some((p) => p.angle === a));
   const issues = items.filter((i) => checklist[i.label] && !checklist[i.label].ok && !checklist[i.label].known).length;
   const problems: string[] = [];
   if (unanswered.length) problems.push(`${unanswered.length} checklist item${unanswered.length === 1 ? "" : "s"} not answered (${unanswered.slice(0, 3).join(", ")}${unanswered.length > 3 ? "…" : ""})`);
   if (missingNotes.length) problems.push(`a note is required for ${missingNotes.join(", ")}`);
-  if (missingPayer.length) problems.push(`choose who pays for ${missingPayer.join(", ")}`);
-  if (missingAmount.length) problems.push(`enter the driver charge ($) for ${missingAmount.join(", ")}`);
   if (missingPhotos.length) problems.push(`missing photo${missingPhotos.length === 1 ? "" : "s"}: ${missingPhotos.join(", ")}`);
   return {
     unanswered,
@@ -46,8 +39,8 @@ export function checklistStatus(items: ChecklistItem[], checklist: Record<string
     issues,
     photosDone: requiredAngles.length - missingPhotos.length,
     photosTotal: requiredAngles.length,
-    /** number of separate things still missing (one per answer / note / payer / amount / photo) */
-    fieldCount: unanswered.length + missingNotes.length + missingPayer.length + missingAmount.length + missingPhotos.length,
+    /** number of separate things still missing (one per answer / note / photo) */
+    fieldCount: unanswered.length + missingNotes.length + missingPhotos.length,
     complete: !problems.length,
     problems,
   };
@@ -69,7 +62,6 @@ export function ChecklistPhotosStep({
   trailerType,
   known = {},
   defaultSeverity = () => "Minor",
-  payments = false,
   knownAtCheckout = [],
   showErrors = false,
 }: {
@@ -86,8 +78,6 @@ export function ChecklistPhotosStep({
   known?: Record<string, Issue>;
   /** default severity of an item when it is marked Issue (Settings) */
   defaultSeverity?: (label: string) => Severity;
-  /** Check-in: ask "Who pays?" for every damage */
-  payments?: boolean;
   /** Check-in: items that were already recorded as known damages at check-out */
   knownAtCheckout?: string[];
 }) {
@@ -95,7 +85,7 @@ export function ChecklistPhotosStep({
   const [view, setView] = useState<number | null>(null);
   const [caption, setCaption] = useState("");
   const [confirmClear, setConfirmClear] = useState<ChecklistItem[] | null>(null);
-  const status = checklistStatus(items, checklist, photos, requiredAngles, payments);
+  const status = checklistStatus(items, checklist, photos, requiredAngles);
 
   const groups: { name: string; items: ChecklistItem[] }[] = [];
   for (const it of items) {
@@ -114,11 +104,7 @@ export function ChecklistPhotosStep({
   };
 
   const choose = (item: ChecklistItem, o: ChecklistOption) =>
-    onChecklist({ ...checklist, [item.label]: { ok: !o.issue, value: o.label, note: checklist[item.label]?.note ?? "", severity: o.issue ? (checklist[item.label]?.severity ?? defaultSeverity(item.label)) : undefined, payer: o.issue && payments ? (checklist[item.label]?.payer ?? (knownAtCheckout.includes(item.label) ? "company" : undefined)) : undefined, payAmount: o.issue ? checklist[item.label]?.payAmount : undefined, payReason: o.issue ? checklist[item.label]?.payReason : undefined } });
-  const setPay = (item: ChecklistItem, p: Partial<Pick<ChecklistAnswer, "payer" | "payAmount" | "payReason">>) => {
-    const a = checklist[item.label];
-    if (a) onChecklist({ ...checklist, [item.label]: { ...a, ...p } });
-  };
+    onChecklist({ ...checklist, [item.label]: { ok: !o.issue, value: o.label, note: checklist[item.label]?.note ?? "", severity: o.issue ? (checklist[item.label]?.severity ?? defaultSeverity(item.label)) : undefined } });
   const setSeverity = (item: ChecklistItem, severity: Severity) => {
     const a = checklist[item.label];
     if (a) onChecklist({ ...checklist, [item.label]: { ...a, severity } });
@@ -291,7 +277,7 @@ export function ChecklistPhotosStep({
                       {kn && (
                         <div className="mb-2 rounded-lg border border-warn-line bg-warn-soft/60 p-2.5 text-sm">
                           <p className="font-medium text-warn-ink">{kn.note}</p>
-                          <p className="mt-0.5 text-xs text-secondary"><span className="mr-1 rounded-full border border-warn-line bg-warn-soft px-1.5 py-0.5 text-[10px] font-bold text-warn-ink">MINOR</span>{kn.id}, reported {fmtDay(kn.reportedAt)} by {kn.reportedBy}. Not charged to this driver; the driver&apos;s signature acknowledges it.</p>
+                          <p className="mt-0.5 text-xs text-secondary"><span className="mr-1 rounded-full border border-warn-line bg-warn-soft px-1.5 py-0.5 text-[10px] font-bold text-warn-ink">Can rent</span>{kn.id}, reported {fmtDay(kn.reportedAt)} by {kn.reportedBy}. Not charged to this driver; the driver&apos;s signature acknowledges it.</p>
                           {kn.photos.length > 0 && (
                             <div className="mt-2 flex flex-wrap gap-2">
                               {kn.photos.slice(0, 4).map((src, n) => (
@@ -304,25 +290,30 @@ export function ChecklistPhotosStep({
                       )}
                       {issue && (
                         <div className="mb-2 rounded-lg bg-danger-soft/70 p-2.5" data-testid={`issue-${it.label}`}>
-                          <div role="group" aria-label={`${it.label} severity`} className="mb-2 flex flex-wrap items-center gap-2">
-                            <span className="text-xs font-semibold text-secondary">Severity</span>
-                            {(["Major", "Minor"] as const).map((sv) => {
-                              const on = (a.severity ?? defaultSeverity(it.label)) === sv;
-                              return (
-                                <button
-                                  key={sv}
-                                  type="button"
-                                  aria-pressed={on}
-                                  onClick={() => setSeverity(it, sv)}
-                                  className={`h-8 rounded-full border px-3 text-xs font-bold ${on ? (sv === "Major" ? "border-danger-solid bg-danger-solid text-white" : "border-warn-solid bg-warn-solid text-white") : sv === "Major" ? "border-danger-line bg-white text-danger-ink" : "border-warn-line bg-white text-warn-ink"}`}
-                                >
-                                  {sv.toUpperCase()}
-                                </button>
-                              );
-                            })}
-                            <span className="basis-full text-[11px] leading-snug text-secondary">
-                              <b>{SEVERITY_HELP[a.severity ?? defaultSeverity(it.label)].title}.</b> e.g. {SEVERITY_HELP[a.severity ?? defaultSeverity(it.label)].examples}.
-                            </span>
+                          <div role="group" aria-label={`${it.label} can rent`} className="mb-2">
+                            <p className="text-xs font-semibold text-secondary">Can this trailer be rented out like this?</p>
+                            <div className="mt-1.5 flex flex-wrap gap-2">
+                              {(
+                                [
+                                  ["Minor", "Yes, it's cosmetic"],
+                                  ["Major", "No, must be fixed first"],
+                                ] as [Severity, string][]
+                              ).map(([sv, label]) => {
+                                const on = (a.severity ?? defaultSeverity(it.label)) === sv;
+                                return (
+                                  <button
+                                    key={sv}
+                                    type="button"
+                                    aria-pressed={on}
+                                    onClick={() => setSeverity(it, sv)}
+                                    className={`h-9 rounded-full border px-3 text-xs font-semibold ${on ? (sv === "Major" ? "border-danger-solid bg-danger-solid text-white" : "border-ok-solid bg-ok-solid text-white") : "bg-white text-secondary hover:bg-accent-soft"}`}
+                                  >
+                                    {sv === "Major" ? "✗ " : "✓ "}
+                                    {label}
+                                  </button>
+                                );
+                              })}
+                            </div>
                           </div>
                           <input
                             aria-label={`${it.label} note`}
@@ -334,41 +325,7 @@ export function ChecklistPhotosStep({
                             className="h-10 w-full rounded border bg-white px-2 text-sm"
                           />
                           {showErrors && !a.note.trim() && <p id={`note-${it.id}`} className={MSG}>Describe what is wrong</p>}
-                          {payments && (
-                            <div role="group" aria-label={`${it.label} who pays`} data-invalid={showErrors && !a.payer ? "true" : undefined} className="mt-2 flex flex-wrap items-center gap-2">
-                              <span className="text-xs font-semibold text-secondary">Who pays?</span>
-                              {(
-                                [
-                                  ["driver", "Driver"],
-                                  ["company", "Company"],
-                                  ["later", "Decide later"],
-                                ] as [Payer, string][]
-                              ).map(([v, label]) => (
-                                <button
-                                  key={v}
-                                  type="button"
-                                  aria-pressed={a.payer === v}
-                                  onClick={() => setPay(it, { payer: v })}
-                                  className={`h-8 rounded-full border px-3 text-xs font-semibold ${a.payer === v ? "border-navy bg-navy text-white" : "bg-white text-secondary hover:bg-accent-soft"}`}
-                                >
-                                  {label}
-                                </button>
-                              ))}
-                              {a.payer === "driver" && (
-                                <input type="number" min="0" step="0.01" inputMode="decimal" aria-label={`${it.label} driver charge`} placeholder="$ amount (required)" value={a.payAmount ?? ""} onChange={(e) => setPay(it, { payAmount: e.target.value === "" ? undefined : Number(e.target.value) })} aria-invalid={showErrors && !((a.payAmount ?? 0) > 0) ? true : undefined} className="h-8 w-36 rounded border bg-white px-2 text-xs" />
-                              )}
-                              {a.payer === "company" && (
-                                <select aria-label={`${it.label} company reason`} value={a.payReason ?? ""} onChange={(e) => setPay(it, { payReason: e.target.value })} className="h-8 rounded border bg-white px-2 text-xs">
-                                  <option value="">Reason (optional)</option>
-                                  {COMPANY_REASONS.map((r) => (
-                                    <option key={r}>{r}</option>
-                                  ))}
-                                </select>
-                              )}
-                              {a.payer === "later" && <span className="text-[11px] text-secondary">No amount now: the check-in will be Pending review.</span>}
-                              {knownAtCheckout.includes(it.label) && <span className="basis-full text-[11px] font-semibold text-info-ink">Already reported at check-out</span>}
-                            </div>
-                          )}
+                          {knownAtCheckout.includes(it.label) && <p className="mt-2 text-[11px] font-semibold text-info-ink">Already reported at check-out</p>}
                           <div className="mt-2 flex flex-wrap items-center gap-2">
                             <label className="flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border bg-white px-3 text-xs font-medium">
                               <Camera size={14} />

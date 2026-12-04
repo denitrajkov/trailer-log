@@ -17,9 +17,8 @@ import { computeCharges } from "@/lib/charges";
 import { downloadHandoffPdf, downloadInvoicePdf } from "@/lib/pdf";
 import { issueLine, KNOWN_LABEL, LEGAL_MIN_ITEM, openMajor, openMinor, reportTireBelowLegal, syncIssuesFromHandoff, toKnown } from "@/lib/issues";
 import { itemSeverity } from "@/lib/data/defaults";
-import { damageRows, driverTotal, payerLabel, signatureText, withDamageCharges } from "@/lib/agreement";
-import { SeverityPill } from "./severity-pill";
-import { MinorBadge } from "./severity-pill";
+import { damageRows } from "@/lib/agreement";
+import { CanRentBadge, MinorBadge } from "./severity-pill";
 import { trailerStatusClass } from "@/lib/status";
 import { FixDamageDialog } from "./fix-damage-dialog";
 import { getPosition } from "@/lib/geo";
@@ -252,11 +251,11 @@ function WizardInner({ mode, presetId, presetDriver, onReset }: { mode: Mode; pr
   };
 
   const checklistItems = visibleChecklist(settings.checklist, trailer?.type);
-  const ck = checklistStatus(checklistItems, checklist, photos, requiredAngles, isIn);
+  const ck = checklistStatus(checklistItems, checklist, photos, requiredAngles);
   const blocked4 = !ck.complete || !agreed || (videoRule === "required" && !video);
-  // damages found at this check-in with their "who pays" decision, and the exact text the driver signs
+  // damages found at this check-in (the office decides charges later, on the Damage page); one acknowledgement text for every signature
   const rows = isIn ? damageRows(checklist) : [];
-  const signText = signatureText(settings, rows);
+  const signText = settings.agreementText;
   const issues = checklistIssues(checklist);
   const damageReported = damageTags.length > 0 || issues.length > 0;
   const outTire = (pos: string) => previous?.tires?.find((t) => t.position === pos)?.tread;
@@ -394,7 +393,7 @@ function WizardInner({ mode, presetId, presetDriver, onReset }: { mode: Mode; pr
     }
     if (s === 4) {
       if (videoRule === "required" && !video) return "Record the walk-around video before continuing.";
-      if (!isIn && newMajor.length) return `${newMajor.join(", ")} marked as a MAJOR damage: the trailer cannot be checked out. Set it to MINOR, or cancel and use Fix damage.`;
+      if (!isIn && newMajor.length) return `${newMajor.join(", ")} answered "No, must be fixed first": the trailer cannot be checked out. Change the answer to "Yes, it's cosmetic", or cancel and use Fix damage.`;
       if (!ck.complete) return `Still missing: ${ck.problems.join("; ")}.`;
       if (!agreed) return "The lessee must tick the agreement checkbox.";
     }
@@ -439,7 +438,7 @@ function WizardInner({ mode, presetId, presetDriver, onReset }: { mode: Mode; pr
   };
   const chargesPreview =
     isIn && previous?.rental
-      ? withDamageCharges(computeCharges({ outDate: previous.date, inDate: new Date(when || nowMs()).toISOString(), rental: previous.rental, outTires: previous.tires, inTires: tires, outBrakes: previous.brakes, inBrakes: brakes, rounding: settings.rentRounding }), rows)
+      ? computeCharges({ outDate: previous.date, inDate: new Date(when || nowMs()).toISOString(), rental: previous.rental, outTires: previous.tires, inTires: tires, outBrakes: previous.brakes, inBrakes: brakes, rounding: settings.rentRounding })
       : undefined;
 
   const save = async () => {
@@ -505,8 +504,7 @@ function WizardInner({ mode, presetId, presetDriver, onReset }: { mode: Mode; pr
       driverId: effDriverId,
       type: mode,
       date: new Date(when).toISOString(),
-      // Check-in: only a postponed "who pays" decision needs a review; everything else is Completed
-      status: isIn && rows.some((r) => r.payer === "later") ? "Pending review" : "Completed",
+      status: "Completed",
       state: isIn ? "Closed" : "Open",
       linkedId: isIn ? previous?.id : undefined,
       department: effDepartment,
@@ -559,7 +557,7 @@ function WizardInner({ mode, presetId, presetDriver, onReset }: { mode: Mode; pr
           ? {
               ...t,
               status: finalStatus,
-              statusLog: goesDamaged ? [...(t.statusLog ?? []), { id: newId("st"), at: new Date().toISOString(), by: session.name, kind: "damaged" as const, text: `Damaged — major damage: ${openMajor(data.issues(), trailer.id)[0].item}`, issueId: openMajor(data.issues(), trailer.id)[0].id }] : t.statusLog,
+              statusLog: goesDamaged ? [...(t.statusLog ?? []), { id: newId("st"), at: new Date().toISOString(), by: session.name, kind: "damaged" as const, text: `Damaged — must be fixed first: ${openMajor(data.issues(), trailer.id)[0].item}`, issueId: openMajor(data.issues(), trailer.id)[0].id }] : t.statusLog,
               currentDriverId: isIn ? undefined : effDriverId,
               tires: finalTires.map((x) => ({ ...x, gauge: undefined, replaced: undefined, replacedFrom: undefined, history: x.replaced ? [x.tread] : [...x.history, x.tread].slice(-12) })),
               tireEvents: [...(t.tireEvents ?? []), ...swaps],
@@ -631,7 +629,7 @@ function WizardInner({ mode, presetId, presetDriver, onReset }: { mode: Mode; pr
         <div data-testid="open-issues-banner" className="mb-3 flex items-start gap-3 rounded-xl border border-warn-line bg-warn-soft px-4 py-3 text-warn-ink">
           <TriangleAlert size={20} className="mt-0.5 shrink-0" />
           <div className="text-sm">
-            <p className="font-bold">This trailer has {knownOpen.length} known minor damage{knownOpen.length === 1 ? "" : "s"}{knownOpen.length === 1 ? ": " + issueLine(knownOpen[0]) : ""}</p>
+            <p className="font-bold">This trailer has {knownOpen.length} known damage{knownOpen.length === 1 ? "" : "s"} (can still be rented){knownOpen.length === 1 ? ": " + issueLine(knownOpen[0]) : ""}</p>
             {knownOpen.length > 1 && (
               <ul className="mt-1 list-disc pl-5">
                 {knownOpen.map((i) => (
@@ -730,20 +728,20 @@ function WizardInner({ mode, presetId, presetDriver, onReset }: { mode: Mode; pr
                 const pill = <span className={`inline-block justify-self-end whitespace-nowrap rounded-full border border-transparent px-2 py-0.5 text-xs font-semibold ${trailerStatusClass[t.status]}`}>{t.status}</span>;
                 const badges = (
                   <span className="flex flex-wrap items-center gap-1.5">
-                    <MinorBadge count={minors} />
+                    <MinorBadge count={minors} plain />
                     {lowTread && <span className="rounded-full border border-danger-line bg-danger-soft px-2 py-0.5 text-xs font-semibold text-danger-ink">Low tread</span>}
                   </span>
                 );
                 const plate = lpLabel(t.plate, t.plateState);
                 if (!ok)
                   return (
-                    <div key={t.id} role="listitem" data-testid="trailer-disabled" title={`${t.unit} has a major damage and cannot be checked out`} className="border-b border-l-4 border-l-transparent bg-tint px-4 py-2 text-muted last:border-b-0">
+                    <div key={t.id} role="listitem" data-testid="trailer-disabled" title={`${t.unit} has a damage that must be fixed first and cannot be checked out`} className="border-b border-l-4 border-l-transparent bg-tint px-4 py-2 text-muted last:border-b-0">
                       <div className={`hidden min-h-14 items-center gap-3 md:grid ${pickerCols}`}>
                         <span className="font-bold opacity-60">{t.unit}</span>
                         <span className="truncate opacity-60">{t.type}</span>
                         <span className="truncate opacity-60">{t.make} · {t.year}</span>
                         <span className="truncate opacity-60">{plate}</span>
-                        <span className={`text-xs font-medium text-danger-ink ${isIn ? "col-span-3" : "col-span-1"}`}>Major damage: locked</span>
+                        <span className={`text-xs font-medium text-danger-ink ${isIn ? "col-span-3" : "col-span-1"}`}>Must be fixed first</span>
                         {pill}
                         <button onClick={() => setFixFor(t.id)} className="justify-self-end rounded-lg border border-danger-line bg-white px-2.5 py-1 text-xs font-semibold text-danger-ink hover:bg-danger-soft">Fix damage</button>
                       </div>
@@ -754,7 +752,7 @@ function WizardInner({ mode, presetId, presetDriver, onReset }: { mode: Mode; pr
                         </div>
                         <p className="text-xs opacity-60">{t.make} · {plate}</p>
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-medium text-danger-ink">Major damage: cannot be checked out</span>
+                          <span className="text-xs font-medium text-danger-ink">Must be fixed first: cannot be checked out</span>
                           <button onClick={() => setFixFor(t.id)} className="rounded-lg border border-danger-line bg-white px-2.5 py-1 text-xs font-semibold text-danger-ink hover:bg-danger-soft">Fix damage</button>
                         </div>
                       </div>
@@ -765,7 +763,7 @@ function WizardInner({ mode, presetId, presetDriver, onReset }: { mode: Mode; pr
                     key={t.id}
                     role="listitem"
                     onClick={() => selectTrailer(t)}
-                    aria-pressed={selected}
+                    aria-current={selected || undefined}
                     className={`block w-full border-b border-l-4 px-4 py-2 text-left last:border-b-0 ${selected ? "border-l-info bg-info-soft" : "border-l-transparent hover:bg-accent-soft"}`}
                   >
                     <span className={`hidden min-h-14 items-center gap-3 md:grid ${pickerCols}`}>
@@ -913,11 +911,11 @@ function WizardInner({ mode, presetId, presetDriver, onReset }: { mode: Mode; pr
                 )}
                 {legalIssue && (
                   <p className="mt-1">
-                    MAJOR damage “{LEGAL_MIN_ITEM}” was created automatically ({legalIssue.id}) and {trailer?.unit} is now {trailer?.status === "Damaged" ? "Damaged" : "blocked"}.{" "}
+                    Damage “{LEGAL_MIN_ITEM}” (must be fixed first) was created automatically ({legalIssue.id}) and {trailer?.unit} is now {trailer?.status === "Damaged" ? "Damaged" : "blocked"}.{" "}
                     <button type="button" onClick={() => router.push(`/damages/${legalIssue.id}`)} className="font-semibold underline">Open damage</button>
                   </p>
                 )}
-                {!legalIssue && <p className="mt-1">Press Next to report it as a MAJOR damage and stop this check-out.</p>}
+                {!legalIssue && <p className="mt-1">Press Next to report it as a damage that must be fixed first and stop this check-out.</p>}
               </div>
             )}
             {lowItems.length > 0 && !illegalTires.length && (
@@ -1095,7 +1093,7 @@ function WizardInner({ mode, presetId, presetDriver, onReset }: { mode: Mode; pr
         )}
         {step === 4 && (
           <div>
-            <ChecklistPhotosStep showErrors={showErr} items={checklistItems} checklist={checklist} onChecklist={setChecklist} photos={photos} onPhotos={setPhotos} requiredAngles={requiredAngles} trailerType={trailer?.type} payments={isIn} knownAtCheckout={previous?.knownIssues?.map((k) => k.item) ?? []} known={Object.fromEntries(knownOpen.map((i) => [i.item, i]))} defaultSeverity={(label) => itemSeverity(settings.checklist, label)} />
+            <ChecklistPhotosStep showErrors={showErr} items={checklistItems} checklist={checklist} onChecklist={setChecklist} photos={photos} onPhotos={setPhotos} requiredAngles={requiredAngles} trailerType={trailer?.type} knownAtCheckout={previous?.knownIssues?.map((k) => k.item) ?? []} known={Object.fromEntries(knownOpen.map((i) => [i.item, i]))} defaultSeverity={(label) => itemSeverity(settings.checklist, label)} />
 
             <div className="mt-4">
               <InvalidGroup error={err("video")} className="rounded-lg">
@@ -1215,20 +1213,19 @@ function WizardInner({ mode, presetId, presetDriver, onReset }: { mode: Mode; pr
             )}
             {isIn && rows.length > 0 && (
               <div data-testid="damage-summary" className="mt-4 rounded-lg border border-danger-line bg-danger-soft/40 p-4 text-sm">
-                <h3 className="font-semibold text-danger-ink">Damages and who pays</h3>
+                <h3 className="font-semibold text-danger-ink">Damages recorded</h3>
+                <p className="mt-1 text-xs text-secondary">The office decides any charges later, on the Damage page.</p>
                 <ul className="mt-2 space-y-1.5">
                   {rows.map((r) => (
                     <li key={r.item} className="flex flex-wrap items-center justify-between gap-2">
                       <span className="flex items-center gap-2">
-                        <SeverityPill severity={r.severity} />
+                        <CanRentBadge severity={r.severity} />
                         <b>{r.item}</b>
                         <span className="text-muted">{r.note}</span>
                       </span>
-                      <span className="font-semibold">{payerLabel(r)}</span>
                     </li>
                   ))}
                 </ul>
-                <p data-testid="total-driver-charges" className="mt-3 border-t border-danger-line pt-2 font-bold text-navy">Total driver charges: {money(driverTotal(rows))}</p>
               </div>
             )}
             {isIn && chargesPreview && (
@@ -1261,7 +1258,7 @@ function WizardInner({ mode, presetId, presetDriver, onReset }: { mode: Mode; pr
                         <li key={i.id}>{issueLine(i)}</li>
                       ))}
                     </ul>
-                    <p className="mt-2 font-medium">By signing, the driver acknowledges the known minor damage{knownOpen.length === 1 ? "" : "s"} above and is not responsible for {knownOpen.length === 1 ? "it" : "them"}.</p>
+                    <p className="mt-2 font-medium">By signing, the driver acknowledges the known damage{knownOpen.length === 1 ? "" : "s"} above and is not responsible for {knownOpen.length === 1 ? "it" : "them"}.</p>
                   </div>
                 )}
                 <div className="rounded-lg border bg-panel p-3" data-testid="sign-text">
@@ -1297,7 +1294,6 @@ function WizardInner({ mode, presetId, presetDriver, onReset }: { mode: Mode; pr
                     ))}
                   </p>
                 )}
-                {saved.status === "Pending review" && <p className="text-sm text-warn-ink">Who pays for some damages is still open, so this check-in is marked Pending review. Decide it on the check-in page.</p>}
                 {saved.esign && <p className="text-sm">eSign requested. Open the report and use the <b>eSign</b> button to copy the signing link.</p>}
               </div>
             )}

@@ -13,7 +13,7 @@ export type DemoSettings = {
   weeklyRent: number; tireRate: number; brakeRate: number; rentRounding: RentRounding;
   /** walk-around video rule per handoff type, and the recording limit in seconds */ walkAroundOut: VideoRule; walkAroundIn: VideoRule; maxVideoSec: number;
   /** values pre-filled for a NEW trailer (tires and brakes); every value can be changed */ defaultTireBrand: string; defaultTread: number; defaultBrakeLining: number;
-  agreementText: string; /** driver signature text when damages are decided later */ agreementPendingText: string; /** ... when the driver is charged; {total} is replaced */ agreementChargesText: string; checklist: ChecklistItem[];
+  /** the ONE text every driver signs (Check-out and Check-in) */ agreementText: string; checklist: ChecklistItem[];
 };
 
 export const OK_ISSUE: ChecklistOption[] = [{ label: "OK", issue: false }, { label: "Issue", issue: true }];
@@ -42,10 +42,7 @@ export const DEFAULT_CHECKLIST: ChecklistItem[] = [
 ];
 
 export const DEFAULT_AGREEMENT =
-  "I, THE UNDERSIGNED, AS THE LESSEE OR ITS AGENT, ACKNOWLEDGE THE CONDITION OF THE VEHICLE HEREIN. UPON TERMINATION, I CONSENT TO AND APPROVE ANY AND ALL REPAIRS TO RETURN VEHICLE TO DOT STANDARDS, AND PROPER WORKING CONDITION, SUBJECT TO EXCEPTIONS NOTED ON OUTBOUND INSPECTION.";
-
-export const DEFAULT_PENDING_TEXT = "I acknowledge the condition of the trailer as recorded above at the time of return. Responsibility and any charges for the listed damages will be determined later and communicated to me.";
-export const DEFAULT_CHARGES_TEXT = "I acknowledge the condition of the trailer and accept the charges listed above: Total {total}.";
+  "I acknowledge the condition of the trailer as recorded above, including the listed damages. Any charges will be determined by the company and communicated to me.";
 
 export const DEFAULT_SETTINGS: DemoSettings = {
   companyName: "Yopo Expedite Inc", location: "Chicago, IL", timeZone: "America/Chicago", address: "1200 W Pershing Rd, Chicago, IL 60609", phone: "(312) 555-0100", email: "billing@yopoexpedite.com",
@@ -56,7 +53,7 @@ export const DEFAULT_SETTINGS: DemoSettings = {
   weeklyRent: 200, tireRate: 12, brakeRate: 25, rentRounding: "up",
   walkAroundOut: "optional", walkAroundIn: "optional", maxVideoSec: 120,
   defaultTireBrand: "Michelin", defaultTread: 12, defaultBrakeLining: 5,
-  agreementText: DEFAULT_AGREEMENT, agreementPendingText: DEFAULT_PENDING_TEXT, agreementChargesText: DEFAULT_CHARGES_TEXT, checklist: DEFAULT_CHECKLIST,
+  agreementText: DEFAULT_AGREEMENT, checklist: DEFAULT_CHECKLIST,
 };
 
 export const TIRE_POSITIONS = ["1RO", "1RI", "1LO", "1LI", "2RO", "2RI", "2LO", "2LI"];

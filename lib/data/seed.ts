@@ -109,7 +109,7 @@ const closed: Handoff[] = Array.from({ length: 4 }, (_, n) => {
   const out: Handoff = { ...base, id: `HO-${2001 + 2 * n}`, type: "Check-out", date: new Date(outAt).toISOString(), state: "Closed", linkedId: `HO-${2002 + 2 * n}`, durationSec: 540 + n * 41, damageReported: false, checklist: answers(undefined, t.type), tires: outTires, brakes: outBrakes, photos: n < 3 ? photosFor(n) : [] };
   const inn: Handoff = {
     ...base, id: `HO-${2002 + 2 * n}`, type: "Check-in", date: new Date(inAt).toISOString(), state: "Closed", linkedId: out.id, durationSec: 420 + n * 53,
-    status: issueNote ? "Pending review" : "Completed", damageReported: !!issueNote, damageTags: issueNote ? ["Left side: Other — torn mud flap"] : [],
+    damageReported: !!issueNote, damageTags: issueNote ? ["Left side: Other — torn mud flap"] : [],
     checklist: answers(issueNote, t.type), tires: n < 5 ? withGauge(inTires) : inTires, brakes: inBrakes, photos: n < 3 ? photosFor(n + 5) : [], charges,
   };
   return [out, inn];
