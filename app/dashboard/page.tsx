@@ -42,6 +42,8 @@ function DashboardBody() {
   const router = useRouter();
   const session = getSession();
   const settings = getSettings();
+  const [search, setSearch] = useState("");
+  const [queue, setQueue] = useState("All");
   const [trailers] = useState(() => data.trailers());
   const [handoffs] = useState(() => data.handoffs());
   const [issues] = useState(() => data.issues());
@@ -63,7 +65,7 @@ function DashboardBody() {
   const blocked = trailers.filter((t) => t.status === "Damaged").length;
   const kpis = [
     { label: "Total trailers", value: trailers.length, sub: "All fleet units", Icon: Truck, tone: "navy", href: "/trailers", top: "border-t-navy", accent: "text-navy" },
-    { label: "In yard", value: count("In Yard"), sub: `${pct(count("In Yard"))}% of the fleet · available now`, Icon: Circle, tone: "ok", href: "/trailers?status=In%20Yard", top: "border-t-ok", accent: "text-ok-ink" },
+    { label: "In yard", value: count("In Yard"), sub: `${pct(count("In Yard"))}% of fleet · check eligibility`, Icon: Circle, tone: "ok", href: "/trailers?status=In%20Yard", top: "border-t-ok", accent: "text-ok-ink" },
     { label: "Checked out", value: count("Checked Out"), sub: `${pct(count("Checked Out"))}% of the fleet · on rent`, Icon: LogOut, tone: "info", href: "/trailers?status=Checked%20Out", top: "border-t-info", accent: "text-info-ink" },
     ...(FEATURES.damageReports
       ? [{ label: "Damaged", value: damagedTrailers.length, sub: `+ ${minorOnly} with minor damage`, Icon: TriangleAlert, tone: "danger", href: "/damages", top: "border-t-danger", accent: "text-danger-ink" } as const]
@@ -105,14 +107,14 @@ function DashboardBody() {
     ...[...openIssueList]
       .filter((i) => sevOf(i) === "Major")
       .sort((x, y) => x.reportedAt.localeCompare(y.reportedAt))
-      .slice(0, 2)
+
       .map((i) => ({ title: "Major damage", detail: `${unit(i.trailerId)} · ${i.item} · ${daysOpen(i, now)} day${daysOpen(i, now) === 1 ? "" : "s"} open`, badge: "High", tone: "red" as const, href: `/damages/${i.id}` })),
-    ...lowTires.slice(0, 2).map(({ t, x }) => ({ title: "Low tire tread", detail: `${t.unit} · ${x.position} · ${x.tread}/32`, badge: "High", tone: "orange" as const, href: `/trailers/${t.id}` })),
+    ...lowTires.map(({ t, x }) => ({ title: "Low tire tread", detail: `${t.unit} · ${x.position} · ${x.tread}/32`, badge: "High", tone: "orange" as const, href: `/trailers/${t.id}` })),
     ...trailers
       .filter((t) => t.status === "Checked Out")
       .map((t) => ({ t, out: handoffs.find((h) => h.trailerId === t.id && h.type === "Check-out") }))
       .filter(({ out }) => out && daysOut(out.date, now) > 14)
-      .slice(0, 2)
+
       .map(({ t, out }) => ({ title: "Long checkout", detail: `${t.unit} · out ${fmtDaysOut(daysOut(out!.date, now))}`, badge: "Medium", tone: "blue" as const, href: `/trailers/${t.id}` })),
     // expired or expiring annual inspection / registration, soonest date first
     ...trailers
@@ -120,6 +122,9 @@ function DashboardBody() {
       .sort((a, b) => (a.e.date ?? "").localeCompare(b.e.date ?? ""))
       .map(({ t, e }) => ({ title: `${e.item.label} ${e.state === "expired" ? "expired" : "expiring"}`, detail: `${t.unit} · ${e.text} (${fmtDate(e.date)})`, badge: e.state === "expired" ? "Expired" : "Soon", tone: (e.state === "expired" ? "red" : "orange") as "red" | "orange", href: `/trailers/${t.id}` })),
   ];
+  const tasks = attention.sort((a,b) => ["red","orange","blue"].indexOf(a.tone) - ["red","orange","blue"].indexOf(b.tone));
+  const visibleTasks = tasks.filter(a => queue === "All" || (queue === "Urgent" ? a.tone === "red" : a.title === queue));
+  const rentals = outRows.filter(({ t, driver, customer }) => [t.unit, driver, customer].join(" ").toLowerCase().includes(search.trim().toLowerCase()));
   const badgeColor = { orange: "bg-warn-soft text-warn-ink", red: "bg-danger-soft text-danger-ink", blue: "bg-info-soft text-info-ink" };
   const dot = { orange: "bg-warn", red: "bg-danger", blue: "bg-info" };
   // greeting and date use the company time zone from Settings, not the browser time zone
@@ -134,14 +139,14 @@ function DashboardBody() {
 
   return (
     <>
-      <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
+      <div className="mb-5 flex flex-wrap items-end justify-between gap-4">
         <div>
           <p className="label">{new Date(now).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", timeZone: tz })}</p>
           <h1 className="mt-1 text-[28px] font-bold tracking-tight text-navy">
             Good {hour < 12 ? "morning" : hour < 18 ? "afternoon" : "evening"}, {session.name.split(" ")[0]}
           </h1>
         </div>
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="dashboard-tools flex flex-wrap items-center gap-2">
           {canReview(session.role) &&
             (
               [
@@ -168,24 +173,25 @@ function DashboardBody() {
         </div>
       </div>
 
-      <section className={`grid gap-6 sm:grid-cols-2 ${FEATURES.damageReports ? "lg:grid-cols-4" : "sm:grid-cols-3"}`} aria-label="Fleet totals">
+      <section className={`grid grid-cols-2 gap-3 ${FEATURES.damageReports ? "md:grid-cols-4" : "sm:grid-cols-3"}`} aria-label="Fleet totals">
         {kpis.map(({ label, value, sub, Icon, tone, href, top, accent }) => (
-          <button key={label} data-testid={label === "Damaged" ? "kpi-damaged" : undefined} onClick={() => router.push(href)} className={`${card} border-t-4 ${top} p-6 text-left transition hover:-translate-y-0.5 hover:shadow-md`}>
+          <button key={label} data-testid={label === "Damaged" ? "kpi-damaged" : undefined} onClick={() => router.push(href)} className={`${card} border-t-[3px] ${top} p-4 sm:p-5 text-left transition hover:-translate-y-0.5 hover:shadow-md`}>
             <div className="flex items-start justify-between gap-3">
               <div>
                 <p className="text-sm font-semibold text-secondary">{label}</p>
-                <p className={`mt-2 text-4xl font-bold tracking-tight ${accent}`}>{value}</p>
+                <p className={`mt-1 text-3xl font-bold tracking-tight ${accent}`}>{value}</p>
               </div>
-              <span className={`grid h-11 w-11 place-items-center rounded-full ${tone === "navy" ? "bg-tint text-navy" : tone === "ok" ? "bg-ok-soft text-ok-solid" : tone === "danger" ? "bg-danger-soft text-danger-solid" : "bg-info-soft text-info-solid"}`}>
+              <span className={`grid h-9 w-9 place-items-center rounded-lg ${tone === "navy" ? "bg-tint text-navy" : tone === "ok" ? "bg-ok-soft text-ok-solid" : tone === "danger" ? "bg-danger-soft text-danger-solid" : "bg-info-soft text-info-solid"}`}>
                 <Icon size={20} />
               </span>
             </div>
-            <p className="mt-3 text-xs text-muted">{sub}</p>
+            <p className="mt-2 text-xs text-muted">{sub}</p>
           </button>
         ))}
       </section>
 
-      <section className={`${card} mt-6`} aria-label="Currently out">
+      <div className="mt-5 grid items-start gap-5 xl:grid-cols-[minmax(0,1.6fr)_minmax(340px,1fr)]">
+      <section className={`${card} min-w-0`} aria-label="Currently out">
         <div className="flex items-center justify-between gap-3 border-b px-6 py-4">
           <div className="flex items-center gap-3">
             <IconCircle tone="info">
@@ -198,9 +204,10 @@ function DashboardBody() {
           </div>
           <span className="rounded-full bg-info-soft px-3 py-1 text-xs font-bold text-info-ink">{outRows.length}</span>
         </div>
-        {outRows.length ? (
+        <div className="p-4"><input type="search" value={search} onChange={e => setSearch(e.target.value)} aria-label="Filter current rentals" placeholder="Find unit, driver or customer" className="h-10 w-full rounded-lg border bg-panel px-3 text-sm" /></div>
+        {rentals.length ? (
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
+            <table className="rental-list w-full text-left text-sm">
               <thead className="border-b">
                 <tr>
                   <th className="px-6 py-3">Unit #</th>
@@ -213,7 +220,7 @@ function DashboardBody() {
                 </tr>
               </thead>
               <tbody>
-                {outRows.map(({ t, out, driver, customer, days }) => (
+                {rentals.map(({ t, out, driver, customer, days }) => (
                   <tr key={t.id} className="border-b last:border-0">
                     <td className="px-6 py-3 font-bold text-navy">
                       <button onClick={() => router.push(`/trailers/${t.id}`)} className="underline-offset-2 hover:underline">
@@ -246,11 +253,38 @@ function DashboardBody() {
             </table>
           </div>
         ) : (
-          <p className="p-8 text-center text-sm text-muted">No trailers are out right now.</p>
+          <p className="p-8 text-center text-sm text-muted">{search ? "No matching rentals. Try a different name or unit." : "No trailers are out right now."}</p>
         )}
       </section>
 
-      <section className="mt-6 grid gap-6 xl:grid-cols-[1.45fr_.75fr]">
+        <div className={card}>
+          <div className="flex items-center gap-3 border-b px-6 py-4">
+            <IconCircle tone="warn">
+              <TriangleAlert size={17} />
+            </IconCircle>
+            <div>
+              <h2 className="text-lg font-semibold text-navy">Action queue</h2>
+              <p className="text-xs text-muted">{visibleTasks.length} flagged items</p>
+            </div>
+            <select className="ml-auto h-10 max-w-32 rounded-lg border px-2 text-sm" aria-label="Filter action queue" value={queue} onChange={e => setQueue(e.target.value)}>
+              {["All","Urgent",...new Set(tasks.map(a => a.title))].map(q => <option key={q}>{q}</option>)}
+            </select>
+          </div>
+          <div className="max-h-60 overflow-auto">
+          {visibleTasks.map((a,i) => (
+            <button key={a.href+i} onClick={() => router.push(a.href)} className="flex w-full items-center border-b px-6 py-4 text-left last:border-0 hover:bg-accent-soft">
+              <div className={`mr-3 h-2.5 w-2.5 rounded-full ${dot[a.tone]}`} />
+              <div className="flex-1">
+                <p className="text-sm font-semibold text-navy">{a.title}</p>
+                <p className="mt-1 text-xs text-muted">{a.detail}</p>
+              </div>
+              <span className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${badgeColor[a.tone]}`}>{a.badge}</span>
+            </button>
+          ))}
+          {!visibleTasks.length && <p className="p-5 text-center text-sm text-muted">No tasks in this view.</p>}</div>
+        </div>
+      </div>
+      <section className="mt-5 grid gap-5 xl:grid-cols-[1.45fr_.75fr]">
         <FleetActivity handoffs={handoffs} now={now} canOpenReport={session.role !== "Driver"} card={card} />
 
         <div className={`${card} p-6`}>
@@ -263,7 +297,7 @@ function DashboardBody() {
               <p className="text-xs text-muted">Current distribution</p>
             </div>
           </div>
-          <div className="mt-6 flex items-center gap-8">
+          <div className="mt-6 flex flex-wrap items-center justify-center gap-4">
             <div className="relative grid h-36 w-36 shrink-0 place-items-center rounded-full" style={{ background: `conic-gradient(${gradient})` }}>
               <div className="grid h-20 w-20 place-items-center rounded-full bg-white">
                 <div className="text-center">
@@ -285,29 +319,7 @@ function DashboardBody() {
         </div>
       </section>
 
-      <section className="mt-6 grid gap-6 xl:grid-cols-2">
-        <div className={card}>
-          <div className="flex items-center gap-3 border-b px-6 py-4">
-            <IconCircle tone="warn">
-              <TriangleAlert size={17} />
-            </IconCircle>
-            <div>
-              <h2 className="text-lg font-semibold text-navy">Needs attention</h2>
-              <p className="text-xs text-muted">Priority fleet items</p>
-            </div>
-          </div>
-          {attention.map((a) => (
-            <button key={`${a.title}-${a.detail}`} onClick={() => router.push(a.href)} className="flex w-full items-center border-b px-6 py-4 text-left last:border-0 hover:bg-accent-soft">
-              <div className={`mr-3 h-2.5 w-2.5 rounded-full ${dot[a.tone]}`} />
-              <div className="flex-1">
-                <p className="text-sm font-semibold text-navy">{a.title}</p>
-                <p className="mt-1 text-xs text-muted">{a.detail}</p>
-              </div>
-              <span className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${badgeColor[a.tone]}`}>{a.badge}</span>
-            </button>
-          ))}
-          {!attention.length && <p className="p-8 text-center text-sm text-muted">Nothing needs attention.</p>}
-        </div>
+      <section className="mt-5">
         <div className={card}>
           <div className="flex items-center gap-3 border-b px-6 py-4">
             <IconCircle tone="muted">

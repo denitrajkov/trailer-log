@@ -53,6 +53,7 @@ export default function DriversPage() {
     if (!write("drivers", next)) return;
     setDrivers(next);
     setSelectedId(d.id);
+    if (window.innerWidth < 1024) requestAnimationFrame(() => document.getElementById("driver-info")?.scrollIntoView({block:"start"}));
     setForm(false);
     audit(form ? "Driver updated" : "Driver created", d.name);
     toast(form ? "Driver updated" : "Driver added");
@@ -98,7 +99,7 @@ export default function DriversPage() {
         <section className="overflow-hidden rounded-xl border bg-white">
           <div className="flex h-14 items-center gap-2 border-b px-4">
             <Search size={16} className="text-muted" />
-            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name or phone" className="w-full text-sm outline-none" />
+            <input aria-label="Search drivers by name or phone" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name or phone" className="w-full text-sm outline-none" />
           </div>
           <div className="max-h-[640px] overflow-y-auto">
             {list.length ? (
@@ -107,6 +108,7 @@ export default function DriversPage() {
                   key={d.id}
                   onClick={() => {
                     setSelectedId(d.id);
+                    if (window.innerWidth < 1024) requestAnimationFrame(() => document.getElementById("driver-info")?.scrollIntoView({block:"start"}));
                     setShowAll(false);
                   }}
                   className={`flex w-full items-center gap-3 border-b p-4 text-left last:border-0 ${selectedId === d.id ? "bg-panel" : "hover:bg-accent-soft"}`}
@@ -129,6 +131,7 @@ export default function DriversPage() {
           </div>
         </section>
         <aside className="rounded-xl border bg-white p-6">
+          <span id="driver-info" />
           {selected ? (
             <>
               <div className="flex items-start justify-between">

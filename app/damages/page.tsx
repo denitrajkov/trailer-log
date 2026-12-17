@@ -78,7 +78,7 @@ function DamagesBody({ initialStage, initialCanRent }: { initialStage: StageFilt
             </select>
           </label>
         </div>
-        <div className="overflow-x-auto">
+        <div tabIndex={0} className="record-list damages-list overflow-x-auto">
           <table className="w-full min-w-[1080px] text-left text-sm" aria-label="Damages">
             <thead className="border-b bg-panel text-xs text-muted">
               <tr>
@@ -101,11 +101,11 @@ function DamagesBody({ initialStage, initialCanRent }: { initialStage: StageFilt
                 const open = i.status === "Open";
                 return (
                   <tr key={i.id} data-testid="issue-row" data-stage={st} onClick={() => router.push(`/damages/${i.id}`)} className="cursor-pointer border-b last:border-0 hover:bg-accent-soft">
-                    <td className="px-4 py-3 font-semibold">{unit(i.trailerId)}</td>
-                    <td className="font-medium">{i.item}</td>
-                    <td><CanRentBadge severity={sevOf(i)} /></td>
-                    <td className="max-w-[240px] pr-3 text-secondary">{i.note}</td>
-                    <td>
+                    <td data-field="Unit" className="px-4 py-3 font-semibold"><button type="button">{unit(i.trailerId)}</button></td>
+                    <td data-field="Item" className="font-medium">{i.item}</td>
+                    <td data-field="Can rent"><CanRentBadge severity={sevOf(i)} /></td>
+                    <td data-field="Note" className="max-w-[240px] pr-3 text-secondary">{i.note}</td>
+                    <td data-field="Photo">
                       {i.photos[0] ? (
                         // eslint-disable-next-line @next/next/no-img-element
                         <img src={i.photos[0]} alt={`${i.item} photo`} className="h-10 w-14 rounded object-cover" />
@@ -113,14 +113,14 @@ function DamagesBody({ initialStage, initialCanRent }: { initialStage: StageFilt
                         <span className="grid h-10 w-14 place-items-center rounded border border-dashed text-muted"><Camera size={14} /></span>
                       )}
                     </td>
-                    <td className="whitespace-nowrap">{fmtDay(i.reportedAt)}</td>
-                    <td className="whitespace-nowrap">{i.driverName}</td>
-                    <td className={open && daysOpen(i, now) >= 7 ? "font-semibold text-danger-ink" : ""}>{open ? daysOpen(i, now) : "—"}</td>
-                    <td>
+                    <td data-field="Reported" className="whitespace-nowrap">{fmtDay(i.reportedAt)}</td>
+                    <td data-field="Driver" className="whitespace-nowrap">{i.driverName}</td>
+                    <td data-field="Days open" className={open && daysOpen(i, now) >= 7 ? "font-semibold text-danger-ink" : ""}>{open ? daysOpen(i, now) : "—"}</td>
+                    <td data-field="Status">
                       <span data-testid="stage-pill" className={`rounded-full px-2.5 py-1 text-xs font-semibold ${stageClass[st]}`}>{st.toUpperCase()}</span>
                     </td>
-                    <td className="whitespace-nowrap text-xs text-secondary">{i.responsibility ? payerLabel(i.responsibility) : st === "Closed" ? "—" : "Not decided"}</td>
-                    <td className="pr-4 text-right">
+                    <td data-field="Charge" className="whitespace-nowrap text-xs text-secondary">{i.responsibility ? payerLabel(i.responsibility) : st === "Closed" ? "—" : "Not decided"}</td>
+                    <td data-field="Actions" className="pr-4 text-right">
                       {open && sevOf(i) === "Major" && (
                         <button onClick={(e) => { e.stopPropagation(); setFix(i.trailerId); }} className="rounded-lg border border-danger-line bg-white px-3 py-1.5 text-xs font-semibold text-danger-ink hover:bg-danger-soft">Fix damage</button>
                       )}

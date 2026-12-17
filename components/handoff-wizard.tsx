@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { drafts, type InspectionDraft } from "@/lib/data/inspection-drafts";
 import { returnProblem } from "@/lib/data/rentals";
 import { commitMovement, data, write } from "@/lib/data/storage";
 import type { BrakeReading, ChecklistAnswer, Customer, Handoff, Issue, RentalInfo, TireEvent, TireReading, Trailer } from "@/lib/data/types";
@@ -110,6 +111,7 @@ function WizardInner({ mode, presetId, presetDriver, onReset, onSwitch }: Wizard
   const [when, setWhen] = useState(() => localDateTimeInput());
   const [location, setLocation] = useState(settings.yards[0] ?? settings.location);
   const [query, setQuery] = useState("");
+  const [scanned, setScanned] = useState<Trailer | null>(null);
   const [scanning, setScanning] = useState(false);
   // rental (check-out)
   const [customerId, setCustomerId] = useState(() => (isIn ? "" : (data.customers().find((c) => c.name === DEFAULT_CUSTOMER)?.id ?? "")));
@@ -148,8 +150,10 @@ function WizardInner({ mode, presetId, presetDriver, onReset, onSwitch }: Wizard
 
   // Draft: Next keeps this page's state alive (hidden) when the user navigates away. Coming back must not silently
   // reopen the last step: ask whether to continue, or start over. A saved wizard is cleared on return.
-  const [touched, setTouched] = useState(!!preset);
+  const [touched, setTouched] = useState(false);
   const [askResume, setAskResume] = useState(false);
+  const flushDraft = useRef<(() => void) | null>(null);
+  const loadedKey = useRef("");
   const wasHidden = useRef(false);
   const latest = useRef({ touched, saved: false });
   useEffect(() => {
@@ -162,6 +166,7 @@ function WizardInner({ mode, presetId, presetDriver, onReset, onSwitch }: Wizard
       else if (latest.current.touched) setAskResume(true);
     }
     return () => {
+      flushDraft.current?.();
       wasHidden.current = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -184,6 +189,59 @@ function WizardInner({ mode, presetId, presetDriver, onReset, onSwitch }: Wizard
   const driverBusy = !isIn && effDriverId ? data.openRental(effDriverId, trailerId) : undefined;
   const busyText = driverBusy ? `${driverName(effDriverId)} already has ${driverBusy.trailer?.unit ?? "a trailer"}. Check it in first.` : "";
   // Check-out safety: a tire / brake in the red is only released with a reason; a tire below the legal minimum is never released
+  const prefix = JSON.stringify([session.company_id, session.id, mode]) + ":";
+  const key = prefix + trailerId;
+  const [available, setAvailable] = useState<string[]>([]);
+  const [ready, setReady] = useState("");
+  const [recover, setRecover] = useState<InspectionDraft | null>(null);
+  const [draftState, setDraftState] = useState("");
+  const [discard, setDiscard] = useState(false);
+  const completed = !!saved || stopped.length > 0;
+  useEffect(() => {
+    let active = true;
+    if (!trailerId) {
+      drafts.list(prefix).then(ids => { if (active) setAvailable(ids); }).catch(() => {});
+    } else if (loadedKey.current !== key) {
+      drafts.read(key).then(d => {
+        if (!active) return;
+        if (d && d.trailerId === trailerId && d.checkoutId === previous?.id) setRecover(d);
+        loadedKey.current = key;
+        setReady(key);
+      }).catch(() => { if (active) setDraftState("Draft storage unavailable"); });
+    }
+    return () => { active = false; };
+  }, [prefix, key, trailerId, previous?.id]);
+  useEffect(() => {
+    if (!trailerId || completed || recover || ready !== key || !touched) return;
+    let active = true;
+    const snapshot = { trailerId, checkoutId: previous?.id, step, updated: Date.now(), driverId, when, location, customerId, newCustomer,
+      dateOfRent, driverTruck, weeklyRent, tireRate, brakeRate, checklist, tires, brakes, photos, video, damageTags, tagNote, tagAngle, tagType };
+    const writeDraft = () => drafts.save(key, snapshot).then(() => { if (active) setDraftState("Draft saved"); })
+      .catch(() => { if (active) setDraftState("Draft not saved · check device storage"); });
+    queueMicrotask(() => { if (active) setDraftState("Saving draft…"); });
+    const flush = () => {
+      if (flushDraft.current !== flush) return;
+      clearTimeout(timer);
+      flushDraft.current = null;
+      void writeDraft();
+    };
+    const timer = setTimeout(flush, 350);
+    flushDraft.current = flush;
+    window.addEventListener("pagehide", flush);
+    return () => { active = false; clearTimeout(timer); window.removeEventListener("pagehide", flush); };
+  }, [key, ready, touched, recover, completed, step, trailerId, previous?.id, driverId, when, location, customerId, newCustomer,
+    dateOfRent, driverTruck, weeklyRent, tireRate, brakeRate, checklist, tires, brakes, photos, video, damageTags, tagNote, tagAngle, tagType]);
+  const finishDraft = () => {
+    flushDraft.current = null;
+    if (ready === key) void drafts.finish(key).catch(() => toast("Could not remove the saved draft.", "error"));
+  };
+  const restore = (d: InspectionDraft) => {
+    setDriverId(d.driverId); setWhen(d.when); setLocation(d.location); setCustomerId(d.customerId); setNewCustomer(d.newCustomer);
+    setDateOfRent(d.dateOfRent); setDriverTruck(d.driverTruck); setWeeklyRent(d.weeklyRent); setTireRate(d.tireRate); setBrakeRate(d.brakeRate);
+    setChecklist(d.checklist); setTires(d.tires); setBrakes(d.brakes); setPhotos(d.photos); setVideo(d.video);
+    setDamageTags(d.damageTags); setTagNote(d.tagNote); setTagAngle(d.tagAngle); setTagType(d.tagType);
+    setStep(Math.min(4, Math.max(2, d.step))); setRecover(null); setTouched(true); setError("");
+  };
   const [releaseReason, setReleaseReason] = useState("");
   const [releaseAck, setReleaseAck] = useState("");
   const [askRelease, setAskRelease] = useState(false);
@@ -233,11 +291,12 @@ function WizardInner({ mode, presetId, presetDriver, onReset, onSwitch }: Wizard
             const id = parseTrailerQr(text);
             const t = id ? data.trailers().find((x) => x.id === id) : undefined;
             if (!t) return toast("That QR code is not a TrailerLog trailer label", "error");
+            setScanned(t);
+            setScanning(false);
             if (!eligible(t)) return toast(`${t.unit} is ${t.status}; it cannot be used here.`, "error");
             const lock = isIn ? null : checkoutBlock(t, getSettings(), nowMs());
             if (lock) return toast(`${t.unit}: ${lock}. Update the date on the trailer first.`, "error");
             selectTrailer(t);
-            setScanning(false);
             toast(`Scanned ${t.unit}`);
           },
           () => {},
@@ -347,6 +406,16 @@ function WizardInner({ mode, presetId, presetDriver, onReset, onSwitch }: Wizard
   const sameAll = () => { tires.forEach((t) => sameTire(t.position)); brakes.forEach((b) => sameBrake(b.position)); };
   const readingsDone = tires.filter((t) => t.tread >= 0).length + brakes.filter((b) => b.lining >= 0).length;
   const readingsTotal = tires.length + brakes.length;
+  const positions = [...brakes.map(b => ({ id:b.position, value:b.lining, type:"Brake" })), ...tires.map(t => ({ id:t.position, value:t.tread, type:"Tire" }))];
+  const [focusPosition, setFocusPosition] = useState("");
+  const [overview, setOverview] = useState(false);
+  const active = positions.find(p => p.id === focusPosition) ?? positions.find(p => p.value < 0) ?? positions[0];
+  const advance = (id: string, pause: boolean) => {
+    const index = positions.findIndex(p => p.id === id);
+    const next = [...positions.slice(index+1), ...positions.slice(0,index)].find(p => p.value < 0);
+    setFocusPosition(!overview && !pause && positions[index].value < 0 && next ? next.id : id);
+  };
+  useEffect(() => { window.scrollTo(0,0); }, [step]);
   const outBrake = (pos: string) => previous?.brakes?.find((b) => b.position === pos)?.lining;
 
   const showErr = attemptStep === step;
@@ -471,6 +540,7 @@ function WizardInner({ mode, presetId, presetDriver, onReset, onSwitch }: Wizard
     };
     try {
       const result = navigator.locks ? await navigator.locks.request("trailerlog-movement", persist) : await persist();
+      finishDraft();
       setStopped(result);
       toast(`${trailer.unit} marked Damaged. Checkout stopped.`);
     } catch (e) {
@@ -486,7 +556,7 @@ function WizardInner({ mode, presetId, presetDriver, onReset, onSwitch }: Wizard
     if (processing) return;
     setAttemptStep(step);
     const problem = validate(step);
-    if (problem) return jumpToInvalid();
+    if (problem) { if (step === 3) setOverview(true); return jumpToInvalid(); }
     setError("");
     if (step === 3 && highTires(tires).some((t) => !confirmedHigh.includes(highKey(t)))) return setAskHigh(true);
     setTouched(true);
@@ -660,6 +730,7 @@ function WizardInner({ mode, presetId, presetDriver, onReset, onSwitch }: Wizard
         if (customer) setCustomers((c) => [customer, ...c]);
         setCreated(newIssues);
         setAfterStatus(finalStatus);
+        finishDraft();
         setSaved(handoff);
         toast(`${mode} saved. ${trailer.unit} is now ${finalStatus}.`);
       } catch (error) {
@@ -722,16 +793,19 @@ function WizardInner({ mode, presetId, presetDriver, onReset, onSwitch }: Wizard
   );
 
   return (
-    <div inert={saving} className={`mx-auto max-w-[1400px] ${canStop ? "pb-48 sm:pb-32" : "pb-24"}`}>
-      <div data-testid="flow-strip" data-flow={isIn ? "check-in" : "check-out"} className={`mb-3 flex items-center justify-between gap-3 rounded-xl px-4 py-2 text-white shadow-sm ${isIn ? "bg-ok-solid" : "bg-info-solid"}`}>
+    <div onChangeCapture={() => { if (trailerId && !completed && ready === key) setTouched(true); }} inert={saving} className={`mx-auto max-w-[1400px] ${canStop ? "pb-48 sm:pb-32" : "pb-24"}`}>
+      <div className="sticky top-16 z-20 bg-canvas py-1">
+      <div data-testid="flow-strip" data-flow={isIn ? "check-in" : "check-out"} className={`flex items-center justify-between gap-3 rounded-xl border-l-4 bg-navy px-4 py-2 text-white shadow-sm ${isIn ? "border-ok" : "border-info"}`}>
         <div className="flex items-center gap-3">
           <span className="grid h-8 w-8 place-items-center rounded-full bg-white/20">{isIn ? <PackageCheck size={17} /> : <ClipboardCheck size={17} />}</span>
           <div>
             <p className="text-sm font-bold tracking-wide">{isIn ? "CHECK-IN" : "CHECK-OUT"}</p>
-            <p className="text-xs text-white">{isIn ? "Receiving a rented trailer back" : "Renting a trailer out"}</p>
+            <p className="text-xs text-on-navy">{effDriverId ? `${driverName(effDriverId)} · ${previous?.rental?.driverTruck || driverTruck || effLocation}` : isIn ? "Receive a trailer" : "Release a trailer"}</p>
           </div>
         </div>
+        <div className="ml-auto hidden text-right text-xs text-on-navy md:block">{chosenCustomer?.name ?? previous?.rental?.customerName} {trailer && step > 1 ? ` · ${money(previous?.rental?.weeklyRent ?? Number(weeklyRent))}/week` : ""}</div>
         {trailer && <span className={`rounded-full bg-white px-3 py-1 text-sm font-bold ${isIn ? "text-ok-ink" : "text-info-ink"}`}>{trailer.unit}</span>}
+      </div>
       </div>
       {!isIn && trailer && checkoutNotices(trailer, settings, startedAt).length > 0 && (
         <div data-testid="compliance-banner" className="mb-3 flex items-start gap-3 rounded-xl border border-warn-line bg-warn-soft px-4 py-3 text-warn-ink">
@@ -760,30 +834,29 @@ function WizardInner({ mode, presetId, presetDriver, onReset, onSwitch }: Wizard
           </div>
         </div>
       )}
-      <ol className="mb-3 flex items-center gap-2" aria-label="Progress">
-        {stepNames.map((l, i) => {
-          const done = step > i + 1;
-          const current = step === i + 1;
-          return (
-            <li key={l} className="flex flex-1 items-center" aria-current={current ? "step" : undefined}>
-              <div className="flex flex-col items-center gap-1">
-                <div
-                  data-state={done ? "done" : current ? "current" : "upcoming"}
-                  className={`grid h-8 w-8 place-items-center rounded-full text-xs font-bold ${done ? "bg-ok-solid text-white" : current ? "bg-accent text-navy ring-4 ring-accent/25" : "bg-line text-secondary"}`}
-                >
-                  {done ? <Check size={15} strokeWidth={3} /> : i + 1}
-                </div>
-                <span className={`hidden text-[11px] font-medium sm:block ${current ? "text-navy" : done ? "text-ok-ink" : "text-muted"}`}>{l}</span>
-              </div>
-              {i < stepNames.length - 1 && <div className={`mx-1 h-0.5 flex-1 rounded ${done ? "bg-ok" : "bg-line"}`} />}
-            </li>
-          );
+      <ol className="my-3 grid grid-cols-5 gap-1 rounded-xl border bg-white p-1.5" aria-label="Progress">
+        {stepNames.map((name,i) => {
+          const done = step > i+1;
+          const current = step === i+1;
+          return <li key={name} aria-current={current ? "step" : undefined}>
+            <button type="button" title={done && !saved ? "Edit " + name : name} disabled={!done || !!saved || !!processing}
+              onClick={() => { setError(""); setStep(i+1); }}
+              className={`flex min-h-12 w-full flex-col items-center justify-center gap-1 rounded-lg text-xs font-semibold sm:flex-row sm:gap-2 ${current ? "bg-navy text-white" : done ? "bg-ok-soft text-ok-ink hover:underline" : "text-muted"}`}>
+              <span className="font-bold">{done ? <Check size={16} /> : i+1}</span>
+              <span className="hidden md:inline">{name}</span><span className="md:hidden">{["Unit","Details","Readings","Photos","Review"][i]}</span>
+              {done && !saved && <span className="hidden text-xs underline xl:inline">Edit</span>}
+            </button>
+          </li>;
         })}
       </ol>
-      <p className="mb-3 rounded-lg border border-info-line bg-info-soft px-4 py-2 text-sm text-navy" data-testid="helper">
-        <b>Step {step} of 5:</b> {helper[step]}
-      </p>
-      {isIn && previous && trailer && step >= 2 && (
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-sm text-secondary">
+        <span data-testid="helper">{helper[step]}</span>
+        {trailerId && !completed && <span className="flex items-center gap-3 text-xs">
+          <span role="status">{processing ? "Processing media…" : draftState}</span>
+          <button className="font-semibold text-link underline" onClick={() => setDiscard(true)} disabled={!!processing}>Discard draft</button>
+        </span>}
+      </div>
+      {isIn && previous && trailer && (step === 2 || step === 5) && (
         <div className="mb-3 rounded-xl border border-ok-line bg-ok-soft/50 px-4 py-2.5 text-sm" data-testid="rental-summary">
           <div className="grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-3 lg:grid-cols-5">
             {(
@@ -810,6 +883,8 @@ function WizardInner({ mode, presetId, presetDriver, onReset, onSwitch }: Wizard
         {step === 1 && (
           <div>
             <h2 className="text-lg font-semibold">Select or scan trailer</h2>
+            {!trailerId && trailers.filter(t => available.includes(t.id) && eligible(t)).map(t =>
+              <button key={t.id} className="mt-2 mr-2 rounded-lg bg-info-soft p-3 text-sm font-semibold text-info-ink" onClick={() => onSwitch(t.id)}>Resume {t.unit}</button>)}
             <div className="mt-3 flex flex-col gap-2 sm:flex-row">
               <button onClick={() => setScanning(!scanning)} className={`${btn} border sm:flex-1`}>
                 <QrCode size={18} />
@@ -817,9 +892,18 @@ function WizardInner({ mode, presetId, presetDriver, onReset, onSwitch }: Wizard
               </button>
               <div className="flex h-12 flex-1 items-center gap-2 rounded-lg border px-3">
                 <Search size={16} />
-                <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Unit, VIN or plate" className="w-full outline-none" />
+                <input aria-label="Find trailer" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Unit, VIN or plate" className="w-full outline-none" />
               </div>
             </div>
+            {scanned && <div role="status" className="mt-3 flex flex-wrap items-center gap-3 rounded-xl border bg-panel p-4 text-sm">
+              <div className="mr-auto"><b>{scanned.unit} · {scanned.status}</b>
+                <p>{scanned.type} · {scanned.plate} · {scanned.currentDriverId ? driverName(scanned.currentDriverId) : "Unassigned"}</p>
+                <p className="text-secondary">{scanned.status === "Damaged" ? "Repair required" : scanned.status === "Checked Out" ? "Check-in required" : checkoutBlock(scanned,settings,startedAt) || "In yard · select to inspect"}</p>
+              </div>
+              <button className="rounded-lg border bg-white px-3 py-2" onClick={() => router.push(`/trailers/${scanned.id}`)}>Trailer details</button>
+              {eligible(scanned) && !complianceLock(scanned) && trailerId === scanned.id && <button className="rounded-lg bg-navy px-3 py-2 text-white" onClick={next}>Continue {mode}</button>}
+              {!eligible(scanned) && scanned.status !== "Damaged" && (!isIn || !checkoutBlock(scanned,settings,startedAt)) && <button className="rounded-lg bg-navy px-3 py-2 text-white" onClick={() => router.push(`/${isIn ? "check-out" : "check-in"}?trailer=${scanned.id}`)}>{isIn ? "Check-out" : "Check-in"}</button>}
+            </div>}
             {scanning && <div id="qr-reader" className="mt-4 overflow-hidden rounded-lg border" />}
             <InvalidGroup error={err("trailer")} className="mt-3 rounded-lg">
             <div role="list" aria-label="Trailers" className="max-h-[55vh] overflow-y-auto rounded-xl border bg-white">
@@ -866,20 +950,20 @@ function WizardInner({ mode, presetId, presetDriver, onReset, onSwitch }: Wizard
                   return (
                     <div key={t.id} role="listitem" data-testid="trailer-disabled" title={`${t.unit}: ${reason || "cannot be checked out"}`} className="border-b border-l-4 border-l-transparent bg-tint px-4 py-2 text-muted last:border-b-0">
                       <div className={`hidden min-h-14 items-center gap-3 md:grid ${pickerCols}`}>
-                        <span className="font-bold opacity-60">{t.unit}</span>
-                        <span className="truncate opacity-60">{t.type}</span>
-                        <span className="truncate opacity-60">{t.make} · {t.year}</span>
-                        <span className="truncate opacity-60">{plate}</span>
+                        <span className="font-bold text-secondary">{t.unit}</span>
+                        <span className="truncate text-secondary">{t.type}</span>
+                        <span className="truncate text-secondary">{t.make} · {t.year}</span>
+                        <span className="truncate text-secondary">{plate}</span>
                         <span className={`text-xs font-medium text-danger-ink ${isIn ? "col-span-3" : "col-span-1"}`}>{reason}</span>
                         {pill}
                         {lockAction("justify-self-end rounded-lg border border-danger-line bg-white px-2.5 py-1 text-xs font-semibold text-danger-ink hover:bg-danger-soft")}
                       </div>
                       <div className="flex flex-col gap-1 md:hidden">
                         <div className="flex items-center justify-between gap-2">
-                          <span className="font-bold opacity-60">{t.unit}</span>
+                          <span className="font-bold text-secondary">{t.unit}</span>
                           {pill}
                         </div>
-                        <p className="text-xs opacity-60">{t.make} · {plate}</p>
+                        <p className="text-xs text-secondary">{t.make} · {plate}</p>
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-xs font-medium text-danger-ink">{reason}: cannot be checked out</span>
                           {lockAction("rounded-lg border border-danger-line bg-white px-2.5 py-1 text-xs font-semibold text-danger-ink hover:bg-danger-soft")}
@@ -1030,9 +1114,22 @@ function WizardInner({ mode, presetId, presetDriver, onReset, onSwitch }: Wizard
           </div>
         )}
         {step === 3 && (
-          <div className="grid gap-4 lg:grid-cols-[2fr_3fr] lg:items-start lg:gap-6">
+          <div className="measurement-layout">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-xl font-bold">Tires &amp; brakes</h2>
+              <span aria-live="polite" className="rounded-full bg-info-soft px-3 py-1 text-sm font-semibold text-info-ink">{readingsTotal-readingsDone} remaining</span>
+              <button className="rounded-lg border px-3 py-2 text-sm font-semibold" onClick={() => setOverview(!overview)}>{overview ? "Guided entry" : "Show all positions"}</button>
+            </div>
+            <div className="mb-4 grid grid-cols-4 gap-2 md:grid-cols-6 2xl:grid-cols-12">
+              {positions.map(p => <button key={p.id} title={`Edit ${p.type} ${p.id}`} aria-pressed={active?.id === p.id}
+                onClick={() => { setFocusPosition(p.id); setOverview(false); }}
+                className={`rounded-lg border py-2 text-sm font-bold ${active?.id === p.id ? "border-navy bg-navy text-white" : p.value >= 0 ? "border-ok-line bg-ok-soft text-ok-ink" : "bg-panel"}`}>
+                {p.id}<span className="block text-xs font-normal">{p.value < 0 ? p.type : p.value + (p.type === "Brake" ? "/8" : "/32")}</span>
+              </button>)}
+            </div>
+            <div className={overview ? "grid gap-5" : "reading-layout grid items-start gap-5 lg:grid-cols-[minmax(260px,2fr)_minmax(340px,3fr)]"}>
             <div className="min-w-0">
-            <h2 className="text-lg font-semibold">Tires & brakes</h2>
+            <p className="mb-2 font-semibold text-navy" aria-live="polite">{overview ? "Inspection overview" : `Measuring ${active?.type.toLowerCase()} ${active?.id}`}</p>
             {illegalTires.length > 0 && (
               <div role="alert" data-testid="legal-min-block" className="mt-3 rounded-lg border border-danger-line bg-danger-soft p-3 text-sm text-danger-ink">
                 <p className="font-bold">{illegalTires.map(t => `${t.position} tire at ${t.tread}/32`).join(", ")} — below the legal minimum of {TREAD.legalMin}/32. This trailer cannot be released.</p>
@@ -1051,10 +1148,12 @@ function WizardInner({ mode, presetId, presetDriver, onReset, onSwitch }: Wizard
               <TrailerDiagram tires={tires.filter((t) => t.tread >= 0)} brakes={brakes.filter((b) => b.lining >= 0)} settings={settings} />
             </div>
             <button type="button" onClick={sameAll} data-testid="all-same-as-last" className="mt-3 h-10 rounded-lg border bg-white px-3 text-sm font-semibold text-navy">All same as last</button>
-            <h3 className="mt-4 font-semibold">Brakes · lining in 8ths</h3>
-            <div className="mt-2 grid gap-2 sm:grid-cols-2">
+            </div>
+            <div className="min-w-0">
+            {(overview || active?.type === "Brake") && <h3 className="font-semibold">Brakes · lining in 8ths</h3>}
+            <div className={overview ? "mt-2 grid gap-3 md:grid-cols-2" : "mt-2"}>
               {brakes.map((b, i) => (
-                <div key={b.position} className="rounded-lg border p-3">
+                <div key={b.position} hidden={!overview && active?.id !== b.position} data-active={active?.id === b.position} className="reading-card rounded-xl border p-4">
                   <p className="font-semibold">
                     Brake {b.position} <span className="text-xs font-normal text-muted">(axle {b.position[0]}, {b.position[2] === "R" ? "right" : "left"})</span>
                     {outBrake(b.position) !== undefined && <span className="ml-2 text-xs font-medium text-info-ink">Out: {outBrake(b.position)}/8</span>}
@@ -1080,7 +1179,7 @@ function WizardInner({ mode, presetId, presetDriver, onReset, onSwitch }: Wizard
                       </div>
                     </div>
                   )}
-                  <div role="group" aria-label={`${b.position} lining`} data-invalid={err(`brake:${b.position}`) ? "true" : undefined} aria-describedby={err(`brake:${b.position}`) ? `brake-${b.position}-msg` : undefined} className="mt-2 grid grid-cols-9 gap-1.5">
+                  <div role="group" aria-label={`${b.position} lining`} data-invalid={err(`brake:${b.position}`) ? "true" : undefined} aria-describedby={err(`brake:${b.position}`) ? `brake-${b.position}-msg` : undefined} className="mt-2 grid grid-cols-5 gap-2">
                     {Array.from({ length: 9 }, (_, n) => {
                       const on = b.lining === n;
                       const lv = brakeLevel(n, settings);
@@ -1089,7 +1188,8 @@ function WizardInner({ mode, presetId, presetDriver, onReset, onSwitch }: Wizard
                         <button
                           key={n}
                           aria-label={`${b.position} ${n} of 8`}
-                          onClick={() => setBrakes((bs) => bs.map((x, j) => (j === i ? { ...x, lining: n } : x)))}
+                          aria-pressed={on}
+                          onClick={() => { setBrakes(bs => bs.map((x,j) => j === i ? {...x, lining:n} : x)); advance(b.position, lv === "low" || brakeNeedsAsk({...b, lining:n})); }}
                           style={on ? { background: levelSolid[lv], borderColor: levelSolid[lv], color: "#fff" } : { borderColor: c, color: levelInk[lv] }}
                           className="h-11 rounded-lg border-2 text-sm font-bold lg:h-9"
                         >
@@ -1102,15 +1202,13 @@ function WizardInner({ mode, presetId, presetDriver, onReset, onSwitch }: Wizard
                 </div>
               ))}
             </div>
-            </div>
-            <div className="min-w-0">
-            <h3 className="font-semibold">Tires · tread in 32nds</h3>
-            <div className="mt-2 grid gap-2 sm:grid-cols-2">
+            {(overview || active?.type === "Tire") && <h3 className="font-semibold">Tires · tread in 32nds</h3>}
+            <div className={overview ? "mt-2 grid gap-3 md:grid-cols-2" : "mt-2"}>
               {tires.map((t, i) => {
                 const base = isIn ? baseTire(t.position) : undefined;
                 const swapped = !!t.replaced;
                 return (
-                  <div key={t.position} className={`rounded-lg border p-3 ${swapped ? "border-rep-line bg-rep-soft/50" : ""}`}>
+                  <div key={t.position} hidden={!overview && active?.id !== t.position} data-active={active?.id === t.position} className={`reading-card rounded-xl border p-4 ${swapped ? "border-rep-line bg-rep-soft/50" : ""}`}>
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
                         <p className="flex items-center gap-2 font-semibold">
@@ -1144,12 +1242,12 @@ function WizardInner({ mode, presetId, presetDriver, onReset, onSwitch }: Wizard
                         <span className="text-xs">/32</span>
                       </div>
                     </div>
-                    <div role="group" aria-label={`${t.position} quick tread`} data-invalid={err(`tread:${t.position}`) ? "true" : undefined} className="mt-2 grid grid-cols-7 gap-1">
+                    <div role="group" aria-label={`${t.position} quick tread`} data-invalid={err(`tread:${t.position}`) ? "true" : undefined} className="mt-2 grid grid-cols-5 gap-2 sm:grid-cols-7">
                       {TREAD_PICKS.map((n) => {
                         const on = t.tread === n;
                         const lv = treadLevel(n, settings);
                         return (
-                          <button key={n} type="button" aria-label={`${t.position} ${n} of 32`} aria-pressed={on} onClick={() => setTires((ts) => ts.map((x, j) => (j === i ? { ...x, tread: n } : x)))} style={on ? { background: levelSolid[lv], borderColor: levelSolid[lv], color: "#fff" } : { borderColor: levelColor[lv], color: levelInk[lv] }} className="h-9 rounded-md border-2 text-xs font-bold">
+                          <button key={n} type="button" aria-label={`${t.position} ${n} of 32`} aria-pressed={on} onClick={() => { setTires(ts => ts.map((x,j) => j === i ? {...x, tread:n} : x)); advance(t.position, lv === "low" || needsAsk({...t, tread:n})); }} style={on ? { background: levelSolid[lv], borderColor: levelSolid[lv], color: "#fff" } : { borderColor: levelColor[lv], color: levelInk[lv] }} className="h-9 rounded-md border-2 text-xs font-bold">
                             {n}
                           </button>
                         );
@@ -1209,6 +1307,7 @@ function WizardInner({ mode, presetId, presetDriver, onReset, onSwitch }: Wizard
               })}
             </div>
             </div>
+          </div>
           </div>
         )}
         {step === 4 && (
@@ -1356,7 +1455,7 @@ function WizardInner({ mode, presetId, presetDriver, onReset, onSwitch }: Wizard
             {isIn && chargesPreview && (
               <div className="mt-4">
                 <h3 className="mb-2 font-semibold">Charges summary (preview)</h3>
-                <ChargesSummary charges={chargesPreview} />
+                <ChargesSummary rounding={settings.rentRounding} charges={chargesPreview} />
                 <p className="mt-2 text-xs text-muted">Staff can adjust or waive lines on the report page after saving.</p>
               </div>
             )}
@@ -1427,7 +1526,7 @@ function WizardInner({ mode, presetId, presetDriver, onReset, onSwitch }: Wizard
         )}
       </div>
       <ConfirmDialog open={!!switchTo} title="Change trailer?" detail={`Switching to ${switchTo?.unit} discards the current draft, including readings, photos, video and signatures.`}
-        confirmLabel="Change trailer" onCancel={() => setSwitchTo(null)} onConfirm={() => switchTo && onSwitch(switchTo.id)} />
+        confirmLabel="Change trailer" onCancel={() => setSwitchTo(null)} onConfirm={() => { if (switchTo) { finishDraft(); onSwitch(switchTo.id); } }} />
       {fixFor && <FixDamageDialog trailerId={fixFor} onClose={() => setFixFor(null)} onChanged={() => setTrailers(data.trailers())} />}
       <ConfirmDialog
         open={askHigh}
@@ -1441,7 +1540,19 @@ function WizardInner({ mode, presetId, presetDriver, onReset, onSwitch }: Wizard
           setStep(4);
         }}
       />
-      {askResume && (
+      <ConfirmDialog open={discard} title="Discard this inspection?" detail="The unfinished readings, photos and video for this inspection will be lost." confirmLabel="Discard draft" onCancel={() => setDiscard(false)} onConfirm={() => { finishDraft(); onReset(); }} />
+      {recover && !discard && !completed && (
+        <div className="fixed inset-0 z-[90] grid place-items-center bg-navy/40 p-4">
+          <div role="dialog" aria-modal="true" aria-label="Resume inspection" className="max-w-md rounded-xl bg-white p-6 shadow-xl">
+            <h2 className="text-lg font-bold">Resume {mode} · {trailer?.unit}?</h2>
+            <p className="mt-2 text-sm">{new Date(recover.updated).toLocaleString()} · {recover.photos.length} photos · Step {recover.step} of 5</p>
+            <p className="mt-2 text-sm text-muted">Review the readings and sign again before completing the inspection.</p>
+            <div className="mt-5 flex justify-end gap-3"><button className="rounded-lg border p-3" onClick={() => setDiscard(true)}>Discard</button>
+              <button className="rounded-lg bg-navy p-3 text-white" onClick={() => restore(recover)}>Resume inspection</button></div>
+          </div>
+        </div>
+      )}
+      {askResume && !recover && !discard && (
         <div className="fixed inset-0 z-[90] grid place-items-center bg-navy/30 p-4">
           <div role="alertdialog" aria-label={`Unfinished ${mode}`} className="w-full max-w-md rounded-xl bg-white p-6 shadow-2xl">
             <h3 className="text-lg font-semibold text-navy">Unfinished {mode}</h3>
@@ -1449,7 +1560,7 @@ function WizardInner({ mode, presetId, presetDriver, onReset, onSwitch }: Wizard
               You have an unfinished {mode}{trailer ? ` for ${trailer.unit}` : ""} (step {step} of 5, started {new Date(startedAt).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}).
             </p>
             <div className="mt-6 flex justify-end gap-3">
-              <button onClick={onReset} className="rounded-lg border px-4 py-2 text-sm">Start new</button>
+              <button onClick={() => setDiscard(true)} className="rounded-lg border px-4 py-2 text-sm">Start new</button>
               <button onClick={() => setAskResume(false)} className="rounded-lg bg-navy px-4 py-2 text-sm font-semibold text-white">Continue</button>
             </div>
           </div>

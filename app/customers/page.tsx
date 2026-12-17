@@ -87,7 +87,7 @@ export default function CustomersPage() {
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name, contact or email" className="w-full text-sm outline-none" />
         </div>
         {list.length ? (
-          <div className="overflow-x-auto">
+          <div tabIndex={0} className="record-list customers-list overflow-x-auto">
             <table className="w-full text-left text-sm">
               <thead className="border-b bg-panel text-xs text-muted">
                 <tr>
@@ -104,18 +104,18 @@ export default function CustomersPage() {
                   const s = stats(c.id);
                   return (
                     <tr key={c.id} className="border-b last:border-0">
-                      <td className="px-6 py-4">
+                      <td data-field="Customer" className="px-6 py-4">
                         <p className="font-semibold">{c.name}</p>
                         <p className="text-xs text-muted">{c.address}</p>
                       </td>
-                      <td>{c.contact}</td>
-                      <td>
+                      <td data-field="Contact">{c.contact}</td>
+                      <td data-field="Phone / email">
                         {c.phone}
                         <span className="block text-xs text-muted">{c.email}</span>
                       </td>
-                      <td>{s.open}</td>
-                      <td>{money(s.billed)}</td>
-                      <td className="px-6 text-right">
+                      <td data-field="Open rentals">{s.open}</td>
+                      <td data-field="Billed">{money(s.billed)}</td>
+                      <td data-field="Actions" className="px-6 text-right">
                         <button aria-label={`Edit ${c.name}`} onClick={() => openForm(c)} className="mr-2 rounded p-2 hover:bg-tint">
                           <Pencil size={15} />
                         </button>

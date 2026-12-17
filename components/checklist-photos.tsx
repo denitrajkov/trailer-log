@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Camera, Check, ChevronDown, ChevronRight, Plus, RefreshCw, Trash2, X } from "lucide-react";
 import type { ChecklistAnswer, Issue, Severity } from "@/lib/data/types";
 import type { ChecklistItem, ChecklistOption } from "@/lib/data/defaults";
@@ -84,6 +84,8 @@ export function ChecklistPhotosStep({
   knownAtCheckout?: string[];
 }) {
   const [closed, setClosed] = useState<Record<string, boolean>>({});
+  const pendingAngles = useRef(new Set<string>());
+  const [removePhoto, setRemovePhoto] = useState<Photo | null>(null);
   const [view, setView] = useState<number | null>(null);
   const [caption, setCaption] = useState("");
   const [confirmClear, setConfirmClear] = useState<ChecklistItem[] | null>(null);
@@ -160,14 +162,18 @@ export function ChecklistPhotosStep({
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file) return;
+    const original = replaceIndex === undefined ? undefined : photos[replaceIndex];
+    const exclusive = requiredAngles.includes(angle) || !!original;
+    if (exclusive && pendingAngles.current.has(angle)) return toast("That photo is still processing.", "info");
+    if (exclusive) pendingAngles.current.add(angle);
     onProcessing(1);
     try {
       const src = await compressImage(file);
-      if (replaceIndex !== undefined) onPhotos(current => current.map((p, i) => (i === replaceIndex ? { angle: p.angle, src } : p)));
+      if (original) onPhotos(current => current.map(p => (p === original ? { angle: p.angle, src } : p)));
       else onPhotos(current => [...current.filter((p) => !requiredAngles.includes(angle) || p.angle !== angle), { angle, src }]);
     } catch {
       toast("Could not read that image", "error");
-    } finally { onProcessing(-1); }
+    } finally { pendingAngles.current.delete(angle); onProcessing(-1); }
   };
   const addExtra = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const angle = caption.trim() ? `${EXTRA_PREFIX}: ${caption.trim()}` : EXTRA_PREFIX;
@@ -189,6 +195,8 @@ export function ChecklistPhotosStep({
 
   return (
     <div data-testid="checklist-step" className="lg:grid lg:grid-cols-[3fr_2fr] lg:items-start lg:gap-6">
+      <ConfirmDialog open={!!removePhoto} title="Remove inspection photo?" detail="This photo will be removed from the draft." confirmLabel="Remove photo" onCancel={() => setRemovePhoto(null)}
+        onConfirm={() => { onPhotos(current => current.filter(p => p !== removePhoto)); setRemovePhoto(null); setView(null); }} />
       <ConfirmDialog
         open={!!confirmClear}
         title="Clear these answers?"
@@ -341,7 +349,7 @@ export function ChecklistPhotosStep({
                               <span key={i} className="relative">
                                 {/* eslint-disable-next-line @next/next/no-img-element */}
                                 <img src={p.src} alt={`${it.label} issue photo`} className="h-9 w-12 rounded object-cover" />
-                                <button aria-label={`Remove ${it.label} photo`} onClick={() => onPhotos(photos.filter((_, j) => j !== i))} className="absolute -right-1 -top-1 rounded-full bg-white p-0.5 shadow">
+                                <button aria-label={`Remove ${it.label} photo`} onClick={() => setRemovePhoto(photos[i])} className="absolute -right-1 -top-1 rounded-full bg-white p-0.5 shadow">
                                   <X size={10} />
                                 </button>
                               </span>
@@ -360,13 +368,21 @@ export function ChecklistPhotosStep({
       </div>
 
       {/* ---------- required photos ---------- */}
-      <aside aria-label="Photos" className="mt-5 min-w-0 lg:sticky lg:top-24 lg:mt-0">
+      <aside aria-label="Photos" className="mt-5 min-w-0 lg:sticky lg:top-36 lg:mt-0">
       <div className="flex items-center justify-between">
         <h2 className="text-xl font-semibold">Photos<Req /></h2>
         <span data-testid="photo-progress" className={`text-sm font-semibold ${status.missingPhotos.length ? "text-secondary" : "text-ok-ink"}`}>
           {status.photosDone} of {status.photosTotal} required photos
         </span>
       </div>
+      <progress aria-label="Required photo progress" className="mt-3 block h-2 w-full accent-ok-solid" max={status.photosTotal || 1} value={status.photosDone} />
+      {status.missingPhotos.length ? (
+        <label className="mt-3 flex min-h-14 cursor-pointer items-center gap-3 rounded-lg bg-navy px-4 text-sm font-semibold text-white focus-within:ring-4 focus-within:ring-info">
+          <Camera size={22} /><span aria-live="polite">Next photo · {status.missingPhotos[0]}</span>
+          <input aria-label="Capture next required photo" type="file" capture="environment" accept="image/*" className="sr-only" onChange={e => addPhoto(status.missingPhotos[0],e)}/>
+        </label>
+      ) : <p role="status" className="mt-3 rounded-lg bg-ok-soft p-3 text-sm font-semibold text-ok-ink">All required angles captured</p>}
+      <p className="mt-2 text-xs text-secondary">Select any captured photo to enlarge or retake it.</p>
       <div className="mt-2 grid grid-cols-3 gap-2 sm:grid-cols-4 lg:grid-cols-3 xl:grid-cols-4">
         {requiredAngles.map((a) => {
           const idx = photos.findIndex((p) => p.angle === a);
@@ -381,7 +397,7 @@ export function ChecklistPhotosStep({
               <span className="absolute inset-x-0 bottom-0 truncate bg-white/90 px-1 py-0.5 text-center text-[10px] font-medium">{a}</span>
             </button>
           ) : (
-            <label key={a} data-tile data-invalid={showErrors ? "true" : undefined} tabIndex={showErrors ? -1 : undefined} className="flex aspect-square cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border-2 border-dashed bg-panel p-1 text-center text-muted hover:bg-accent-soft">
+            <label key={a} data-next={status.missingPhotos[0] === a} data-tile data-invalid={showErrors ? "true" : undefined} tabIndex={showErrors ? -1 : undefined} className="flex aspect-square cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border-2 border-dashed bg-panel p-1 text-center text-muted hover:bg-accent-soft">
               <Camera size={20} />
               <span className="text-[11px] font-medium leading-tight">{a}</span>
               <input type="file" accept="image/*" capture="environment" aria-label={`Photo ${a}`} onChange={(e) => addPhoto(a, e)} className="hidden" />
@@ -407,9 +423,9 @@ export function ChecklistPhotosStep({
 
       {viewed && view !== null && (
         <div role="dialog" aria-label={`${viewed.angle} photo`} onClick={() => setView(null)} className="fixed inset-0 z-[90] grid place-items-center bg-black/80 p-4">
-          <div onClick={(e) => e.stopPropagation()} className="w-full max-w-lg rounded-xl bg-white p-3">
+          <div onClick={(e) => e.stopPropagation()} className="w-full max-w-3xl rounded-xl bg-white p-3">
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={viewed.src} alt={viewed.angle} className="max-h-[60vh] w-full rounded-lg object-contain" />
+            <img src={viewed.src} alt={viewed.angle} className="max-h-[68vh] w-full rounded-lg object-contain" />
             <p className="mt-2 text-center text-sm font-semibold">{viewed.angle}</p>
             <div className="mt-3 flex flex-wrap justify-center gap-2">
               <label className="flex h-10 cursor-pointer items-center gap-1.5 rounded-lg border px-4 text-sm font-semibold">
@@ -419,7 +435,7 @@ export function ChecklistPhotosStep({
               </label>
               <button
                 onClick={() => {
-                  onPhotos(photos.filter((_, j) => j !== view));
+                  setRemovePhoto(viewed);
                   setView(null);
                 }}
                 className="flex h-10 items-center gap-1.5 rounded-lg border border-danger-line px-4 text-sm font-semibold text-danger-ink"

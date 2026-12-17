@@ -181,13 +181,13 @@ export function SpinViewer({ frames, label, pos: posProp, onPos, autoPlay = fals
     if (document.fullscreenElement) void document.exitFullscreen();
     else void el?.requestFullscreen?.().catch(() => {});
   };
-  const btn = "grid h-9 w-9 place-items-center rounded-full bg-black/55 text-white hover:bg-black/70";
+  const btn = "grid h-11 w-11 place-items-center rounded-full bg-black/55 text-white hover:bg-black/70";
 
   return (
     <div data-testid="spin-viewer" data-frame={idx} className="overflow-hidden rounded-lg bg-black [&:fullscreen]:flex [&:fullscreen]:flex-col [&:fullscreen]:justify-center">
       <div
         ref={box}
-        role="img"
+        role="group"
         aria-label={`${label} 360 degree view, frame ${idx + 1} of ${n}. Use the arrow keys to rotate.`}
         tabIndex={0}
         onKeyDown={onKey}
@@ -221,7 +221,7 @@ export function SpinViewer({ frames, label, pos: posProp, onPos, autoPlay = fals
         value={idx}
         aria-label={`${label} position`}
         onChange={(e) => { stopInertia(); touch(); setPos(Number(e.target.value) / n); }}
-        className="block h-3 w-full cursor-pointer accent-[#f59e0b]"
+        className="block h-7 w-full cursor-pointer accent-[#f59e0b]"
       />
     </div>
   );

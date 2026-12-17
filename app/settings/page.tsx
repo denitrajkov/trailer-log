@@ -187,9 +187,13 @@ export default function SettingsPage() {
           Save settings
         </button>
       </div>
-      <div className="mt-6 grid gap-6 xl:grid-cols-2">
+      <nav aria-label="Settings sections" className="mt-4 flex flex-wrap gap-2">
+        {["Company", "Rental rates", "Video", "Compliance", "Checklist", "Users"].map(label =>
+          <a key={label} href={"#" + label.split(" ")[0]} className="rounded-lg border bg-white px-3 py-2 text-sm font-semibold hover:bg-tint">{label}</a>)}
+      </nav>
+      <div className="mt-4 grid gap-5 xl:grid-cols-2">
         <section className={card}>
-          <h2 className="text-lg font-semibold text-navy">Company profile (also used on invoices)</h2>
+          <h2 id="Company" className="text-lg font-semibold text-navy">Company profile (also used on invoices)</h2>
           <div className="mt-4 grid gap-3 sm:grid-cols-2">
             <Field label="Company name" required error={err("companyName")}>
               <input value={settings.companyName} onChange={(e) => set("companyName", e.target.value)} className={field} />
@@ -225,7 +229,7 @@ export default function SettingsPage() {
           </div>
         </section>
         <section className={card}>
-          <h2 className="text-lg font-semibold text-navy">Default rental rates</h2>
+          <h2 id="Rental" className="text-lg font-semibold text-navy">Default rental rates</h2>
           <div className="mt-4 grid gap-3 sm:grid-cols-2">
             <Field label="Weekly rent ($)" required error={err("weeklyRent")}>
               <input type="number" min="0" step="0.01" value={settings.weeklyRent} onChange={num("weeklyRent")} className={field} />
@@ -272,7 +276,7 @@ export default function SettingsPage() {
           </div>
         </section>
         <section className={card}>
-          <h2 className="text-lg font-semibold text-navy">Walk-around video</h2>
+          <h2 id="Video" className="text-lg font-semibold text-navy">Walk-around video</h2>
           <p className="mt-1 text-sm text-muted">A short video of the whole trailer, recorded in the &quot;Checklist &amp; photos&quot; step. If Required, Next stays disabled until a video exists.</p>
           <div className="mt-3 grid gap-4 sm:grid-cols-3">
             {([["walkAroundOut", "Check-out"], ["walkAroundIn", "Check-in"]] as const).map(([k, label]) => (
@@ -292,7 +296,7 @@ export default function SettingsPage() {
           </div>
         </section>
         <section className={card}>
-          <h2 className="text-lg font-semibold text-navy">Compliance (annual inspection &amp; registration)</h2>
+          <h2 id="Compliance" className="text-lg font-semibold text-navy">Compliance (annual inspection &amp; registration)</h2>
           <p className="mt-1 text-sm text-muted">Dates are managed on each trailer. A date shows &quot;Expiring soon&quot; when this many days or fewer are left.</p>
           <div className="mt-3 grid gap-4 sm:grid-cols-3">
             <Field label="Warn when days left is at most" required error={err("complianceWarnDays")}><input type="number" min={1} max={365} value={settings.complianceWarnDays} onChange={num("complianceWarnDays")} className={field} /></Field>
@@ -334,7 +338,7 @@ export default function SettingsPage() {
       <section className={`${card} mt-6`}>
         <div className="flex items-center justify-between">
           <div>
-            <h2 className="text-lg font-semibold text-navy">Inspection checklist</h2>
+            <h2 id="Checklist" className="text-lg font-semibold text-navy">Inspection checklist</h2>
             <p className="mt-1 text-xs text-muted">Reorder, rename, add or remove items and their answer options. Tick “issue” on answers that count as a problem.</p>
           </div>
           <button onClick={() => setItems(DEFAULT_CHECKLIST)} className="text-xs text-link underline">
@@ -344,7 +348,7 @@ export default function SettingsPage() {
         <div className="mt-4 space-y-3">
           {items.map((it, i) => (
             <div key={it.id} className="rounded-lg border p-3">
-              <div className="flex items-center gap-2">
+              <div className="setting-fields">
                 <input value={it.label} aria-label={`Item ${i + 1} name`} onChange={(e) => patchItem(i, { label: e.target.value })} className="h-9 flex-1 rounded border px-2 text-sm font-medium" />
                 <input value={it.group ?? ""} list="checklist-groups" placeholder="Section" aria-label={`${it.label} section`} onChange={(e) => patchItem(i, { group: e.target.value })} className="h-9 w-32 rounded border px-2 text-xs" />
                 <select aria-label={`${it.label} default severity`} title="Pre-selected answer to: Can this trailer be rented out like this?" value={itemSeverity(items, it.label)} onChange={(e) => patchItem(i, { severity: e.target.value as "Major" | "Minor" })} className={`h-9 rounded border px-2 text-xs font-semibold ${itemSeverity(items, it.label) === "Major" ? "border-danger-line text-danger-ink" : "border-warn-line text-warn-ink"}`}>
@@ -391,7 +395,7 @@ export default function SettingsPage() {
       <section className="mt-6 rounded-xl border bg-white">
         <div className="flex items-center justify-between border-b p-6">
           <div>
-            <h2 className="text-lg font-semibold text-navy">Users & roles</h2>
+            <h2 id="Users" className="text-lg font-semibold text-navy">Users & roles</h2>
             <p className="mt-1 text-xs text-muted">Manage {settings.companyName} access</p>
           </div>
           <button onClick={() => openForm(null)} className="flex items-center gap-2 rounded-lg border px-3 py-2 text-sm">
@@ -400,7 +404,7 @@ export default function SettingsPage() {
           </button>
         </div>
         {users.map((u) => (
-          <div key={u.id} className="flex items-center gap-3 border-b px-6 py-4 last:border-0">
+          <div key={u.id} className="flex flex-wrap items-center gap-2 border-b px-4 py-4 last:border-0">
             <div className="grid h-9 w-9 place-items-center rounded-full bg-tint text-xs font-bold">{u.initials}</div>
             <div className="flex-1">
               <p className="text-sm font-semibold">

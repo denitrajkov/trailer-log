@@ -124,7 +124,7 @@ export function FleetActivity({ handoffs, now, canOpenReport, card }: { handoffs
               <div key={t} className="absolute inset-x-0 border-t border-line" style={{ bottom: `${(t / top) * 100}%` }} />
             ))}
           </div>
-          <div className="relative flex h-[220px] items-stretch gap-2" role="img" aria-label="Check-outs and check-ins per period">
+          <div className="relative flex h-[220px] items-stretch gap-2" role="group" aria-label="Check-outs and check-ins per period">
             {buckets.map((b, i) => (
               <button
                 key={b.title}
@@ -133,7 +133,6 @@ export function FleetActivity({ handoffs, now, canOpenReport, card }: { handoffs
                 data-out={b.out}
                 data-in={b.inn}
                 aria-pressed={selected === i}
-                aria-label={`${b.title}: ${plural(b.out, "check-out")}, ${plural(b.inn, "check-in")}`}
                 onClick={() => setSelected(selected === i ? null : i)}
                 className={`group relative flex flex-1 items-end justify-center gap-1 rounded-t-md px-1 ${selected === i ? "bg-tint" : "hover:bg-tint/60"}`}
               >
@@ -141,7 +140,7 @@ export function FleetActivity({ handoffs, now, canOpenReport, card }: { handoffs
                   { n: b.out, bar: "bg-info", txt: "text-info-ink", k: "out" },
                   { n: b.inn, bar: "bg-ok", txt: "text-ok-ink", k: "in" },
                 ].map((s) => (
-                  <div key={s.k} className="relative flex h-full w-full max-w-[28px] items-end">
+                  <div key={s.k} aria-hidden="true" className="relative flex h-full w-full max-w-[28px] items-end">
                     {s.n > 0 && (
                       <>
                         <div data-bar={s.k} className={`w-full rounded-t-md ${s.bar}`} style={{ height: `${(s.n / top) * 100}%` }} />

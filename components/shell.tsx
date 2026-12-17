@@ -85,9 +85,9 @@ function ShellInner({ children }: { children: React.ReactNode }) {
     <div className="min-h-screen bg-canvas text-ink">
       {open && <div className="fixed inset-0 z-40 bg-black/30 lg:hidden" onClick={() => setOpen(false)} />}
       <aside
-        className={`fixed inset-y-0 left-0 z-50 w-[248px] bg-navy text-on-navy transition-transform lg:translate-x-0 print:hidden ${open ? "translate-x-0" : "-translate-x-full"}`}
+        className={`fixed inset-y-0 left-0 z-50 w-[248px] bg-navy text-on-navy transition-transform lg:visible lg:translate-x-0 print:hidden ${open ? "translate-x-0" : "invisible -translate-x-full"}`}
       >
-        <div className="flex h-[72px] items-center justify-between px-6">
+        <div className="flex h-16 items-center justify-between px-6">
           <Brand tone="dark" />
           <button className="text-on-navy lg:hidden" aria-label="Close menu" onClick={() => setOpen(false)}>
             <X size={20} />
@@ -129,14 +129,23 @@ function ShellInner({ children }: { children: React.ReactNode }) {
         </div>
       </aside>
       <div className="lg:pl-[248px] print:pl-0">
-        <header className="sticky top-0 z-30 flex h-[72px] items-center justify-between gap-3 border-b border-line bg-white/95 px-6 backdrop-blur lg:px-8 print:hidden">
+        <a href="#workspace" className="sr-only focus:not-sr-only focus:fixed focus:z-50 focus:bg-white focus:p-3">Skip to workspace</a>
+        <header className="sticky top-0 z-30 flex h-[72px] items-center justify-between gap-3 border-b border-line bg-white/95 px-4 backdrop-blur lg:px-8 print:hidden">
           <button className="lg:hidden" aria-label="Open menu" onClick={() => setOpen(true)}>
             <Menu size={22} />
           </button>
-          <div className="relative hidden w-[360px] md:block">
+          <div className="relative min-w-0 flex-1 max-w-md">
             <div className="flex items-center gap-2 rounded-lg border border-line bg-panel px-3 py-2 text-sm">
               <Search size={16} />
               <input
+                aria-label="Search trailers by unit, VIN or plate"
+                onKeyDown={e => {
+                  if (e.key === "Escape") setQuery("");
+                  if (e.key === "Enter" && results.length) {
+                    router.push(results.length === 1 ? `/trailers/${results[0].id}` : `/trailers?q=${encodeURIComponent(query)}`);
+                    setQuery("");
+                  }
+                }}
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Search trailers, VIN or plate..."
@@ -144,7 +153,7 @@ function ShellInner({ children }: { children: React.ReactNode }) {
               />
             </div>
             {query && (
-              <div className="absolute top-[44px] w-full rounded-xl border bg-white p-2 shadow-xl">
+              <div className="absolute top-[44px] z-50 w-full min-w-60 rounded-xl border bg-white p-2 shadow-xl">
                 {results.length ? (
                   results.map((t) => (
                     <button
@@ -179,7 +188,7 @@ function ShellInner({ children }: { children: React.ReactNode }) {
             </div>
             <button
               onClick={() => setProfileOpen(!profileOpen)}
-              aria-label="Account menu"
+              aria-label={`${session.initials} · Account menu`}
               className="grid h-9 w-9 place-items-center rounded-full bg-navy text-xs font-bold text-white ring-2 ring-accent"
             >
               {session.initials}
@@ -200,7 +209,7 @@ function ShellInner({ children }: { children: React.ReactNode }) {
             )}
           </div>
         </header>
-        <main className="p-6 lg:p-8 print:p-0">{children}</main>
+        <main id="workspace" className="mx-auto max-w-[1720px] p-4 sm:p-6 lg:px-8 print:p-0">{children}</main>
       </div>
     </div>
   );

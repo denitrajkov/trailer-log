@@ -1,5 +1,6 @@
 "use client";
 import type { Handoff, WalkAroundVideo } from "@/lib/data/types";
+import { Lightbox } from "./lightbox";
 import { Photo } from "@/components/photo";
 import { useState } from "react";
 import { WalkAroundPlayer } from "@/components/walkaround-video";
@@ -19,6 +20,7 @@ const REPLACED_BADGE = "rounded-full bg-rep-soft px-2.5 py-0.5 text-xs font-semi
  */
 export function HandoffComparison({ current, previous }: { current: Side; previous?: Handoff }) {
   const settings = getSettings();
+  const [zoom, setZoom] = useState<{src:string; label:string} | null>(null);
   const [vtab, setVtab] = useState<MediaTab>("video");
   const [spinPos, setSpinPos] = useState(0);
   if (!previous) {
@@ -66,7 +68,7 @@ export function HandoffComparison({ current, previous }: { current: Side; previo
           </span>
           {tires.summary.label}
         </p>
-        <div className="overflow-x-auto rounded-lg border">
+        <div tabIndex={0} className="overflow-x-auto rounded-lg border">
           <table className="w-full min-w-[560px] text-left text-sm" aria-label="Tire comparison">
             <thead className="border-b bg-panel text-xs text-muted">
               <tr>
@@ -105,7 +107,7 @@ export function HandoffComparison({ current, previous }: { current: Side; previo
             </span>
             {brakes.summary.label}
           </p>
-          <div className="overflow-x-auto rounded-lg border">
+          <div tabIndex={0} className="overflow-x-auto rounded-lg border">
             <table className="w-full min-w-[420px] text-left text-sm" aria-label="Brake comparison">
               <thead className="border-b bg-panel text-xs text-muted">
                 <tr>
@@ -135,6 +137,7 @@ export function HandoffComparison({ current, previous }: { current: Side; previo
       )}
       </div>
 
+      <Lightbox src={zoom?.src ?? null} label={zoom?.label} onClose={() => setZoom(null)} />
       {angles.length > 0 && (
         <div>
           <p className="mb-2 text-sm font-semibold">Photos: check-out vs check-in</p>
@@ -143,15 +146,16 @@ export function HandoffComparison({ current, previous }: { current: Side; previo
               <div key={a}>
                 <p className="mb-1 text-xs font-semibold text-muted">{a}</p>
                 <div className="grid grid-cols-2 gap-2">
-                  {[before[a]?.[0], after[a]?.[0]].map((src, i) =>
-                    src ? (
-                      <Photo key={i} src={src} alt={`${a} ${i ? "check-in" : "check-out"}`} sizes="(min-width: 1280px) 12vw, 25vw" className="h-24 w-full rounded-lg border object-cover" />
-                    ) : (
-                      <div key={i} className="grid h-24 place-items-center rounded-lg border border-dashed bg-panel text-xs text-muted">
-                        No {i ? "check-in" : "check-out"} photo
-                      </div>
-                    ),
-                  )}
+                  {[before[a], after[a]].map((list, i) => (
+                    <div key={i} className="space-y-2">
+                      {list?.length ? list.map((src,n) => {
+                        const label = `${a} · ${i ? "Check-in" : "Check-out"} ${n+1} of ${list.length}`;
+                        return <button key={n} type="button" className="block w-full" onClick={() => setZoom({src,label})}>
+                          <Photo src={src} alt={label} className="h-28 w-full rounded-lg border bg-panel object-contain" />
+                        </button>;
+                      }) : <div className="grid h-28 place-items-center rounded-lg border border-dashed bg-panel text-xs text-muted">No {i ? "check-in" : "check-out"} photo</div>}
+                    </div>
+                  ))}
                 </div>
                 <div className="mt-1 grid grid-cols-2 gap-3 text-center text-[10px] text-muted">
                   <span>Check-out</span>

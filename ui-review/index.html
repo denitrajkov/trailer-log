@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TrailerLog design review</title>
+<style>
+body{background:#f3f6fa;color:#102346;font:16px system-ui;margin:2vw}
+header,main{display:flex;align-items:center;gap:16px;flex-wrap:wrap}h1{margin-right:auto;font-size:22px}
+select{font:inherit;color:inherit;background:white;padding:10px;border:1px solid #a8b4c3;border-radius:8px}
+main{align-items:start}figure{flex:1;margin:0;min-width:min(440px,100%);text-align:center}
+figcaption{padding:12px;font-weight:650}img{max-width:100%;box-shadow:0 2px 12px #10234620}
+</style>
+<header><h1>TrailerLog · Design review</h1><select id="screenName" aria-label="Screen"></select>
+<select id="size" aria-label="Viewport"><option value="1440">Desktop · 1440</option><option value="820">Tablet · 820</option><option value="390">Mobile · 390</option></select></header>
+<p>Open any image at full resolution. Additional workflow examples use an isolated demo account and simulated camera input.</p>
+<main></main>
+<script>
+const views={dashboard:'Dashboard',trailers:'Trailer list',detail:'Trailer details',drivers:'Drivers',driver:'Driver profile',dialog:'Add driver',customers:'Customers',checkout:'Check-out',checkin:'Check-in',measure:'Tires and brakes',photos:'Checklist and photos',agreement:'Agreement',video:'Video capture',damages:'Damages',rental:'Rental report',charges:'Charge breakdown',qr:'QR labels',scanner:'Scanner',reports:'Reports',settings:'Settings',scanned:'Example – scan result',billing:'Example – billing preview',spin:'Example – 360° viewer',findings:'Example – yard damage'};
+const page=document.querySelector('#screenName'),size=document.querySelector('#size'),main=document.querySelector('main');
+for(const [key,title] of Object.entries(views))page.add(new Option(title,key));
+function render(){
+main.replaceChildren();
+for(const stage of page.selectedIndex<20?['Before','After']:['After']){
+const src=stage.toLowerCase()+'/'+page.value+'-'+size.value+'.jpg';
+main.insertAdjacentHTML('beforeend','<figure><figcaption>'+stage+'</figcaption><a href="'+src+'"><img src="'+src+'" alt="'+stage+' · '+views[page.value]+'"></a></figure>');
+}}
+page.onchange=size.onchange=render;render()
+</script></html>

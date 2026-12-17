@@ -426,7 +426,7 @@ function TrailerDetailBody() {
 
       <section id="timeline" className={cardCls("blue", "mt-6 scroll-mt-4")}>
         <Head title="Timeline" icon={Clock} tone="blue" />
-        <div className="mt-4 max-h-96 overflow-auto rounded-lg border">
+        <div tabIndex={0} className="mt-4 max-h-96 overflow-auto rounded-lg border">
           {timeline.length ? (
             <table className="w-full text-left text-sm">
               <thead className="sticky top-0 border-b bg-panel text-xs text-muted">
@@ -483,7 +483,7 @@ function TrailerDetailBody() {
           <Head title="Trailer QR" icon={QrCode} tone="blue" />
           <div className="text-center">
           <div className="mx-auto mt-4 w-fit rounded-lg border p-3">
-            <QRCodeSVG value={trailerQrValue(trailer.id)} size={150} />
+            <QRCodeSVG title={`Trailer ${trailer.unit} QR code`} value={trailerQrValue(trailer.id)} size={150} />
           </div>
           <p className="mt-3 text-sm font-semibold">{trailer.unit}</p>
           <p className="text-xs text-muted">Scan at check-out / check-in</p>

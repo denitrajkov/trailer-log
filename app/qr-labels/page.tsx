@@ -83,7 +83,7 @@ export default function QRPage() {
               <div className="mt-3 grid grid-cols-2 gap-3">
                 {chosen.slice(0, 4).map((t) => (
                   <div key={t.id} className="grid place-items-center rounded border p-3 text-center">
-                    <QRCodeSVG value={trailerQrValue(t.id)} size={80} />
+                    <QRCodeSVG title={`Trailer ${t.unit} QR code`} value={trailerQrValue(t.id)} size={80} />
                     <p className="mt-1 text-sm font-bold">{t.unit}</p>
                   </div>
                 ))}
@@ -99,7 +99,7 @@ export default function QRPage() {
       <div className="hidden gap-3 p-4 print:grid" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
         {chosen.map((t) => (
           <div key={t.id} className="grid break-inside-avoid place-items-center rounded border border-black p-3 text-center">
-            <QRCodeSVG value={trailerQrValue(t.id)} size={cols === 4 ? 100 : 140} />
+            <QRCodeSVG title={`Trailer ${t.unit} QR code`} value={trailerQrValue(t.id)} size={cols === 4 ? 100 : 140} />
             <p className="mt-1 text-lg font-bold">{t.unit}</p>
             <p className="text-[10px]">
               {t.plate} · {settings.companyName}

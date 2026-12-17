@@ -40,7 +40,7 @@ function TrailersList({ initialStatus, initialLow, initialCompliance }: { initia
   const router = useRouter();
   const [trailers, setTrailers] = useState<Trailer[]>(() => data.trailers());
   const [allIssues] = useState(() => data.issues());
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(useSearchParams().get("q") ?? "");
   const [status, setStatus] = useState(initialStatus);
   const [lowOnly, setLowOnly] = useState(initialLow);
   const [type, setType] = useState("All");
@@ -140,8 +140,8 @@ function TrailersList({ initialStatus, initialLow, initialCompliance }: { initia
         )}
       </div>
       <div className="mt-6 rounded-xl border border-line bg-white">
-        <div className="grid gap-3 border-b p-4 lg:grid-cols-[1fr_170px_150px_170px_210px]">
-          <div className="flex h-10 items-center gap-2 rounded-lg border px-3">
+        <div className="grid grid-cols-2 gap-2 border-b p-4 sm:grid-cols-4 xl:grid-cols-[minmax(180px,1fr)_repeat(4,minmax(120px,auto))]">
+          <div className="col-span-full flex h-11 min-w-0 items-center gap-2 rounded-lg border px-3 xl:col-span-1">
             <Search size={16} className="text-muted" />
             <input
               value={query}
@@ -167,7 +167,7 @@ function TrailersList({ initialStatus, initialLow, initialCompliance }: { initia
           </div>
         )}
         {rows.length ? (
-          <div className="overflow-x-auto">
+          <div tabIndex={0} className="record-list trailers-list overflow-x-auto">
             <table className="w-full text-left">
               <thead className="border-b bg-panel text-xs uppercase text-muted">
                 <tr>
@@ -191,34 +191,34 @@ function TrailersList({ initialStatus, initialLow, initialCompliance }: { initia
               <tbody>
                 {rows.map((t) => (
                   <tr key={t.id} onClick={() => router.push(`/trailers/${t.id}`)} className="cursor-pointer border-b text-sm last:border-0 hover:bg-accent-soft">
-                    <td className="px-6 py-3 font-bold text-navy">
-                      <span className="flex items-center gap-3">
+                    <td data-field="Unit" className="px-6 py-3 font-bold text-navy">
+                      <button className="flex items-center gap-3" type="button">
                         <TrailerCover src={t.cover} alt={t.unit} className="h-9 w-12" />
                         {t.unit}
-                      </span>
+                      </button>
                     </td>
-                    <td>{t.type}</td>
-                    <td>
+                    <td data-field="Type">{t.type}</td>
+                    <td data-field="Make / model">
                       {t.make}
                       <span className="block text-xs text-muted">
                         {t.model} · {t.year}
                       </span>
                     </td>
-                    <td>{lpLabel(t.plate, t.plateState)}</td>
-                    <td>
+                    <td data-field="Plate">{lpLabel(t.plate, t.plateState)}</td>
+                    <td data-field="Status">
                       <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${trailerStatusClass[t.status]}`}>{t.status}</span>
                       <span className="ml-2"><MinorBadge count={openMinor(allIssues, t.id).length} /></span>
                     </td>
-                    <td>
+                    <td data-field="Compliance">
                       {(() => {
                         const w = worstCompliance(t, settings, now);
                         return <span data-testid="compliance-pill" data-state={w.state} className={`whitespace-nowrap rounded-full border px-2 py-0.5 text-xs font-semibold ${stateClass[w.state]}`}>{w.text}</span>;
                       })()}
                     </td>
-                    <td className="font-mono text-xs text-secondary">{t.vin}</td>
-                    <td>{isLow(t) ? <span className="text-xs font-semibold text-danger-ink">Low tread</span> : <span className="text-xs text-muted">Clear</span>}</td>
+                    <td data-field="VIN" className="font-mono text-xs text-secondary">{t.vin}</td>
+                    <td data-field="Tires">{isLow(t) ? <span className="text-xs font-semibold text-danger-ink">Low tread</span> : <span className="text-xs text-muted">Clear</span>}</td>
                     {canEdit && (
-                      <td className="px-6 text-right">
+                      <td data-field="Actions" className="px-6 text-right">
                         <button
                           aria-label={`Edit ${t.unit}`}
                           onClick={(e) => {

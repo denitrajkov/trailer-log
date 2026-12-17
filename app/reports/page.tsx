@@ -162,7 +162,7 @@ function ReportsBody({ initialFrom, initialTo }: { initialFrom: string; initialT
       </p>
       <div className="mt-3 overflow-hidden rounded-xl border bg-white">
         {rows.length ? (
-          <div className="overflow-x-auto">
+          <div tabIndex={0} className="record-list reports-list overflow-x-auto">
             <table className="w-full text-left text-sm">
               <thead className="border-b bg-panel text-xs text-muted">
                 <tr>
@@ -180,24 +180,24 @@ function ReportsBody({ initialFrom, initialTo }: { initialFrom: string; initialT
               <tbody>
                 {rows.map((h) => (
                   <tr key={h.id} className="cursor-pointer border-b last:border-0 hover:bg-accent-soft" onClick={() => router.push(`/handoffs/${h.id}`)}>
-                    <td className="px-6 py-4">
-                      <span data-testid="type-pill" className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-bold ${h.type === "Check-out" ? "bg-info-soft text-info-ink" : "bg-ok-soft text-ok-ink"}`}>
+                    <td data-field="Type" className="px-6 py-4">
+                      <button type="button" data-testid="type-pill" className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-xs font-bold ${h.type === "Check-out" ? "bg-info-soft text-info-ink" : "bg-ok-soft text-ok-ink"}`}>
                         <span className={`h-2 w-2 rounded-full ${h.type === "Check-out" ? "bg-info-solid" : "bg-ok-solid"}`} />
                         {h.type}
-                      </span>
+                      </button>
                     </td>
-                    <td>
+                    <td data-field="Trailer">
                       <button data-testid="trailer-link" onClick={(e) => { e.stopPropagation(); router.push(`/trailers/${h.trailerId}`); }} className="font-semibold text-link underline-offset-2 hover:underline">
                         {unit(h.trailerId)}
                       </button>
                     </td>
-                    <td>{h.rental?.customerName ?? "—"}</td>
-                    <td>{driverName(h.driverId)}</td>
-                    <td>{new Date(h.date).toLocaleDateString("en-US")}</td>
-                    <td>{h.createdBy || "—"}</td>
-                    <td className="px-6">{checklistIssues(h.checklist).length + (h.damageTags?.length ?? 0)}</td>
-                    <td>{h.state ?? "—"}</td>
-                    <td className="px-6 text-right">{h.charges ? money(h.charges.total) : "—"}</td>
+                    <td data-field="Customer">{h.rental?.customerName ?? "—"}</td>
+                    <td data-field="Driver">{driverName(h.driverId)}</td>
+                    <td data-field="Date">{new Date(h.date).toLocaleDateString("en-US")}</td>
+                    <td data-field="Created by">{h.createdBy || "—"}</td>
+                    <td data-field="Issues" className="px-6">{checklistIssues(h.checklist).length + (h.damageTags?.length ?? 0)}</td>
+                    <td data-field="Rental state">{h.state ?? "—"}</td>
+                    <td data-field="Charges" className="px-6 text-right">{h.charges ? money(h.charges.total) : "—"}</td>
                   </tr>
                 ))}
               </tbody>
