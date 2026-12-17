@@ -112,7 +112,11 @@ function TrailerDetailBody() {
   ];
   const driver = data.drivers().find((d) => d.id === trailer.currentDriverId);
   const timeline = [
-    ...handoffs.map((h) => ({ key: h.id, at: h.date, title: `${h.type} completed`, href: `/handoffs/${h.id}`, kind: "handoff" as const })),
+    ...handoffs.map((h) => {
+      const r = h.rental ?? handoffs.find((x) => x.id === h.linkedId || x.linkedId === h.id)?.rental;
+      const truck = r?.driverTruck?.trim();
+      return { key: h.id, at: h.date, title: `${h.type} completed${truck ? ` · truck ${truck}` : ""}`, detail: r?.driverName ? `Driver: ${r.driverName}` : "", href: `/handoffs/${h.id}`, kind: "handoff" as const };
+    }),
     ...issues.flatMap((i) => i.history.filter((e) => e.kind === "reported" || e.kind === "repaired" || e.kind === "closed").map((e) => ({ key: `${i.id}-${e.id}`, at: e.at, title: `${i.id} · ${i.item} ${e.kind === "reported" ? `${sevOf(i).toUpperCase()} damage reported` : e.kind === "repaired" ? "fixed" : "closed"}`, detail: e.text, href: `/damages/${i.id}`, kind: (e.kind === "reported" ? "damage" : "returned") as "damage" | "returned" }))),
     ...(trailer.statusLog ?? []).map((e) => ({
       key: e.id,
