@@ -2,7 +2,7 @@ import type { Trailer, Issue, AuditEvent, DemoUser, Handoff, Driver, Customer } 
 import { trailers, issues, auditEvents, users, handoffs, drivers, customers } from "./seed";
 import { getSession } from "./session";
 import { videoStore } from "./videos";
-import { duplicateOpenRental, openRentalOf } from "./rentals";
+import { duplicateOpenRental, duplicateTrailer, openRentalOf } from "./rentals";
 
 import { DATA_VERSION, PREFIX, NS } from "./version";
 export { DATA_VERSION };
@@ -61,17 +61,53 @@ function migrateDamaged() {
 /** Collections whose records carry a company_id and are filtered per tenant. */
 const collections: Record<string, unknown[]> = { trailers, issues, audit: auditEvents, users, handoffs, drivers, customers };
 
+let pending: Map<string, string> | undefined;
+
+/** Stage synchronous movement writes, including nested issue and audit updates.
+ * Restore only the keys changed by this attempt if a browser write fails. */
+export function commitMovement<T>(prepare: () => T): T {
+  if (pending) throw new Error("A movement is already being saved.");
+  const staged = new Map<string, string>();
+  pending = staged;
+  try {
+    const result = prepare();
+    if (result instanceof Promise) throw new Error("Movement preparation must be synchronous.");
+    const applied: [string, string | null][] = [];
+    try {
+      for (const [key, value] of staged) {
+        const before = localStorage.getItem(key);
+        localStorage.setItem(key, value);
+        applied.push([key, before]);
+      }
+    } catch {
+      let restored = true;
+      for (const [key, before] of applied.reverse()) {
+        try {
+          if (before === null) localStorage.removeItem(key);
+          else localStorage.setItem(key, before);
+        } catch { restored = false; }
+      }
+      throw new Error(restored ? "Save failed. Check device storage and retry." : "Incomplete save. Check trailer and rental records before retrying.");
+    }
+    return result;
+  } finally {
+    pending = undefined;
+  }
+}
+
 export function read<T>(key: string, fallback: T): T {
   if (typeof window === "undefined") return fallback;
   try {
-    const value = localStorage.getItem(`${NS}:${key}`);
+    const value = pending?.get(`${NS}:${key}`) ?? localStorage.getItem(`${NS}:${key}`);
     return value ? (JSON.parse(value) as T) : fallback;
-  } catch {
+  } catch (error) {
+    if (pending) throw error;
     return fallback;
   }
 }
 
 function rejectRental(driverId: string, trailerId: string): false {
+  if (pending) throw new Error("Driver already has an open rental.");
   const name = read<Driver[]>("drivers", drivers).find((d) => d.id === driverId)?.name ?? "This driver";
   const unit = read<Trailer[]>("trailers", trailers).find((t) => t.id === trailerId)?.unit ?? trailerId;
   window.dispatchEvent(new CustomEvent("trailerlog-toast", { detail: { message: `${name} already has ${unit}. Check it in first.`, tone: "error" } }));
@@ -84,6 +120,12 @@ export function write<T>(key: string, value: T): boolean {
   let toStore: unknown = value;
   // Rule enforced here, not only in the UI: one driver can have only ONE open Check-out
   if (key === "handoffs" && Array.isArray(value)) {
+    if (duplicateTrailer(value)) {
+      const message = "A trailer cannot have two open check-outs.";
+      if (pending) throw new Error(message);
+      window.dispatchEvent(new CustomEvent("trailerlog-toast", { detail: { message, tone: "error" } }));
+      return false;
+    }
     const dup = duplicateOpenRental(value as Handoff[]);
     if (dup) return rejectRental(dup.driverId, dup.first.trailerId);
   }
@@ -96,6 +138,10 @@ export function write<T>(key: string, value: T): boolean {
     const cid = getSession().company_id;
     const others = read<{ company_id: string }[]>(key, collections[key] as { company_id: string }[]).filter((r) => r.company_id !== cid);
     toStore = [...(value as unknown[]), ...others];
+  }
+  if (pending) {
+    pending.set(`${NS}:${key}`, JSON.stringify(toStore));
+    return true;
   }
   try {
     localStorage.setItem(`${NS}:${key}`, JSON.stringify(toStore));

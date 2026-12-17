@@ -95,6 +95,31 @@ export function reportTireBelowLegal(trailerId: string, positions: string, drive
   return issue;
 }
 
+/** Pre-release finding. No movement, rental, charge or driver assignment is created. */
+export function reportBlockedCheckout(trailerId: string, findings: { item: string; note: string; photos: string[] }[], driver: { id: string; name: string }) {
+  const trailer = data.trailers().find(t => t.id === trailerId);
+  if (!trailer || trailer.status !== "In Yard" || data.handoffs().some(h => h.trailerId === trailerId && h.type === "Check-out" && h.state === "Open"))
+    throw new Error("Trailer status changed. Check the current assignment.");
+  if (!findings.length || findings.some(f => !f.note.trim())) throw new Error("Add a note for each major issue.");
+  const all = data.issues();
+  const created: Issue[] = [];
+  const user = getSession();
+  const at = new Date().toISOString();
+  for (const finding of findings) {
+    const id = nextIssueId([...created, ...all]);
+    const detail = `Checkout stopped before release. ${finding.item}: ${finding.note}`;
+    created.push({
+      ...finding, id, company_id: trailer.company_id, trailerId, reportedBy: user.name, reportedAt: at,
+      handoffId: "", handoffType: "Check-out", driverId: driver.id, driverName: driver.name,
+      severity: "Major", status: "Open", history: [ev("reported", detail, { at })],
+    });
+    audit("Checkout blocked", `${trailer.unit} / ${id} / ${detail}`, `/damages/${id}`);
+  }
+  write("issues", [...created, ...all]);
+  syncTrailerStatus(trailerId, created[0]);
+  return created;
+}
+
 /**
  * Called after a Check-out / Check-in is saved: every checklist item marked Issue (and not already a known damage)
  * becomes an Open damage on the trailer. An item that is already open gets a "seen again" history entry instead of a

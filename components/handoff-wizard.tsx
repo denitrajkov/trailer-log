@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { data, write } from "@/lib/data/storage";
+import { returnProblem } from "@/lib/data/rentals";
+import { commitMovement, data, write } from "@/lib/data/storage";
 import type { BrakeReading, ChecklistAnswer, Customer, Handoff, Issue, RentalInfo, TireEvent, TireReading, Trailer } from "@/lib/data/types";
 import { ClipboardCheck, PackageCheck, Camera, Check, ChevronLeft, ChevronRight, Download, QrCode, Search, TriangleAlert, X } from "lucide-react";
 import { getSession } from "@/lib/data/session";
@@ -61,12 +62,18 @@ export function HandoffWizard({ mode }: { mode: Mode }) {
   const params = useSearchParams();
   const presetId = params.get("trailer");
   const presetDriver = params.get("driver");
-  // bumping the run discards the draft: the wizard remounts empty at step 1
-  const [run, setRun] = useState(0);
-  return <WizardInner key={`${mode}-${presetId}-${presetDriver}-${run}`} mode={mode} presetId={presetId} presetDriver={presetDriver} onReset={() => setRun((n) => n + 1)} />;
+  return <WizardRun key={JSON.stringify([mode, presetId, presetDriver])} mode={mode} presetId={presetId} presetDriver={presetDriver} />;
 }
 
-function WizardInner({ mode, presetId, presetDriver, onReset }: { mode: Mode; presetId: string | null; presetDriver: string | null; onReset: () => void }) {
+type WizardProps = { mode: Mode; presetId: string | null; presetDriver: string | null };
+
+function WizardRun(props: WizardProps) {
+  const [draft, setDraft] = useState({ run: 0, id: props.presetId });
+  const restart = useCallback((id: string | null) => setDraft((d) => ({ run: d.run + 1, id })), []);
+  return <WizardInner key={draft.run} {...props} presetId={draft.id} onReset={() => restart(props.presetId)} onSwitch={restart} />;
+}
+
+function WizardInner({ mode, presetId, presetDriver, onReset, onSwitch }: WizardProps & { onReset: () => void; onSwitch: (id: string) => void }) {
   const router = useRouter();
   const settings = getSettings();
   const requiredAngles = settings.photoAngles;
@@ -140,7 +147,7 @@ function WizardInner({ mode, presetId, presetDriver, onReset }: { mode: Mode; pr
 
   // Draft: Next keeps this page's state alive (hidden) when the user navigates away. Coming back must not silently
   // reopen the last step: ask whether to continue, or start over. A saved wizard is cleared on return.
-  const [touched, setTouched] = useState(false);
+  const [touched, setTouched] = useState(!!preset);
   const [askResume, setAskResume] = useState(false);
   const wasHidden = useRef(false);
   const latest = useRef({ touched, saved: false });
@@ -164,7 +171,8 @@ function WizardInner({ mode, presetId, presetDriver, onReset }: { mode: Mode; pr
   // a MAJOR damage found now means the trailer cannot leave the yard
   const newMajor = Object.entries(checklist).filter(([, a]) => !a.ok && !a.known && (a.severity ?? "Minor") === "Major").map(([k]) => k);
   const videoRule = isIn ? settings.walkAroundIn : settings.walkAroundOut;
-  const previous = trailer && isIn ? findOpenStartInspection(data.handoffs(), trailer.id) : undefined;
+  const [previous, setPrevious] = useState(() => preset && isIn ? findOpenStartInspection(data.handoffs(), preset.id) : undefined);
+  const [switchTo, setSwitchTo] = useState<Trailer | null>(null);
   // Check-in: everything known from the open Check-out is read-only
   const locked = isIn && !!previous;
   const effDriverId = locked ? previous.driverId : driverId;
@@ -191,6 +199,11 @@ function WizardInner({ mode, presetId, presetDriver, onReset }: { mode: Mode; pr
 
   const selectTrailer = useCallback(
     (t: Trailer) => {
+      if (trailerId) {
+        if (t.id !== trailerId) setSwitchTo(t);
+        return;
+      }
+      if (isIn) setPrevious(findOpenStartInspection(data.handoffs(), t.id));
       setTouched(true);
       setChecklist(isIn ? {} : knownChecklist(t.id));
       setTrailerId(t.id);
@@ -199,7 +212,7 @@ function WizardInner({ mode, presetId, presetDriver, onReset }: { mode: Mode; pr
       setDriverId(isIn ? (t.currentDriverId ?? "") : startDriver);
       setError("");
     },
-    [isIn, startDriver, setError, setTires, setBrakes, setTrailerId, setDriverId],
+    [isIn, startDriver, trailerId, setSwitchTo, setPrevious, setTouched, setChecklist, setError, setTires, setBrakes, setTrailerId, setDriverId],
   );
 
   // QR scanner (camera)
@@ -261,6 +274,19 @@ function WizardInner({ mode, presetId, presetDriver, onReset }: { mode: Mode; pr
   // damages found at this check-in (the office decides charges later, on the Damage page); one acknowledgement text for every signature
   const rows = isIn ? damageRows(checklist) : [];
   const signText = settings.agreementText;
+  // Compare immutable state references so large photos and videos never need serialization.
+  const terms = [trailerId, effDriverId, when, effLocation, customerId, newCustomer, dateOfRent, driverTruck,
+    weeklyRent, tireRate, brakeRate, tires, brakes, checklist, photos, video, damageTags, signText,
+    session.id, session.company_id, settings.rentRounding, JSON.stringify(knownOpen.map(toKnown))];
+  const [review, setReview] = useState({ terms, agreed, releaseReason, releaseAck, revision: 0 });
+  const changed = terms.some((value, i) => value !== review.terms[i]);
+  if (!saved && (changed || review.agreed !== agreed || review.releaseReason !== releaseReason || review.releaseAck !== releaseAck)) {
+    setReview({ terms, agreed: changed ? false : agreed, releaseReason, releaseAck, revision: review.revision + 1 });
+    if (changed) setAgreed(false);
+    setDriverSig("");
+    setStaffSig("");
+    setEsign(false);
+  }
   const issues = checklistIssues(checklist);
   const damageReported = damageTags.length > 0 || issues.length > 0;
   const outTire = (pos: string) => previous?.tires?.find((t) => t.position === pos)?.tread;
@@ -325,6 +351,7 @@ function WizardInner({ mode, presetId, presetDriver, onReset }: { mode: Mode; pr
   const E: Record<string, string> = {};
   if (step === 1 && !trailer) E.trailer = "Select a trailer or scan its QR label";
   if (step === 2) {
+    if (isIn && returnProblem(previous, when)) E.when = returnProblem(previous, when);
     if (!effDriverId) E.driver = "Driver is required";
     else if (driverBusy) E.driverBusy = busyText;
     if (!when) E.when = isIn ? "Return date and time are required" : "Date and time are required";
@@ -373,9 +400,10 @@ function WizardInner({ mode, presetId, presetDriver, onReset }: { mode: Mode; pr
       if (!eligible(trailer)) return `${trailer.unit} is ${trailer.status}; ${isIn ? "only trailers that are Checked Out can be checked in" : "only trailers that are In Yard can be rented out"}.`;
     }
     if (s === 2) {
+      if (isIn && returnProblem(previous, when)) return returnProblem(previous, when);
       if (!effDriverId) return "Select the driver.";
       if (driverBusy) return busyText;
-      if (!when) return isIn ? "Enter the return date and time." : "Enter the date and time.";
+      if (!when || !Number.isFinite(Date.parse(when))) return isIn ? "Enter the return date and time." : "Enter the date and time.";
       if (!effDepartment || !effLocation) return "Choose a department and a location.";
       if (!isIn) {
         if (!customerId) return "Choose the customer (lessee company).";
@@ -414,9 +442,11 @@ function WizardInner({ mode, presetId, presetDriver, onReset }: { mode: Mode; pr
   /** A tire below the legal minimum: create the MAJOR damage (the trailer becomes Damaged) and stop. */
   const blockLegal = () => {
     if (!trailer) return;
-    const d = reportTireBelowLegal(trailer.id, illegalTires.map((t) => t.position).join(", "), { id: effDriverId, name: effDriverId ? driverName(effDriverId) : "—" });
-    setLegalIssue(d);
-    setTrailers(data.trailers());
+    try {
+      const d = commitMovement(() => reportTireBelowLegal(trailer.id, illegalTires.map((t) => t.position).join(", "), { id: effDriverId, name: effDriverId ? driverName(effDriverId) : "\u2014" }));
+      setLegalIssue(d);
+      setTrailers(data.trailers());
+    } catch (e) { toast(e instanceof Error ? e.message : "Could not save tire damage.", "error"); }
   };
   const next = () => {
     setAttemptStep(step);
@@ -443,150 +473,182 @@ function WizardInner({ mode, presetId, presetDriver, onReset }: { mode: Mode; pr
     };
   };
   const chargesPreview =
-    isIn && previous?.rental
+    isIn && previous?.rental && !returnProblem(previous, when)
       ? computeCharges({ outDate: previous.date, inDate: new Date(when || nowMs()).toISOString(), rental: previous.rental, outTires: previous.tires, inTires: tires, outBrakes: previous.brakes, inBrakes: brakes, rounding: settings.rentRounding })
       : undefined;
 
+  const inFlight = useRef(false);
   const save = async () => {
+    if (saved || inFlight.current) return;
     setAttemptStep(5);
-    const problem = validate(5) || validate(1) || validate(2) || validate(4);
+    const invalid = [1, 2, 3, 4, 5].find((n) => validate(n) || (n === 3 && highTires(tires).some((t) => !confirmedHigh.includes(highKey(t)))));
+    const problem = invalid ? validate(invalid) || "Confirm unusually high tread readings." : "";
+    if (invalid) { setStep(invalid); setAttemptStep(invalid); }
     if (problem || !trailer) {
       jumpToInvalid();
       return setError(problem || "Select a trailer.");
     }
+    inFlight.current = true;
     setSaving(true);
     setError("");
-    const geo = await getPosition();
-    let rental = rentalDraft();
-    if (!isIn && customerId === "__new" && rental) {
-      const created: Customer = { company_id: session.company_id, id: newId("c"), name: newCustomer.trim(), contact: "", phone: "", email: "", address: "" };
-      if (write("customers", [created, ...data.customers()])) {
-        setCustomers((c) => [created, ...c]);
-        rental = { ...rental, customerId: created.id };
-        audit("Customer created", created.name, "/customers");
-      }
-    }
-    const all = data.handoffs();
-    const id = nextHandoffId(all);
-    if (video) {
+    const persist = async () => {
+      const geo = await getPosition();
+      let rental = rentalDraft();
+      const customer: Customer | undefined = !isIn && customerId === "__new" && rental
+        ? { company_id: session.company_id, id: newId("c"), name: newCustomer.trim(), contact: "", phone: "", email: "", address: "" }
+        : undefined;
+      if (customer && rental) rental = { ...rental, customerId: customer.id };
+      const id = nextHandoffId(data.handoffs());
+      if (video) await videoStore.put(id, video.blob);
       try {
-        await videoStore.put(id, video.blob);
-      } catch (e) {
-        const msg = e instanceof VideoStorageError ? e.message : NO_SPACE_MESSAGE;
-        toast(msg, "error");
-        setError(`${msg}. Remove the video (or free up space) and save again.`);
-        return setSaving(false);
+        // A tire counts as replaced when the toggle is on OR the brand/size differs from check-out; the flag is stored on the record.
+        const finalTires: TireReading[] = tires.map((t) => {
+          const b = isIn ? baseTire(t.position) : undefined;
+          const differs = !!b && (b.brand !== t.brand || b.size !== t.size);
+          if (!(t.replaced || differs)) return { ...t, replaced: undefined, replacedFrom: undefined };
+          return { ...t, replaced: true, replacedFrom: t.replacedFrom ?? (b ? { brand: b.brand, size: b.size, tread: b.tread } : undefined) };
+        });
+        const finalBrakes: BrakeReading[] = brakes.map((b) => ({ ...b, replaced: isIn && b.replaced ? true : undefined }));
+        const tireChanges = finalTires.map((t, i) => {
+          if (t.replaced && t.replacedFrom) return `${t.position}: ${replacementText(t.replacedFrom, t)}`;
+          const old = outTire(t.position) ?? trailer.tires[i]?.tread ?? t.tread;
+          const d = t.tread - old;
+          return `${t.position}: ${old}/32 → ${t.tread}/32 (${d >= 0 ? "+" : ""}${d}/32)`;
+        });
+        // 360 spin view: 24 frames from the video, stored next to it. A failure here never blocks the save.
+        let spinFrames = 0;
+        if (video) {
+          setSpinProgress([0, 24]);
+          try {
+            spinFrames = await createSpinView(id, video.blob, { durationSec: video.meta.durationSec, onProgress: (d, t) => setSpinProgress([d, t]) });
+          } catch {
+            toast("The video was saved, but the 360 view could not be created", "error");
+          }
+          setSpinProgress(null);
+        }
+        const handoff: Handoff = {
+          company_id: session.company_id,
+          id,
+          trailerId: trailer.id,
+          driverId: effDriverId,
+          type: mode,
+          date: new Date(when).toISOString(),
+          status: "Completed",
+          state: isIn ? "Closed" : "Open",
+          linkedId: isIn ? previous?.id : undefined,
+          department: effDepartment,
+          location: effLocation,
+          durationSec: Math.max(1, Math.round((nowMs() - startedAt) / 1000)),
+          damageReported,
+          geo,
+          rental,
+          checklist,
+          knownIssues: knownOpen.length ? knownOpen.map(toKnown) : undefined,
+          issueAck: knownOpen.length ? true : undefined,
+          tires: finalTires,
+          brakes: finalBrakes,
+          photos: photos.map((p) => `${p.angle}|${p.src}`),
+          video: video ? { ...video.meta, spinFrames: spinFrames || undefined } : undefined,
+          release: !isIn && lowItems.length ? { reason: releaseReason.trim(), items: lowItems, by: session.name, at: new Date().toISOString() } : undefined,
+          damageTags,
+          agreed,
+          agreementText: signText,
+          signature: driverSig || undefined,
+          staffSignature: staffSig,
+          createdBy: session.name,
+          esign: esign ? { token: newId("tok"), requestedAt: new Date().toISOString(), requestedBy: session.name } : undefined,
+          comparison: isIn ? { tireChanges, newDamage: [...damageTags, ...issues.map((i) => i.item)] } : undefined,
+          charges: chargesPreview,
+        };
+        const { newIssues, finalStatus } = commitMovement(() => {
+          // Re-read after GPS/video processing. Never replace a newer checkout or close a different one.
+          const all = data.handoffs();
+          const current = data.trailers().find((t) => t.id === trailer.id);
+          const open = findOpenStartInspection(all, trailer.id);
+          const active = getSession();
+          if (active.id !== session.id || active.company_id !== session.company_id)
+            throw new Error("Session changed. Review the inspection before saving.");
+          const validTrailer = current && eligible(current) && current.currentDriverId === trailer.currentDriverId;
+          const validMovement = isIn
+            ? open && open.id === previous?.id && open.driverId === effDriverId && !returnProblem(open, when)
+            : !open && current && !openMajor(data.issues(), trailer.id).length && !checkoutBlock(current, getSettings(), nowMs());
+          if (!validTrailer || !validMovement || all.some((h) => h.id === id)) {
+            throw new Error("Trailer or rental changed. Check the current record before retrying.");
+          }
+          if (!data.drivers().some((d) => d.id === effDriverId && (isIn || d.status === "Active")))
+            throw new Error("Driver unavailable. Check the current assignment.");
+          if (customer) {
+            write("customers", [customer, ...data.customers()]);
+            audit("Customer created", customer.name, "/customers");
+          }
+          const next = [handoff, ...all.map((h) => (previous && h.id === previous.id ? { ...h, state: "Closed" as const, linkedId: id } : h))];
+          write("handoffs", next);
+          const newIssues = syncIssuesFromHandoff(handoff, driverName(effDriverId), handoff.date);
+          if (newIssues.length) {
+            const ids = newIssues.map((i) => i.id);
+            write("handoffs", data.handoffs().map((h) => (h.id === id ? { ...h, issueIds: ids } : h)));
+            handoff.issueIds = ids;
+          }
+          const holder = current.currentDriverId;
+          const goesDamaged = isIn && openMajor(data.issues(), trailer.id).length > 0;
+          const finalStatus: Trailer["status"] = isIn ? (goesDamaged ? "Damaged" : "In Yard") : "Checked Out";
+
+          // Check-in: every replaced tire becomes a timeline event and updates the trailer record
+          const swaps: TireEvent[] = isIn
+            ? finalTires.filter((t) => t.replaced && t.replacedFrom).map((t) => ({ id: newId("te"), at: new Date(when).toISOString(), position: t.position, source: "check-in" as const, by: session.name, handoffId: id, from: t.replacedFrom!, to: { brand: t.brand, size: t.size, tread: t.tread } }))
+            : [];
+          write(
+            "trailers",
+            data.trailers().map((t) =>
+              t.id === trailer.id
+                ? {
+                    ...t,
+                    status: finalStatus,
+                    statusLog: goesDamaged ? [...(t.statusLog ?? []), { id: newId("st"), at: new Date().toISOString(), by: session.name, kind: "damaged" as const, text: `Damaged — must be fixed first: ${openMajor(data.issues(), trailer.id)[0].item}`, issueId: openMajor(data.issues(), trailer.id)[0].id }] : t.statusLog,
+                    currentDriverId: isIn ? undefined : effDriverId,
+                    tires: finalTires.map((x) => ({ ...x, gauge: undefined, replaced: undefined, replacedFrom: undefined, history: x.replaced ? [x.tread] : [...x.history, x.tread].slice(-12) })),
+                    tireEvents: [...(t.tireEvents ?? []), ...swaps],
+                    brakes: brakes.map((b) => ({ ...b, replaced: undefined })),
+                  }
+                : t,
+            ),
+          );
+          for (const b of finalBrakes.filter((x) => x.replaced)) audit(`Brake replaced at position ${b.position}`, `${trailer.unit} · lining now ${b.lining}/8`, `/trailers/${trailer.id}`);
+          for (const e of swaps) audit(`Tire replaced at position ${e.position}`, `${trailer.unit} · ${specLabel(e.from)} (${e.from.tread}/32) → ${specLabel(e.to)} (${e.to.tread}/32)`, `/trailers/${trailer.id}`);
+          write(
+            "drivers",
+            data.drivers().map((d) => {
+              if (!isIn) return d.id === effDriverId ? { ...d, currentTrailerId: trailer.id } : d;
+              return d.id === effDriverId || d.id === holder ? { ...d, currentTrailerId: undefined } : d;
+            }),
+          );
+          audit(`${mode} completed`, `${trailer.unit} · ${driverName(effDriverId)}${damageReported ? " · damage reported" : ""}${chargesPreview ? ` · charges ${money(chargesPreview.total)}` : ""}`, `/handoffs/${id}`);
+          if (handoff.release) audit("Released with low tread / brakes", `${trailer.unit} · ${handoff.release.items.join(", ")} · reason: ${handoff.release.reason}`, `/handoffs/${id}`);
+          if (handoff.esign) audit("eSign requested", `${id} · ${trailer.unit}`, `/handoffs/${id}`);
+          return { newIssues, finalStatus };
+        });
+        if (customer) setCustomers((c) => [customer, ...c]);
+        setCreated(newIssues);
+        setAfterStatus(finalStatus);
+        setSaved(handoff);
+        toast(`${mode} saved. ${trailer.unit} is now ${finalStatus}.`);
+      } catch (error) {
+        // Only this attempt's newly inserted media can be rolled back.
+        if (video) await videoStore.remove(id);
+        throw error;
       }
-    }
-    // A tire counts as replaced when the toggle is on OR the brand/size differs from check-out; the flag is stored on the record.
-    const finalTires: TireReading[] = tires.map((t) => {
-      const b = isIn ? baseTire(t.position) : undefined;
-      const differs = !!b && (b.brand !== t.brand || b.size !== t.size);
-      if (!(t.replaced || differs)) return { ...t, replaced: undefined, replacedFrom: undefined };
-      return { ...t, replaced: true, replacedFrom: t.replacedFrom ?? (b ? { brand: b.brand, size: b.size, tread: b.tread } : undefined) };
-    });
-    const finalBrakes: BrakeReading[] = brakes.map((b) => ({ ...b, replaced: isIn && b.replaced ? true : undefined }));
-    const tireChanges = finalTires.map((t, i) => {
-      if (t.replaced && t.replacedFrom) return `${t.position}: ${replacementText(t.replacedFrom, t)}`;
-      const old = outTire(t.position) ?? trailer.tires[i]?.tread ?? t.tread;
-      const d = t.tread - old;
-      return `${t.position}: ${old}/32 → ${t.tread}/32 (${d >= 0 ? "+" : ""}${d}/32)`;
-    });
-    // 360 spin view: 24 frames from the video, stored next to it. A failure here never blocks the save.
-    let spinFrames = 0;
-    if (video) {
-      setSpinProgress([0, 24]);
-      try {
-        spinFrames = await createSpinView(id, video.blob, { durationSec: video.meta.durationSec, onProgress: (d, t) => setSpinProgress([d, t]) });
-      } catch {
-        toast("The video was saved, but the 360 view could not be created", "error");
-      }
-      setSpinProgress(null);
-    }
-    const handoff: Handoff = {
-      company_id: session.company_id,
-      id,
-      trailerId: trailer.id,
-      driverId: effDriverId,
-      type: mode,
-      date: new Date(when).toISOString(),
-      status: "Completed",
-      state: isIn ? "Closed" : "Open",
-      linkedId: isIn ? previous?.id : undefined,
-      department: effDepartment,
-      location: effLocation,
-      durationSec: Math.max(1, Math.round((nowMs() - startedAt) / 1000)),
-      damageReported,
-      geo,
-      rental,
-      checklist,
-      knownIssues: knownOpen.length ? knownOpen.map(toKnown) : undefined,
-      issueAck: knownOpen.length ? true : undefined,
-      tires: finalTires,
-      brakes: finalBrakes,
-      photos: photos.map((p) => `${p.angle}|${p.src}`),
-      video: video ? { ...video.meta, spinFrames: spinFrames || undefined } : undefined,
-      release: !isIn && lowItems.length ? { reason: releaseReason.trim(), items: lowItems, by: session.name, at: new Date().toISOString() } : undefined,
-      damageTags,
-      agreed,
-      agreementText: signText,
-      signature: driverSig || undefined,
-      staffSignature: staffSig,
-      createdBy: session.name,
-      esign: esign ? { token: newId("tok"), requestedAt: new Date().toISOString(), requestedBy: session.name } : undefined,
-      comparison: isIn ? { tireChanges, newDamage: [...damageTags, ...issues.map((i) => i.item)] } : undefined,
-      charges: chargesPreview,
     };
-    const next = [handoff, ...all.map((h) => (previous && h.id === previous.id ? { ...h, state: "Closed" as const, linkedId: id } : h))];
-    if (!write("handoffs", next)) {
-      if (video) void videoStore.remove(id);
-      return setSaving(false);
+    try {
+      if (navigator.locks) await navigator.locks.request("trailerlog-movement", persist);
+      else await persist();
+    } catch (error) {
+      const message = error instanceof VideoStorageError ? error.message : error instanceof Error ? error.message : NO_SPACE_MESSAGE;
+      setError(message);
+      toast(message, "error");
+    } finally {
+      setSaving(false);
+      inFlight.current = false;
     }
-    const newIssues = syncIssuesFromHandoff(handoff, driverName(effDriverId), handoff.date);
-    if (newIssues.length) {
-      const ids = newIssues.map((i) => i.id);
-      write("handoffs", data.handoffs().map((h) => (h.id === id ? { ...h, issueIds: ids } : h)));
-      setCreated(newIssues);
-    }
-    const holder = trailer.currentDriverId;
-    const goesDamaged = isIn && openMajor(data.issues(), trailer.id).length > 0;
-    const finalStatus: Trailer["status"] = isIn ? (goesDamaged ? "Damaged" : "In Yard") : "Checked Out";
-    setAfterStatus(finalStatus);
-    // Check-in: every replaced tire becomes a timeline event and updates the trailer record
-    const swaps: TireEvent[] = isIn
-      ? finalTires.filter((t) => t.replaced && t.replacedFrom).map((t) => ({ id: newId("te"), at: new Date(when).toISOString(), position: t.position, source: "check-in" as const, by: session.name, handoffId: id, from: t.replacedFrom!, to: { brand: t.brand, size: t.size, tread: t.tread } }))
-      : [];
-    write(
-      "trailers",
-      data.trailers().map((t) =>
-        t.id === trailer.id
-          ? {
-              ...t,
-              status: finalStatus,
-              statusLog: goesDamaged ? [...(t.statusLog ?? []), { id: newId("st"), at: new Date().toISOString(), by: session.name, kind: "damaged" as const, text: `Damaged — must be fixed first: ${openMajor(data.issues(), trailer.id)[0].item}`, issueId: openMajor(data.issues(), trailer.id)[0].id }] : t.statusLog,
-              currentDriverId: isIn ? undefined : effDriverId,
-              tires: finalTires.map((x) => ({ ...x, gauge: undefined, replaced: undefined, replacedFrom: undefined, history: x.replaced ? [x.tread] : [...x.history, x.tread].slice(-12) })),
-              tireEvents: [...(t.tireEvents ?? []), ...swaps],
-              brakes: brakes.map((b) => ({ ...b, replaced: undefined })),
-            }
-          : t,
-      ),
-    );
-    for (const b of finalBrakes.filter((x) => x.replaced)) audit(`Brake replaced at position ${b.position}`, `${trailer.unit} · lining now ${b.lining}/8`, `/trailers/${trailer.id}`);
-    for (const e of swaps) audit(`Tire replaced at position ${e.position}`, `${trailer.unit} · ${specLabel(e.from)} (${e.from.tread}/32) → ${specLabel(e.to)} (${e.to.tread}/32)`, `/trailers/${trailer.id}`);
-    write(
-      "drivers",
-      data.drivers().map((d) => {
-        if (!isIn) return d.id === effDriverId ? { ...d, currentTrailerId: trailer.id } : d;
-        return d.id === effDriverId || d.id === holder ? { ...d, currentTrailerId: undefined } : d;
-      }),
-    );
-    audit(`${mode} completed`, `${trailer.unit} · ${driverName(effDriverId)}${damageReported ? " · damage reported" : ""}${chargesPreview ? ` · charges ${money(chargesPreview.total)}` : ""}`, `/handoffs/${id}`);
-    if (handoff.release) audit("Released with low tread / brakes", `${trailer.unit} · ${handoff.release.items.join(", ")} · reason: ${handoff.release.reason}`, `/handoffs/${id}`);
-    if (handoff.esign) audit("eSign requested", `${id} · ${trailer.unit}`, `/handoffs/${id}`);
-    setSaving(false);
-    setSaved(handoff);
-    toast(`${mode} saved. ${trailer.unit} is now ${finalStatus}.`);
   };
   const download = () => {
     if (!saved || !trailer) return;
@@ -620,7 +682,7 @@ function WizardInner({ mode, presetId, presetDriver, onReset }: { mode: Mode; pr
 
 
   return (
-    <div className="mx-auto max-w-[1400px] pb-24">
+    <div inert={saving} className="mx-auto max-w-[1400px] pb-24">
       <div data-testid="flow-strip" data-flow={isIn ? "check-in" : "check-out"} className={`mb-3 flex items-center justify-between gap-3 rounded-xl px-4 py-2 text-white shadow-sm ${isIn ? "bg-ok-solid" : "bg-info-solid"}`}>
         <div className="flex items-center gap-3">
           <span className="grid h-8 w-8 place-items-center rounded-full bg-white/20">{isIn ? <PackageCheck size={17} /> : <ClipboardCheck size={17} />}</span>
@@ -828,7 +890,7 @@ function WizardInner({ mode, presetId, presetDriver, onReset }: { mode: Mode; pr
         {step === 2 && trailer && (
           <div>
             <h2 className="text-lg font-semibold">{isIn ? "Return details" : "General info"} · {trailer.unit}</h2>
-            {isIn && !previous && <p className="mt-3 rounded-lg border border-warn-line bg-warn-soft p-3 text-sm text-warn-ink">No open Check-out was found for this trailer, so no wear charges can be calculated. Enter the details below.</p>}
+            {isIn && !previous && <p className="mt-3 rounded-lg border border-warn-line bg-warn-soft p-3 text-sm text-warn-ink">A single open check-out is required. Check the trailer history before continuing.</p>}
             <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {isIn && previous ? (
                 <Field label="Return date & time" required error={err("when")}>
@@ -1293,7 +1355,7 @@ function WizardInner({ mode, presetId, presetDriver, onReset }: { mode: Mode; pr
                   <p className="mt-1 text-xs leading-5">{signText}</p>
                 </div>
                 <InvalidGroup error={err("driverSig")} className="rounded-lg">
-                  <SignaturePad required label="Driver signature" value={driverSig} onChange={setDriverSig} />
+                  <SignaturePad key={`driver-${review.revision}`} required label="Driver signature" value={driverSig} onChange={setDriverSig} />
                 </InvalidGroup>
                 <label className="flex cursor-pointer items-start gap-3 rounded-lg border p-3 text-sm">
                   <input type="checkbox" checked={esign} onChange={(e) => setEsign(e.target.checked)} className="mt-0.5 h-5 w-5" />
@@ -1302,7 +1364,7 @@ function WizardInner({ mode, presetId, presetDriver, onReset }: { mode: Mode; pr
                   </span>
                 </label>
                 <InvalidGroup error={err("staffSig")} className="rounded-lg">
-                  <SignaturePad required label="Staff signature" value={staffSig} onChange={setStaffSig} />
+                  <SignaturePad key={`staff-${review.revision}`} required label="Staff signature" value={staffSig} onChange={setStaffSig} />
                 </InvalidGroup>
               </div>
             )}
@@ -1328,6 +1390,8 @@ function WizardInner({ mode, presetId, presetDriver, onReset }: { mode: Mode; pr
           </div>
         )}
       </div>
+      <ConfirmDialog open={!!switchTo} title="Change trailer?" detail={`Switching to ${switchTo?.unit} discards the current draft, including readings, photos, video and signatures.`}
+        confirmLabel="Change trailer" onCancel={() => setSwitchTo(null)} onConfirm={() => switchTo && onSwitch(switchTo.id)} />
       {fixFor && <FixDamageDialog trailerId={fixFor} onClose={() => setFixFor(null)} onChanged={() => setTrailers(data.trailers())} />}
       <ConfirmDialog
         open={askHigh}

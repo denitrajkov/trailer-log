@@ -35,8 +35,12 @@ const isQuota = (e: unknown) => e instanceof DOMException && (e.name === "QuotaE
 class IndexedDbVideoStore implements VideoStore {
   async put(handoffId: string, blob: Blob) {
     try {
-      await (await db()).put("videos", blob, handoffId);
+      const store = await db();
+      if (await store.getKey("frames", handoffId) !== undefined)
+        throw new VideoStorageError("This reference already has inspection media. Check the handoff history.");
+      await store.add("videos", blob, handoffId);
     } catch (e) {
+      if (e instanceof VideoStorageError) throw e;
       throw new VideoStorageError(isQuota(e) ? NO_SPACE_MESSAGE : "Could not save the video on this device");
     }
   }

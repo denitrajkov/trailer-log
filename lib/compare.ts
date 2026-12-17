@@ -90,7 +90,8 @@ export function nextHandoffId(all: Handoff[]) {
   return `HO-${max + 1}`;
 }
 
-/** The Check-out that is still Open for a trailer (falls back to the latest Check-out). */
+/** Historical comparisons use findMatchingStartInspection separately. */
 export function findOpenStartInspection(all: Handoff[], trailerId: string) {
-  return all.find((h) => h.trailerId === trailerId && h.type === "Check-out" && h.state === "Open") ?? findMatchingStartInspection(all, trailerId);
+  const open = all.filter((h) => h.trailerId === trailerId && h.type === "Check-out" && h.state === "Open");
+  return open.length === 1 ? open[0] : undefined;
 }
