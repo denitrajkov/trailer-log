@@ -341,12 +341,15 @@ test("video failure keeps draft, rollback removes only newly staged media", asyn
   assert.deepEqual(records, before);
 });
 
-test("blocked tire checkout preserves the major finding without releasing the trailer", () => {
+const stopLabel = "Report Damage & Stop Checkout";
+test("blocked tire checkout preserves the major finding without releasing the trailer", async () => {
   const w = wizard();
   w.change(w.field("Driver truck #"), "205");
   w.click("Next");
   w.change(w.find(n => n.type === "input" && n.props["aria-label"]?.endsWith(" tread")), "1");
-  w.click("Next");
+  await w.click(stopLabel);
+  assert.equal(data.issues()[0].driverId, "");
+  assert.equal(data.yardInspections()[0].tires[0].tread, 1);
   assert.equal(data.trailers()[0].status, "Damaged");
   assert.equal(data.issues()[0].severity, "Major");
   assert.equal(data.openRental("d-1"), undefined);
@@ -356,11 +359,16 @@ test("stopped checkout preserves individual defects and photos without a rental"
   const { reportBlockedCheckout } = load("./lib/issues");
   const previous = data.handoffs();
   const drivers = data.drivers();
-  const findings = [
-    { item: "Doors", note: "Latch broken", photos: ["latch"] },
-    { item: "Lights", note: "Rear lights out", photos: ["rear"] },
-  ];
-  const report = () => commitMovement(() => reportBlockedCheckout("tr-1", findings, { id: "", name: "Test" }));
+  const inspection = {
+    id: "yard-1", company_id: checkout.company_id, by: "u-admin", at: new Date().toISOString(),
+    location: "Main", trailerId: "tr-1", proposedDriverId: "d-1", tires: [], brakes: [], damageTags: [],
+    checklist: {
+      Doors: { ok: false, note: "Latch broken", severity: "Major" },
+      Lights: { ok: false, note: "Rear lights out", severity: "Major" },
+    },
+    photos: [{ angle: "Issue: Doors", src: "latch" }, { angle: "Issue: Lights", src: "rear" }],
+  };
+  const report = () => reportBlockedCheckout(inspection);
   const before = new Map(records);
   failKey = "trailers";
   assert.throws(report);
@@ -375,6 +383,169 @@ test("stopped checkout preserves individual defects and photos without a rental"
   assert.deepEqual(data.drivers(), drivers);
   assert.throws(report);
   assert.equal(data.issues().length, 2);
+});
+
+function blockedDraft() {
+  const w = wizard();
+  w.inspect();
+  const c = w.checklist();
+  c.onChecklist({
+    ...c.checklist,
+    Doors: { ok: false, severity: "Major", note: "Broken latch" },
+    Lights: { ok: false, severity: "Major", note: "Rear light out" },
+    Floor: { ok: false, severity: "Minor", note: "Scratch" },
+    Existing: { ok: false, known: true, note: "Old dent" },
+  });
+  c.onPhotos([...c.photos, { angle: "Issue: Doors", src: "proof-latch" }, { angle: "Extra", src: "extra" }]);
+  return w;
+}
+
+test("UI stops checkout with independent yard findings, full evidence and no custody or billing", async () => {
+  const w = blockedDraft();
+  const before = [data.drivers(), data.handoffs(), data.customers()];
+  w.change(w.find(n => n.props.placeholder === "Note (optional)"), "left corner");
+  w.click("Add tag");
+  const stop = w.button(stopLabel).onClick;
+  await Promise.all([stop(), stop()]);
+  w.find(n => n.props["data-testid"] === "checkout-stopped");
+  assert.deepEqual([data.drivers(), data.handoffs(), data.customers()], before);
+  const [yard] = data.yardInspections();
+  assert.equal(data.yardInspections().length, 1);
+  assert.equal(yard.proposedDriverId, "d-1");
+  assert.ok(yard.tires.every(t => t.tread > 0));
+  assert.ok(yard.brakes.every(b => b.lining > 0));
+  assert.ok(yard.photos.some(p => p.src === "extra"));
+  const issues = ["Doors", "Lights", "Floor", "Damage tag"].map(item => data.issues().find(i => i.item === item));
+  assert.equal(data.issues().length, 4);
+  assert.equal(new Set(issues.map(i => i.id)).size, 4);
+  assert.ok(issues.every(i => i.yardInspectionId === yard.id && !i.driverId && !i.handoffId && !i.responsibility));
+  assert.deepEqual(issues[0].photos, ["proof-latch"]);
+  assert.equal(issues[0].note, "Broken latch");
+  assert.equal(issues[2].severity, "Minor");
+  assert.match(issues[3].note, /left corner/);
+  assert.equal(data.trailers()[0].status, "Damaged");
+  assert.equal(data.trailers()[0].currentDriverId, undefined);
+  assert.equal(data.openRental("d-1"), undefined);
+  const { decideCharge, driverIssueCharges, yardReviewDrivers } = load("./lib/issues");
+  assert.equal(yardReviewDrivers(yard).some(d => d.id === "d-1"), false);
+  const charge = { payer: "driver", amount: 50, reason: "Reviewed prior inspection" };
+  assert.equal(decideCharge(issues[0], charge), null);
+  assert.equal(decideCharge(issues[0], { ...charge, reviewedDriverId: "d-1" }), null);
+  assert.equal(decideCharge(issues[0], { ...charge, reviewedDriverId: "d-3" }).responsibility.driverId, "d-3");
+  assert.equal(driverIssueCharges(data.issues(), "d-1").total, 0);
+  assert.equal(driverIssueCharges(data.issues(), "d-3").total, 50);
+  assert.equal(decideCharge(issues[1], { payer: "company", reason: "Pre-existing" }).responsibility.driverId, undefined);
+});
+
+test("low brake and low tire can stop checkout without attributing them to the driver", async () => {
+  const w = wizard();
+  w.change(w.field("Driver truck #"), "205");
+  w.click("Next");
+  w.find(n => n.props["aria-label"]?.endsWith(" 1 of 8")).onClick();
+  w.change(w.find(n => n.type === "input" && n.props["aria-label"]?.endsWith(" tread")), "3");
+  w.button("Next");
+  await w.click(stopLabel);
+  assert.equal(data.issues().length, 2);
+  assert.ok(data.issues().every(i => !i.driverId && !i.responsibility));
+  assert.equal(data.yardInspections()[0].brakes[0].lining, 1);
+  assert.equal(data.trailers()[0].status, "Damaged");
+});
+
+for (const key of ["issues", "trailers", "audit", "yardInspections"]) {
+  test("stop UI preserves draft and rolls back a failed " + key + " write", async () => {
+    const w = blockedDraft();
+    const before = new Map(records);
+    failKey = key;
+    await w.click(stopLabel);
+    assert.deepEqual(records, before);
+    assert.equal(notices.at(-1).tone, "error");
+    assert.equal(w.checklist().checklist.Doors.note, "Broken latch");
+    assert.ok(w.checklist().photos.some(p => p.src === "proof-latch"));
+    failKey = undefined;
+    await w.click(stopLabel);
+    assert.equal(data.yardInspections().length, 1);
+    assert.equal(data.issues().length, 3);
+  });
+}
+
+test("stopping waits for photos, recovers video failures and retains footage on success", async t => {
+  const w = blockedDraft();
+  const c = w.checklist();
+  c.onProcessing(1);
+  assert.ok(w.find(n => n.props["data-testid"] === "stop-checkout").disabled);
+  c.onProcessing(-1);
+  const { videoStore } = load("./lib/data/videos");
+  const put = t.mock.method(videoStore, "put", async () => { throw Error("video failure"); });
+  const remove = t.mock.method(videoStore, "remove", async () => {});
+  w.find(n => n.props.rule).onChange({ blob: "clip", meta: { durationSec: 5 } });
+  await w.click(stopLabel);
+  assert.equal(data.issues().length, 0);
+  assert.equal(remove.mock.callCount(), 0);
+  put.mock.mockImplementation(async () => {});
+  failKey = "issues";
+  await w.click(stopLabel);
+  assert.equal(remove.mock.calls[0].arguments[0], put.mock.calls[1].arguments[0]);
+  failKey = undefined;
+  await w.click(stopLabel);
+  const [yard] = data.yardInspections();
+  assert.deepEqual(put.mock.calls[2].arguments, [yard.id, "clip"]);
+  assert.equal(yard.video.durationSec, 5);
+});
+
+test("stale blocked checkout cannot damage a trailer released in another draft", async () => {
+  const w = blockedDraft();
+  write("handoffs", [checkout, ...data.handoffs()]);
+  const before = new Map(records);
+  await w.click(stopLabel);
+  assert.deepEqual(records, before);
+  assert.equal(notices.at(-1).tone, "error");
+});
+
+test("stop UI requests missing damage notes and keeps work until corrected", async () => {
+  const w = blockedDraft();
+  const c = w.checklist();
+  c.onChecklist({ ...c.checklist, Doors: { ...c.checklist.Doors, note: "" } });
+  await w.click(stopLabel);
+  assert.equal(data.issues().length, 0);
+  assert.equal(data.trailers()[0].status, "In Yard");
+  assert.deepEqual(w.checklist().photos, c.photos);
+  c.onChecklist(c.checklist);
+  await w.click(stopLabel);
+  assert.equal(data.trailers()[0].status, "Damaged");
+});
+
+test("management review UI shows inspection evidence and never preselects or offers the proposed driver", async () => {
+  const w = blockedDraft();
+  await w.click(stopLabel);
+  const issue = data.issues().find(i => i.item === "Doors");
+  mocks["next/navigation"].useParams = () => ({ id: issue.id });
+  mocks["@/components/shell"] = {};
+  const page = load("./app/damages/[id]/page").default;
+  const body = page().props.children.type;
+  slots = [];
+  function render() {
+    cursor = 0;
+    const nodes = [];
+    function visit(x) {
+      if (Array.isArray(x)) return x.forEach(visit);
+      if (!x?.props) return;
+      nodes.push(x);
+      visit(x.props.children);
+    }
+    visit(body());
+    return nodes;
+  }
+  const click = text => render().find(n => n.type === "button" && [n.props.children].flat().includes(text)).props.onClick();
+  assert.ok(render().some(n => n.props.children === "Stopped checkout · yard inspection"));
+  assert.ok(render().some(n => n.props.src === "proof-latch"));
+  click("Decide charge");
+  click("Charge driver");
+  const driver = render().find(n => n.type === "select" && n.props.value === "");
+  assert.ok(driver);
+  assert.ok(render().some(n => n.type === "option" && n.props.value === "d-3"));
+  assert.ok(!render().some(n => n.type === "option" && n.props.value === "d-1"));
+  click("Save decision");
+  assert.ok(data.issues().every(i => !i.responsibility));
 });
 
 test("video insertion never replaces older footage or orphaned frames", async () => {

@@ -58,6 +58,7 @@ export function ChecklistPhotosStep({
   onChecklist,
   photos,
   onPhotos,
+  onProcessing,
   requiredAngles,
   trailerType,
   known = {},
@@ -71,7 +72,8 @@ export function ChecklistPhotosStep({
   checklist: Record<string, ChecklistAnswer>;
   onChecklist: (next: Record<string, ChecklistAnswer>) => void;
   photos: Photo[];
-  onPhotos: (next: Photo[]) => void;
+  onPhotos: React.Dispatch<React.SetStateAction<Photo[]>>;
+  onProcessing: (delta: number) => void;
   requiredAngles: string[];
   trailerType?: string;
   /** Check-out: open issues of the trailer by checklist item (shown locked as "Issue – known (open)"). */
@@ -158,25 +160,28 @@ export function ChecklistPhotosStep({
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file) return;
+    onProcessing(1);
     try {
       const src = await compressImage(file);
-      if (replaceIndex !== undefined) onPhotos(photos.map((p, i) => (i === replaceIndex ? { angle: p.angle, src } : p)));
-      else onPhotos([...photos.filter((p) => !requiredAngles.includes(angle) || p.angle !== angle), { angle, src }]);
+      if (replaceIndex !== undefined) onPhotos(current => current.map((p, i) => (i === replaceIndex ? { angle: p.angle, src } : p)));
+      else onPhotos(current => [...current.filter((p) => !requiredAngles.includes(angle) || p.angle !== angle), { angle, src }]);
     } catch {
       toast("Could not read that image", "error");
-    }
+    } finally { onProcessing(-1); }
   };
   const addExtra = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const angle = caption.trim() ? `${EXTRA_PREFIX}: ${caption.trim()}` : EXTRA_PREFIX;
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file) return;
+    onProcessing(1);
     try {
-      onPhotos([...photos, { angle, src: await compressImage(file) }]);
+      const src = await compressImage(file);
+      onPhotos(current => [...current, { angle, src }]);
       setCaption("");
     } catch {
       toast("Could not read that image", "error");
-    }
+    } finally { onProcessing(-1); }
   };
 
   const viewed = view !== null ? photos[view] : undefined;

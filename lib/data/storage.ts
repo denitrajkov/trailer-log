@@ -1,4 +1,4 @@
-import type { Trailer, Issue, AuditEvent, DemoUser, Handoff, Driver, Customer } from "./types";
+import type { YardInspection, Trailer, Issue, AuditEvent, DemoUser, Handoff, Driver, Customer } from "./types";
 import { trailers, issues, auditEvents, users, handoffs, drivers, customers } from "./seed";
 import { getSession } from "./session";
 import { videoStore } from "./videos";
@@ -59,7 +59,7 @@ function migrateDamaged() {
 }
 
 /** Collections whose records carry a company_id and are filtered per tenant. */
-const collections: Record<string, unknown[]> = { trailers, issues, audit: auditEvents, users, handoffs, drivers, customers };
+const collections: Record<string, unknown[]> = { yardInspections: [], trailers, issues, audit: auditEvents, users, handoffs, drivers, customers };
 
 let pending: Map<string, string> | undefined;
 
@@ -159,6 +159,7 @@ function scoped<T extends { company_id: string }>(key: string): T[] {
 
 export const data = {
   trailers: () => scoped<Trailer>("trailers"),
+  yardInspections: () => scoped<YardInspection>("yardInspections"),
   issues: () => scoped<Issue>("issues"),
   audit: () => scoped<AuditEvent>("audit"),
   users: () => scoped<DemoUser>("users"),

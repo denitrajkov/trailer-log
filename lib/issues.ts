@@ -1,9 +1,12 @@
-import { data, write } from "./data/storage";
+import { commitMovement, data, write } from "./data/storage";
 import { audit } from "./data/actions";
 import { getSession } from "./data/session";
 import { newId } from "./data/ids";
 import { groupPhotos } from "./compare";
-import type { Handoff, Issue, IssueEvent, KnownIssue, Responsibility, Severity, StatusEvent, Trailer } from "./data/types";
+import { canReview } from "./review";
+import { TREAD } from "./tires";
+import { brakeLevel, getSettings, treadLevel } from "./data/settings";
+import type { YardInspection, Handoff, Issue, IssueEvent, KnownIssue, Responsibility, Severity, StatusEvent, Trailer } from "./data/types";
 import { payerLabel } from "./agreement";
 
 const DAY = 86_400_000;
@@ -69,55 +72,56 @@ export function syncTrailerStatus(trailerId: string, issue?: Issue): "damaged" |
   return null;
 }
 
-/** Item name of the damage created automatically when a tire is below the legal minimum. */
-export const LEGAL_MIN_ITEM = "Tire below legal minimum";
+/** One issue per finding, one shared evidence snapshot, no custody or billing changes. */
+export function reportBlockedCheckout(inspection: YardInspection) {
+  return commitMovement(() => {
+    const { trailerId, tires, brakes, photos, checklist, damageTags } = inspection;
+    const user = getSession();
+    const trailer = data.trailers().find(t => t.id === trailerId);
+    if (user.id !== inspection.by || user.company_id !== inspection.company_id ||
+        !trailer || trailer.status !== "In Yard" || trailer.currentDriverId ||
+        data.handoffs().some(h => h.trailerId === trailerId && h.type === "Check-out" && h.state === "Open"))
+      throw new Error("Trailer or session changed. Check the current assignment before retrying.");
 
-/**
- * Check-out found a tire below the legal tread minimum: the trailer must be fixed first. Creates (or re-uses) an Open
- * MAJOR damage on the trailer, which also makes it Damaged. Returns the damage.
- */
-export function reportTireBelowLegal(trailerId: string, positions: string, driver: { id: string; name: string }, handoffId = ""): Issue {
-  const all = data.issues();
-  const note = `Tire ${positions} below the legal minimum tread, found at check-out`;
-  const existing = all.find((i) => i.trailerId === trailerId && i.item === LEGAL_MIN_ITEM && i.status === "Open");
-  if (existing) return existing;
-  const at = new Date().toISOString();
-  const by = getSession().name;
-  const issue: Issue = {
-    company_id: getSession().company_id, id: nextIssueId(all), trailerId, item: LEGAL_MIN_ITEM, note, photos: [], severity: "Major",
-    reportedBy: by, reportedAt: at, handoffId, handoffType: "Check-out", driverId: driver.id, driverName: driver.name, status: "Open",
-    history: [ev("reported", `Damage created automatically at check-out (cannot be rented): ${note}`, { at, by })],
-  };
-  write("issues", [issue, ...all]);
-  const unit = data.trailers().find((t) => t.id === trailerId)?.unit ?? trailerId;
-  audit("Damage reported", `${issue.id} · ${unit} · can rent: No · ${LEGAL_MIN_ITEM}: ${note}`, `/damages/${issue.id}`);
-  syncTrailerStatus(trailerId, issue);
-  return issue;
-}
-
-/** Pre-release finding. No movement, rental, charge or driver assignment is created. */
-export function reportBlockedCheckout(trailerId: string, findings: { item: string; note: string; photos: string[] }[], driver: { id: string; name: string }) {
-  const trailer = data.trailers().find(t => t.id === trailerId);
-  if (!trailer || trailer.status !== "In Yard" || data.handoffs().some(h => h.trailerId === trailerId && h.type === "Check-out" && h.state === "Open"))
-    throw new Error("Trailer status changed. Check the current assignment.");
-  if (!findings.length || findings.some(f => !f.note.trim())) throw new Error("Add a note for each major issue.");
-  const all = data.issues();
-  const created: Issue[] = [];
-  const user = getSession();
-  const at = new Date().toISOString();
-  for (const finding of findings) {
-    const id = nextIssueId([...created, ...all]);
-    const detail = `Checkout stopped before release. ${finding.item}: ${finding.note}`;
-    created.push({
-      ...finding, id, company_id: trailer.company_id, trailerId, reportedBy: user.name, reportedAt: at,
-      handoffId: "", handoffType: "Check-out", driverId: driver.id, driverName: driver.name,
-      severity: "Major", status: "Open", history: [ev("reported", detail, { at })],
-    });
-    audit("Checkout blocked", `${trailer.unit} / ${id} / ${detail}`, `/damages/${id}`);
-  }
-  write("issues", [...created, ...all]);
-  syncTrailerStatus(trailerId, created[0]);
-  return created;
+    const settings = getSettings();
+    const findings: Pick<Issue, "item" | "note" | "photos" | "severity">[] = [];
+    const images = (angle: string) => photos.filter(p => p.angle === angle).map(p => p.src);
+    for (const [item, answer] of Object.entries(checklist)) {
+      if (answer.ok || answer.known) continue;
+      if (!answer.note.trim()) throw new Error(`Add a damage note for ${item} before reporting.`);
+      findings.push({ item, note: answer.note, photos: images(`Issue: ${item}`), severity: answer.severity ?? "Minor" });
+    }
+    for (const t of tires) {
+      if (t.tread < 0 || (t.tread >= TREAD.legalMin && treadLevel(t.tread, settings) !== "low")) continue;
+      const item = t.tread < TREAD.legalMin ? "Tire below legal minimum" : "Low tire tread";
+      findings.push({ item: `${item} · ${t.position}`, note: `${t.position} tire at ${t.tread}/32`, photos: t.gauge ? [t.gauge] : [], severity: "Major" });
+    }
+    for (const b of brakes) {
+      if (b.lining < 0 || brakeLevel(b.lining, settings) !== "low") continue;
+      findings.push({ item: `Low brake lining · ${b.position}`, note: `${b.position} brake at ${b.lining}/8`, photos: b.photo ? [b.photo] : [], severity: "Major" });
+    }
+    for (const tag of damageTags) {
+      const angle = photos.find(p => tag.startsWith(p.angle + ": "))?.angle;
+      findings.push({ item: "Damage tag", note: tag, photos: angle ? images(angle) : [], severity: "Minor" });
+    }
+    if (!findings.some(f => f.severity === "Major")) throw new Error("Review the condition requiring a stop.");
+    const all = data.issues();
+    const created: Issue[] = [];
+    for (const finding of findings) {
+      const id = nextIssueId([...created, ...all]);
+      const detail = `Yard finding before release. ${finding.item}: ${finding.note}`;
+      created.push({
+        ...finding, id, company_id: trailer.company_id, trailerId, reportedBy: user.name, reportedAt: inspection.at,
+        yardInspectionId: inspection.id, handoffId: "", handoffType: "Check-out", driverId: "", driverName: "Yard finding",
+        status: "Open", history: [ev("reported", detail, { at: inspection.at })],
+      });
+      audit("Checkout blocked", `${trailer.unit} / ${id} / ${detail}`, `/damages/${id}`);
+    }
+    write("yardInspections", [inspection, ...data.yardInspections()]);
+    write("issues", [...created, ...all]);
+    syncTrailerStatus(trailerId, created[0]);
+    return created;
+  });
 }
 
 /**
@@ -216,11 +220,19 @@ export const NO_CHARGE_REASONS = ["Pre-existing", "Road hazard", "Normal wear", 
 export const needsDecision = (i: Issue) => i.status !== "Closed" && !i.responsibility;
 
 /** Office decision on a damage: charge the driver (amount + reason) or no charge (reason). Saved on the damage (so on the driver's charges) and in the audit log. */
-export function decideCharge(issue: Issue, d: { payer: "driver" | "company"; amount?: number; reason: string }): Issue | null {
-  const resp: Responsibility = { payer: d.payer, amount: d.payer === "driver" ? d.amount : undefined, reason: d.reason.trim(), by: getSession().name, at: new Date().toISOString(), driverId: issue.driverId, handoffId: issue.handoffId };
-  const next: Issue = { ...issue, responsibility: resp, history: [...issue.history, ev("decision", `Decision: ${payerLabel(resp)}${resp.reason ? ` — ${resp.reason}` : ""}`)] };
+export function yardReviewDrivers(inspection: YardInspection) {
+  return data.drivers().filter(d => d.id !== inspection.proposedDriverId);
+}
+
+export function decideCharge(issue: Issue, d: { payer: "driver" | "company"; amount?: number; reason: string; reviewedDriverId?: string }): Issue | null {
+  if (issue.yardInspectionId && !canReview(getSession().role)) return null;
+  const inspection = issue.yardInspectionId && data.yardInspections().find(y => y.id === issue.yardInspectionId);
+  const reviewed = inspection && d.payer === "driver" ? yardReviewDrivers(inspection).find(driver => driver.id === d.reviewedDriverId) : undefined;
+  if (issue.yardInspectionId && d.payer === "driver" && !reviewed) return null;
+  const resp: Responsibility = { payer: d.payer, amount: d.payer === "driver" ? d.amount : undefined, reason: d.reason.trim(), by: getSession().name, at: new Date().toISOString(), driverId: reviewed?.id ?? (issue.driverId || undefined), handoffId: issue.handoffId || undefined };
+  const next: Issue = { ...issue, responsibility: resp, history: [...issue.history, ev("decision", `Decision: ${reviewed ? reviewed.name + " · " : ""}${payerLabel(resp)}${resp.reason ? ` — ${resp.reason}` : ""}`)] };
   if (!write("issues", data.issues().map((i) => (i.id === issue.id ? next : i)))) return null;
   const unit = data.trailers().find((t) => t.id === issue.trailerId)?.unit ?? issue.trailerId;
-  audit(d.payer === "driver" ? "Damage charge decided" : "Damage: no charge decided", `${issue.id} · ${unit} · ${issue.item} · ${payerLabel(resp)} (${resp.reason}) · driver ${issue.driverName}`, `/damages/${issue.id}`);
+  audit(d.payer === "driver" ? "Damage charge decided" : "Damage: no charge decided", `${issue.id} · ${unit} · ${issue.item} · ${payerLabel(resp)} (${resp.reason}) · ${reviewed?.name ?? issue.driverName}`, `/damages/${issue.id}`);
   return next;
 }

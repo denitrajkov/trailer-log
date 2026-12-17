@@ -40,8 +40,16 @@ export interface IssueEvent {
   kind: "reported" | "seen-again" | "released" | "severity" | "decision" | "repaired" | "closed";
   text: string; photos?: string[]; handoffId?: string;
 }
-/** An open issue on a trailer: created from a checklist item marked "Issue" at Check-out or Check-in. */
+/** Shared evidence for a stopped inspection. Never a rental or a transfer of custody. */
+export interface YardInspection {
+  id: string; company_id: string; trailerId: string; location: string; at: string; by: string;
+  proposedDriverId: string; checklist: Record<string, ChecklistAnswer>;
+  tires: TireReading[]; brakes: BrakeReading[]; photos: { angle: string; src: string }[];
+  damageTags: string[]; video?: WalkAroundVideo;
+}
+/** A reported defect linked to a movement or a stopped yard inspection. */
 export interface Issue {
+  yardInspectionId?: string;
   company_id: string; id: string; trailerId: string;
   /** checklist item, e.g. "Lights" */ item: string; note: string; photos: string[];
   reportedBy: string; reportedAt: string;

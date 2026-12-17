@@ -243,7 +243,7 @@ function Recorder({ unit, maxSec, recordedBy, onDone, onClose, onFallbackFile }:
 }
 
 /** The "Walk-around video" block of the Checklist & photos step. */
-export function WalkAroundVideoSection({ rule, unit, maxSec, recordedBy, draft, onChange }: { rule: VideoRule; unit: string; maxSec: number; recordedBy: string; draft: VideoDraft | null; onChange: (d: VideoDraft | null) => void }) {
+export function WalkAroundVideoSection({ rule, unit, maxSec, recordedBy, draft, onChange, onProcessing }: { onProcessing: (delta: number) => void; rule: VideoRule; unit: string; maxSec: number; recordedBy: string; draft: VideoDraft | null; onChange: (d: VideoDraft | null) => void }) {
   const [recording, setRecording] = useState(false);
   const [working, setWorking] = useState(false);
   const [sizeWarn, setSizeWarn] = useState("");
@@ -257,6 +257,7 @@ export function WalkAroundVideoSection({ rule, unit, maxSec, recordedBy, draft, 
   const fromFile = async (f: File) => {
     setRecording(false);
     if (!f.type.startsWith("video/")) return toast("That file is not a video", "error");
+    onProcessing(1);
     setWorking(true);
     try {
       setSizeWarn(f.size > UPLOAD_WARN_BYTES ? `This video is ${formatBytes(f.size)}. Large files can fill up this device and are slow to upload.` : "");
@@ -266,6 +267,7 @@ export function WalkAroundVideoSection({ rule, unit, maxSec, recordedBy, draft, 
     } catch {
       toast("Could not read that video", "error");
     } finally {
+      onProcessing(-1);
       setWorking(false);
     }
   };

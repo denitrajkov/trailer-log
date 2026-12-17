@@ -11,7 +11,8 @@ import { toast } from "@/lib/data/actions";
 import { nowMs } from "@/lib/data/ids";
 import { compressImage } from "@/lib/image";
 import { money, fmtDateTime } from "@/lib/format";
-import { changeSeverity, daysOpen, decideCharge, fmtDay, NO_CHARGE_REASONS, resolveIssue, sevOf, stageClass, stageOf } from "@/lib/issues";
+import { WalkAroundPlayer } from "@/components/walkaround-video";
+import { yardReviewDrivers, changeSeverity, daysOpen, decideCharge, fmtDay, NO_CHARGE_REASONS, resolveIssue, sevOf, stageClass, stageOf } from "@/lib/issues";
 import { payerLabel } from "@/lib/agreement";
 import { CanRentBadge } from "@/components/severity-pill";
 import { findOpenStartInspection } from "@/lib/compare";
@@ -38,6 +39,7 @@ function IssueBody() {
   const [zoom, setZoom] = useState<{ src: string; label: string } | null>(null);
   const [dialog, setDialog] = useState<"repair" | "close" | "decide" | null>(null);
   const [payer, setPayer] = useState<"driver" | "company" | "">("");
+  const [reviewedDriverId, setReviewedDriverId] = useState("");
   const [amount, setAmount] = useState("");
   const [reason, setReason] = useState("");
   const [reasonOther, setReasonOther] = useState("");
@@ -59,6 +61,9 @@ function IssueBody() {
 
   const trailer = data.trailers().find((t) => t.id === issue.trailerId);
   const handoffs = data.handoffs();
+  const yard = issue.yardInspectionId ? data.yardInspections().find(y => y.id === issue.yardInspectionId) : undefined;
+  const candidates = yard ? yardReviewDrivers(yard) : [];
+  const reviewed = candidates.find(d => d.id === reviewedDriverId);
   const origin = handoffs.find((h) => h.id === issue.handoffId);
   // "before": the inspection that preceded the one the issue was found in
   const previous = origin
@@ -71,6 +76,7 @@ function IssueBody() {
   const history = [...issue.history].sort((a, b) => a.at.localeCompare(b.at));
 
   const open = (kind: "repair" | "close" | "decide") => {
+    setReviewedDriverId("");
     setPayer("");
     setAmount("");
     setReason("");
@@ -100,6 +106,7 @@ function IssueBody() {
       if (!payer) return setError("Choose Charge driver or No charge.");
       let amt: number | undefined;
       if (payer === "driver") {
+        if (issue.yardInspectionId && !reviewed) return setError("Select the responsible driver after reviewing the evidence.");
         amt = Math.round(Number(amount) * 100) / 100;
         if (!(amt > 0)) return setError("Enter the charge amount ($, more than 0).");
         if (!reason.trim()) return setError("Enter the reason for the charge (required).");
@@ -108,11 +115,11 @@ function IssueBody() {
         if (reason === "Other" && !reasonOther.trim()) return setError("Describe the reason (required).");
       }
       const full = payer === "driver" ? reason.trim() : reason === "Other" ? `Other: ${reasonOther.trim()}` : reason;
-      const next = decideCharge(issue, { payer, amount: amt, reason: full });
+      const next = decideCharge(issue, { payer, amount: amt, reason: full, reviewedDriverId });
       if (!next) return;
       setIssue(next);
       setDialog(null);
-      toast(payer === "driver" ? `Charge of ${money(amt ?? 0)} saved to ${issue.driverName}` : "No charge recorded");
+      toast(payer === "driver" ? `Charge of ${money(amt ?? 0)} saved to ${reviewed?.name ?? issue.driverName}` : "No charge recorded");
       return;
     }
     if (issue.status !== "Open") return;
@@ -201,11 +208,11 @@ function IssueBody() {
                 [
                   ["Reported by", issue.reportedBy],
                   ["Reported at", fmtDateTime(issue.reportedAt)],
-                  ["Driver at the time", issue.driverName],
+                  ["Driver at the time", yard ? "No custody transfer" : issue.driverName],
                   ["Can rent", sevOf(issue) === "Major" ? "No" : "Yes"],
                   ["Days open", issue.status === "Open" ? String(daysOpen(issue, now)) : "—"],
                   ["Charge decision", issue.responsibility ? `${payerLabel(issue.responsibility)}${issue.responsibility.reason ? ` — ${issue.responsibility.reason}` : ""}` : "Not decided yet"],
-                  ["Found at", origin ? `${issue.handoffType} ${issue.handoffId}` : issue.handoffId],
+                  ["Found at", yard ? "Yard · checkout stopped" : origin ? `${issue.handoffType} ${issue.handoffId}` : issue.handoffId],
                 ] as const
               ).map(([k, v]) => (
                 <div key={k}>
@@ -214,7 +221,7 @@ function IssueBody() {
                 </div>
               ))}
             </div>
-            <h3 className="mt-6 flex items-center gap-2 text-sm font-semibold"><Camera size={15} />Photos from the {issue.handoffType.toLowerCase()} (after)</h3>
+            <h3 className="mt-6 flex items-center gap-2 text-sm font-semibold"><Camera size={15} />{yard ? "Yard finding photos" : `Photos from the ${issue.handoffType.toLowerCase()} (after)`}</h3>
             {issue.photos.length ? (
               <div className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3">{issue.photos.map((p, n) => thumb(p, `${issue.item} original photo ${n + 1}`))}</div>
             ) : (
@@ -243,8 +250,22 @@ function IssueBody() {
           )}
 
           <section className={card}>
-            <SectionTitle icon={ArrowLeftRight} tone="info">Before / after</SectionTitle>
-            {origin ? (
+            <SectionTitle icon={ArrowLeftRight} tone="info">{yard ? "Stopped checkout · yard inspection" : "Before / after"}</SectionTitle>
+            {yard ? (
+              <div className="mt-3 space-y-3 text-sm">
+                <p>{yard.location} · {new Date(yard.at).toLocaleString()} · {issue.reportedBy}</p>
+                <p>No trailer was released. Responsibility requires a separate review.</p>
+                <div className="grid grid-cols-2 gap-2">
+                  {yard.tires.filter(t => t.tread >= 0).map(t => <div key={t.position}>{t.position} tire · {t.tread}/32 {t.gauge && thumb(t.gauge, t.position + " gauge")}</div>)}
+                  {yard.brakes.filter(b => b.lining >= 0).map(b => <div key={b.position}>{b.position} brake · {b.lining}/8 {b.photo && thumb(b.photo, b.position + " brake")}</div>)}
+                </div>
+                {Object.entries(yard.checklist).filter(([, a]) => !a.ok).map(([item, a]) =>
+                  <p key={item}><b>{item}{a.known ? " (known)" : ""}</b> · {a.note}</p>)}
+                {yard.damageTags.map((tag, i) => <p key={i}>{tag}</p>)}
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">{yard.photos.map((p, i) => thumb(p.src, `${p.angle} ${i + 1}`))}</div>
+                {yard.video && <WalkAroundPlayer handoffId={yard.id} meta={yard.video} />}
+              </div>
+            ) : origin ? (
               <>
                 <div className="mt-3 grid gap-3 sm:grid-cols-2">
                   <div className="rounded-lg bg-panel p-3 text-sm">
@@ -321,6 +342,14 @@ function IssueBody() {
                 </div>
                 {payer === "driver" && (
                   <>
+                    {yard && (
+                      <label className="block text-sm font-medium">Responsible driver after investigation *
+                        <select value={reviewedDriverId} onChange={e => setReviewedDriverId(e.target.value)} className="mt-1 h-10 w-full rounded-lg border px-3">
+                          <option value="">Select responsible driver</option>
+                          {candidates.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
+                        </select>
+                      </label>
+                    )}
                     <label className="block text-sm font-medium">
                       Amount ($) *
                       <input type="number" min="0" step="0.01" inputMode="decimal" aria-label="Charge amount" value={amount} onChange={(e) => setAmount(e.target.value)} className="mt-1 h-10 w-full rounded-lg border px-3" />
@@ -329,7 +358,7 @@ function IssueBody() {
                       Reason *
                       <input aria-label="Charge reason" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Why is the driver charged?" className="mt-1 h-10 w-full rounded-lg border px-3" />
                     </label>
-                    <p className="text-xs text-muted">Saved to {issue.driverName}&apos;s charges and the audit log.</p>
+                    <p className="text-xs text-muted">{yard && !reviewed ? "Review the evidence before assigning responsibility." : `Saved to ${reviewed?.name ?? issue.driverName}'s charges and the audit log.`}</p>
                   </>
                 )}
                 {payer === "company" && (

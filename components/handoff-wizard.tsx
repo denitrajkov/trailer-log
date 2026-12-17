@@ -16,7 +16,7 @@ import { compressImage } from "@/lib/image";
 import { checklistIssues, findOpenStartInspection, nextHandoffId, replacementText, specLabel } from "@/lib/compare";
 import { computeCharges } from "@/lib/charges";
 import { downloadHandoffPdf, downloadInvoicePdf } from "@/lib/pdf";
-import { issueLine, KNOWN_LABEL, LEGAL_MIN_ITEM, openMajor, openMinor, reportTireBelowLegal, syncIssuesFromHandoff, toKnown } from "@/lib/issues";
+import { issueLine, KNOWN_LABEL, openMajor, openMinor, reportBlockedCheckout, syncIssuesFromHandoff, toKnown } from "@/lib/issues";
 import { itemSeverity } from "@/lib/data/defaults";
 import { damageRows } from "@/lib/agreement";
 import { CanRentBadge, MinorBadge } from "./severity-pill";
@@ -136,6 +136,7 @@ function WizardInner({ mode, presetId, presetDriver, onReset, onSwitch }: Wizard
   // the step the user last tried to leave: errors are only shown for it (nothing is red on load)
   const [attemptStep, setAttemptStep] = useState(0);
   const [spinProgress, setSpinProgress] = useState<[number, number] | null>(null);
+  const [stopped, setStopped] = useState<Issue[]>([]);
   const [saved, setSaved] = useState<Handoff | null>(null);
   const [created, setCreated] = useState<Issue[]>([]);
   // Check-out of a trailer with open issues: release confirmation + driver acknowledgement
@@ -152,7 +153,7 @@ function WizardInner({ mode, presetId, presetDriver, onReset, onSwitch }: Wizard
   const wasHidden = useRef(false);
   const latest = useRef({ touched, saved: false });
   useEffect(() => {
-    latest.current = { touched, saved: !!saved };
+    latest.current = { touched, saved: !!saved || stopped.length > 0 };
   });
   useEffect(() => {
     if (wasHidden.current) {
@@ -186,7 +187,8 @@ function WizardInner({ mode, presetId, presetDriver, onReset, onSwitch }: Wizard
   const [releaseReason, setReleaseReason] = useState("");
   const [releaseAck, setReleaseAck] = useState("");
   const [askRelease, setAskRelease] = useState(false);
-  const [legalIssue, setLegalIssue] = useState<Issue | null>(null);
+  const [processing, setProcessing] = useState(0);
+  const mediaWork = (delta: number) => setProcessing(n => n + delta);
   const illegalTires = !isIn ? tires.filter((t) => t.tread >= 0 && t.tread < TREAD.legalMin) : [];
   const lowItems = !isIn
     ? [
@@ -257,11 +259,12 @@ function WizardInner({ mode, presetId, presetDriver, onReset, onSwitch }: Wizard
     e.target.value = "";
     if (!f) return;
     try {
+      mediaWork(1);
       const src = await compressImage(f, 480, 0.5);
       setTires((ts) => ts.map((x, j) => (j === i ? { ...x, gauge: src } : x)));
     } catch {
       toast("Could not read that image", "error");
-    }
+    } finally { mediaWork(-1); }
   };
   const addTag = () => {
     setDamageTags((t) => [...t, `${tagAngle}: ${tagType}${tagNote.trim() ? ` — ${tagNote.trim()}` : ""}`]);
@@ -427,7 +430,7 @@ function WizardInner({ mode, presetId, presetDriver, onReset, onSwitch }: Wizard
     }
     if (s === 4) {
       if (videoRule === "required" && !video) return "Record the walk-around video before continuing.";
-      if (!isIn && newMajor.length) return `${newMajor.join(", ")} answered "No, must be fixed first": the trailer cannot be checked out. Change the answer to "Yes, it's cosmetic", or cancel and use Fix damage.`;
+      if (!isIn && newMajor.length) return `${newMajor.join(", ")} answered "No, must be fixed first": the trailer cannot be checked out. Report the damage to stop checkout.`;
       if (!ck.complete) return `Still missing: ${ck.problems.join("; ")}.`;
       if (!agreed) return "The lessee must tick the agreement checkbox.";
     }
@@ -439,21 +442,49 @@ function WizardInner({ mode, presetId, presetDriver, onReset, onSwitch }: Wizard
     }
     return "";
   };
-  /** A tire below the legal minimum: create the MAJOR damage (the trailer becomes Damaged) and stop. */
-  const blockLegal = () => {
-    if (!trailer) return;
-    try {
-      const d = commitMovement(() => reportTireBelowLegal(trailer.id, illegalTires.map((t) => t.position).join(", "), { id: effDriverId, name: effDriverId ? driverName(effDriverId) : "\u2014" }));
-      setLegalIssue(d);
-      setTrailers(data.trailers());
-    } catch (e) { toast(e instanceof Error ? e.message : "Could not save tire damage.", "error"); }
-  };
-  const next = () => {
-    setAttemptStep(step);
-    if (step === 3 && illegalTires.length) {
-      blockLegal();
+  const mustStop = !isIn && ((step === 3 && illegalTires.length > 0) || (step === 4 && newMajor.length > 0));
+  const canStop = !isIn && step >= 3 && !saved && (mustStop || lowItems.length > 0 || newMajor.length > 0);
+  const inFlight = useRef(false);
+  const stopCheckout = async () => {
+    if (!canStop || !trailer || inFlight.current || stopped.length || processing) return;
+    if (ck.missingNotes.length) {
+      setStep(4);
+      setAttemptStep(4);
+      setError(`Add a note for ${ck.missingNotes.join(", ")} before reporting.`);
       return jumpToInvalid();
     }
+    inFlight.current = true;
+    setSaving(true);
+    setError("");
+    const id = newId("yard");
+    const persist = async () => {
+      if (video) await videoStore.put(id, video.blob);
+      try {
+        return reportBlockedCheckout({
+          id, trailerId: trailer.id, company_id: session.company_id, by: session.id, at: new Date().toISOString(),
+          location: effLocation, proposedDriverId: effDriverId, tires, brakes, checklist, photos, damageTags, video: video?.meta,
+        });
+      } catch (e) {
+        if (video) await videoStore.remove(id);
+        throw e;
+      }
+    };
+    try {
+      const result = navigator.locks ? await navigator.locks.request("trailerlog-movement", persist) : await persist();
+      setStopped(result);
+      toast(`${trailer.unit} marked Damaged. Checkout stopped.`);
+    } catch (e) {
+      const message = e instanceof Error ? e.message : "Could not save damage. Retry this inspection.";
+      setError(message);
+      toast(message, "error");
+    } finally {
+      inFlight.current = false;
+      setSaving(false);
+    }
+  };
+  const next = () => {
+    if (processing) return;
+    setAttemptStep(step);
     const problem = validate(step);
     if (problem) return jumpToInvalid();
     setError("");
@@ -477,9 +508,8 @@ function WizardInner({ mode, presetId, presetDriver, onReset, onSwitch }: Wizard
       ? computeCharges({ outDate: previous.date, inDate: new Date(when || nowMs()).toISOString(), rental: previous.rental, outTires: previous.tires, inTires: tires, outBrakes: previous.brakes, inBrakes: brakes, rounding: settings.rentRounding })
       : undefined;
 
-  const inFlight = useRef(false);
   const save = async () => {
-    if (saved || inFlight.current) return;
+    if (saved || stopped.length || processing || inFlight.current) return;
     setAttemptStep(5);
     const invalid = [1, 2, 3, 4, 5].find((n) => validate(n) || (n === 3 && highTires(tires).some((t) => !confirmedHigh.includes(highKey(t)))));
     const problem = invalid ? validate(invalid) || "Confirm unusually high tread readings." : "";
@@ -681,8 +711,18 @@ function WizardInner({ mode, presetId, presetDriver, onReset, onSwitch }: Wizard
   const daysOut = previous ? calDaysOut(previous.date, new Date(when || nowMs()).getTime()) : 0;
 
 
+  if (stopped.length) return (
+    <div className="mx-auto max-w-xl space-y-4 rounded-xl border bg-white p-5" data-testid="checkout-stopped">
+      <h1 className="text-xl font-bold">{trailer?.unit} · Checkout stopped</h1>
+      <p className="font-semibold text-danger-ink">Damaged · Unavailable for checkout</p>
+      <p className="text-sm">Yard findings saved for review. No driver assignment, rental or charge was created.</p>
+      {stopped.map(i => <button key={i.id} className="block text-left font-semibold text-link underline" onClick={() => router.push(`/damages/${i.id}`)}>{i.id} · {i.item}</button>)}
+      <button className={`${btn} bg-navy text-white`} onClick={onReset}>Start new checkout</button>
+    </div>
+  );
+
   return (
-    <div inert={saving} className="mx-auto max-w-[1400px] pb-24">
+    <div inert={saving} className={`mx-auto max-w-[1400px] ${canStop ? "pb-48 sm:pb-32" : "pb-24"}`}>
       <div data-testid="flow-strip" data-flow={isIn ? "check-in" : "check-out"} className={`mb-3 flex items-center justify-between gap-3 rounded-xl px-4 py-2 text-white shadow-sm ${isIn ? "bg-ok-solid" : "bg-info-solid"}`}>
         <div className="flex items-center gap-3">
           <span className="grid h-8 w-8 place-items-center rounded-full bg-white/20">{isIn ? <PackageCheck size={17} /> : <ClipboardCheck size={17} />}</span>
@@ -993,18 +1033,9 @@ function WizardInner({ mode, presetId, presetDriver, onReset, onSwitch }: Wizard
           <div className="grid gap-4 lg:grid-cols-[2fr_3fr] lg:items-start lg:gap-6">
             <div className="min-w-0">
             <h2 className="text-lg font-semibold">Tires & brakes</h2>
-            {(illegalTires.length > 0 || legalIssue) && (
-              <div role="alert" data-testid="legal-min-block" className="mt-3 rounded-lg border-2 border-danger bg-danger-soft p-3 text-sm text-danger-ink">
-                {illegalTires.length > 0 && (
-                  <p className="font-bold">{illegalTires.map((t) => `${t.position} tire at ${t.tread}/32`).join(", ")} — below the legal minimum of {TREAD.legalMin}/32. This trailer cannot be released: it must be fixed first.</p>
-                )}
-                {legalIssue && (
-                  <p className="mt-1">
-                    Damage “{LEGAL_MIN_ITEM}” (must be fixed first) was created automatically ({legalIssue.id}) and {trailer?.unit} is now {trailer?.status === "Damaged" ? "Damaged" : "blocked"}.{" "}
-                    <button type="button" onClick={() => router.push(`/damages/${legalIssue.id}`)} className="font-semibold underline">Open damage</button>
-                  </p>
-                )}
-                {!legalIssue && <p className="mt-1">Press Next to report it as a damage that must be fixed first and stop this check-out.</p>}
+            {illegalTires.length > 0 && (
+              <div role="alert" data-testid="legal-min-block" className="mt-3 rounded-lg border border-danger-line bg-danger-soft p-3 text-sm text-danger-ink">
+                <p className="font-bold">{illegalTires.map(t => `${t.position} tire at ${t.tread}/32`).join(", ")} — below the legal minimum of {TREAD.legalMin}/32. This trailer cannot be released.</p>
               </div>
             )}
             {lowItems.length > 0 && !illegalTires.length && (
@@ -1182,11 +1213,16 @@ function WizardInner({ mode, presetId, presetDriver, onReset, onSwitch }: Wizard
         )}
         {step === 4 && (
           <div>
-            <ChecklistPhotosStep showErrors={showErr} items={checklistItems} checklist={checklist} onChecklist={setChecklist} photos={photos} onPhotos={setPhotos} requiredAngles={requiredAngles} trailerType={trailer?.type} knownAtCheckout={previous?.knownIssues?.map((k) => k.item) ?? []} known={Object.fromEntries(knownOpen.map((i) => [i.item, i]))} defaultSeverity={(label) => itemSeverity(settings.checklist, label)} />
+            {!isIn && newMajor.length > 0 && (
+              <p role="alert" className="mb-3 rounded-lg border border-danger-line bg-danger-soft p-3 text-sm text-danger-ink">
+                <b>Checkout blocked · {newMajor.join(", ")}</b> Report the findings to mark this trailer Damaged. No custody or charges will transfer to the driver.
+              </p>
+            )}
+            <ChecklistPhotosStep onProcessing={mediaWork} showErrors={showErr} items={checklistItems} checklist={checklist} onChecklist={setChecklist} photos={photos} onPhotos={setPhotos} requiredAngles={requiredAngles} trailerType={trailer?.type} knownAtCheckout={previous?.knownIssues?.map((k) => k.item) ?? []} known={Object.fromEntries(knownOpen.map((i) => [i.item, i]))} defaultSeverity={(label) => itemSeverity(settings.checklist, label)} />
 
             <div className="mt-4">
               <InvalidGroup error={err("video")} className="rounded-lg">
-                <WalkAroundVideoSection rule={videoRule} unit={trailer?.unit ?? ""} maxSec={settings.maxVideoSec} recordedBy={session.name} draft={video} onChange={setVideo} />
+                <WalkAroundVideoSection onProcessing={mediaWork} rule={videoRule} unit={trailer?.unit ?? ""} maxSec={settings.maxVideoSec} recordedBy={session.name} draft={video} onChange={setVideo} />
               </InvalidGroup>
             </div>
 
@@ -1419,11 +1455,11 @@ function WizardInner({ mode, presetId, presetDriver, onReset, onSwitch }: Wizard
           </div>
         </div>
       )}
-      {(liveError || error) && <p role="alert" data-testid="form-error" className="mt-3 rounded-lg bg-danger-soft px-4 py-3 text-sm text-danger-ink">{liveError || error}</p>}
+      {(liveError || error) && <p role="alert" data-testid="form-error" className="mt-3 rounded-lg bg-danger-soft px-4 py-3 text-sm text-danger-ink">{error || liveError}</p>}
       <div className="fixed inset-x-0 bottom-0 z-30 border-t bg-white/95 px-4 py-2.5 backdrop-blur sm:px-6 lg:left-[248px] lg:px-8">
         <div className="mx-auto flex max-w-[1400px] flex-wrap items-center justify-between gap-2">
           {step > 1 && !saved ? (
-            <button onClick={() => { setError(""); setStep(step - 1); }} className={`${btn} border bg-white`}>
+            <button disabled={processing > 0} onClick={() => { setError(""); setStep(step - 1); }} className={`${btn} border bg-white`}>
               <ChevronLeft size={16} />
               Back
             </button>
@@ -1441,8 +1477,14 @@ function WizardInner({ mode, presetId, presetDriver, onReset, onSwitch }: Wizard
               {ck.issues} issue{ck.issues === 1 ? "" : "s"} · {ck.photosDone}/{ck.photosTotal} photos{videoRule !== "off" ? ` · video ${video ? "✓" : videoRule === "required" ? "needed" : "—"}` : ""}
             </span>
           )}
-          {step < 5 ? (
-            <button onClick={next} aria-disabled={(step === 3 && readingsDone < readingsTotal) || (step === 4 && blocked4) || undefined} className={`${btn} bg-navy text-white aria-disabled:opacity-60`}>
+          {canStop && (
+            <button type="button" data-testid="stop-checkout" disabled={saving || processing > 0} onClick={stopCheckout}
+              className={`${btn} bg-danger-solid text-white disabled:opacity-60`}>
+              {processing ? "Processing media…" : saving ? "Saving…" : "Report Damage & Stop Checkout"}
+            </button>
+          )}
+          {mustStop ? null : step < 5 ? (
+            <button onClick={next} disabled={processing > 0} aria-disabled={(step === 3 && readingsDone < readingsTotal) || (step === 4 && blocked4) || undefined} className={`${btn} bg-navy text-white aria-disabled:opacity-60`}>
               Next
               <ChevronRight size={16} />
             </button>
