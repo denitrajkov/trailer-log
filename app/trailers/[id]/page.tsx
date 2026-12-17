@@ -111,28 +111,28 @@ function TrailerDetailBody() {
     ...(lastMeasured?.brakes ?? []).filter((b) => b.photo).map((b) => ({ pos: b.position, src: b.photo as string, label: `Brake ${b.position} photo · ${b.lining}/8` })),
   ];
   const driver = data.drivers().find((d) => d.id === trailer.currentDriverId);
-  const timeline = [
-    ...handoffs.map((h) => {
+  type TimelineRow = { key: string; at: string; title: string; truck?: string; detail?: string; href: string; kind: "out" | "in" | "damage" | "returned" | "tire" };
+  const timeline: TimelineRow[] = [
+    ...handoffs.map((h): TimelineRow => {
       const r = h.rental ?? handoffs.find((x) => x.id === h.linkedId || x.linkedId === h.id)?.rental;
-      const truck = r?.driverTruck?.trim();
-      return { key: h.id, at: h.date, title: `${h.type} completed${truck ? ` · truck ${truck}` : ""}`, detail: r?.driverName ? `Driver: ${r.driverName}` : "", href: `/handoffs/${h.id}`, kind: "handoff" as const };
+      return { key: h.id, at: h.date, title: `${h.type} completed`, truck: r?.driverTruck?.trim() || undefined, detail: r?.driverName ? `Driver: ${r.driverName}` : "", href: `/handoffs/${h.id}`, kind: h.type === "Check-in" ? "in" : "out" };
     }),
-    ...issues.flatMap((i) => i.history.filter((e) => e.kind === "reported" || e.kind === "repaired" || e.kind === "closed").map((e) => ({ key: `${i.id}-${e.id}`, at: e.at, title: `${i.id} · ${i.item} ${e.kind === "reported" ? `${sevOf(i).toUpperCase()} damage reported` : e.kind === "repaired" ? "fixed" : "closed"}`, detail: e.text, href: `/damages/${i.id}`, kind: (e.kind === "reported" ? "damage" : "returned") as "damage" | "returned" }))),
-    ...(trailer.statusLog ?? []).map((e) => ({
+    ...issues.flatMap((i) => i.history.filter((e) => e.kind === "reported" || e.kind === "repaired" || e.kind === "closed").map((e): TimelineRow => ({ key: `${i.id}-${e.id}`, at: e.at, title: `${i.id} · ${i.item} ${e.kind === "reported" ? `${sevOf(i).toUpperCase()} damage reported` : e.kind === "repaired" ? "fixed" : "closed"}`, detail: e.text, href: `/damages/${i.id}`, kind: e.kind === "reported" ? "damage" : "returned" }))),
+    ...(trailer.statusLog ?? []).map((e): TimelineRow => ({
       key: e.id,
       at: e.at,
       title: e.text,
       detail: e.by,
       href: e.issueId ? `/damages/${e.issueId}` : "",
-      kind: e.kind === "damaged" ? ("damage" as const) : ("returned" as const),
+      kind: e.kind === "damaged" ? "damage" : "returned",
     })),
-    ...(trailer.tireEvents ?? []).map((e) => ({
+    ...(trailer.tireEvents ?? []).map((e): TimelineRow => ({
       key: e.id,
       at: e.at,
       title: `Tire replaced at position ${e.position}`,
       detail: `${specLabel(e.from)} (${e.from.tread}/32) → ${specLabel(e.to)} (${e.to.tread}/32) · ${e.source === "edit" ? "edited by" : "check-in by"} ${e.by}`,
       href: e.handoffId ? `/handoffs/${e.handoffId}` : "",
-      kind: "tire" as const,
+      kind: "tire",
     })),
   ].sort((a, b) => b.at.localeCompare(a.at));
   const gallery = [
@@ -426,18 +426,35 @@ function TrailerDetailBody() {
 
       <section id="timeline" className={cardCls("blue", "mt-6 scroll-mt-4")}>
         <Head title="Timeline" icon={Clock} tone="blue" />
-        <div className="mt-4 max-h-96 space-y-2 overflow-y-auto">
-          {timeline.map((e) => (
-            <button key={e.key} onClick={() => e.href && router.push(e.href)} className="flex w-full gap-3 rounded-lg p-2 text-left hover:bg-accent-soft">
-              {e.kind === "damage" ? <TriangleAlert size={16} className="mt-0.5 text-danger-ink0" /> : e.kind === "returned" ? <Wrench size={16} className={`mt-0.5 ${e.kind === "returned" ? "text-ok-ink" : "text-warn-ink"}`} /> : e.kind === "tire" ? <RefreshCw size={16} className="mt-0.5 text-rep-ink" /> : <Clock size={16} className="mt-0.5 text-muted" />}
-              <div>
-                <p className="text-sm font-medium">{e.title}</p>
-                {"detail" in e && e.detail && <p className={`text-xs ${e.kind === "tire" ? "text-rep-ink" : "text-secondary"}`}>{e.detail}</p>}
-                <p className="text-xs text-muted">{new Date(e.at).toLocaleString("en-US")}</p>
-              </div>
-            </button>
-          ))}
-          {!timeline.length && <p className="text-sm text-muted">No history yet</p>}
+        <div className="mt-4 max-h-96 overflow-auto rounded-lg border">
+          {timeline.length ? (
+            <table className="w-full text-left text-sm">
+              <thead className="sticky top-0 border-b bg-panel text-xs text-muted">
+                <tr>
+                  <th className="w-8 px-3 py-2"></th>
+                  <th className="px-3 py-2 whitespace-nowrap">Date / time</th>
+                  <th className="px-3 py-2">Event</th>
+                  <th className="px-3 py-2">Truck</th>
+                  <th className="px-3 py-2">Details</th>
+                </tr>
+              </thead>
+              <tbody>
+                {timeline.map((e) => (
+                  <tr key={e.key} onClick={() => e.href && router.push(e.href)} className={`border-b last:border-0 ${e.href ? "cursor-pointer hover:bg-accent-soft" : ""}`}>
+                    <td className="px-3 py-2 align-top">
+                      {e.kind === "damage" ? <TriangleAlert size={16} className="text-danger-ink0" /> : e.kind === "returned" ? <Wrench size={16} className="text-ok-ink" /> : e.kind === "tire" ? <RefreshCw size={16} className="text-rep-ink" /> : <Clock size={16} className={e.kind === "out" ? "text-link" : "text-info-ink"} />}
+                    </td>
+                    <td className="px-3 py-2 align-top text-xs whitespace-nowrap text-muted">{new Date(e.at).toLocaleString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" })}</td>
+                    <td className={`px-3 py-2 align-top font-medium ${e.kind === "out" ? "text-link" : e.kind === "in" ? "text-info-ink" : ""}`}>{e.title}</td>
+                    <td className="px-3 py-2 align-top whitespace-nowrap">{e.truck ?? <span className="text-muted">—</span>}</td>
+                    <td className={`px-3 py-2 align-top text-xs ${e.kind === "tire" ? "text-rep-ink" : "text-secondary"}`}>{e.detail || <span className="text-muted">—</span>}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : (
+            <p className="p-3 text-sm text-muted">No history yet</p>
+          )}
         </div>
       </section>
 
