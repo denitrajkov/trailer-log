@@ -289,7 +289,7 @@ export function ReportDocument({ d }: { d: ReportData }) {
   const entries = Object.entries(h.checklist ?? {});
   const equip = entries.filter(([k]) => isEquipment(settings, k));
   const rest = entries.filter(([k]) => !isEquipment(settings, k));
-  const toRows = (list: typeof entries): Row[] => list.map(([k, v]) => ({ cells: [k, resultCell(v)], bg: v.ok ? undefined : v.known ? C.amberSoft : C.redSoft }));
+  const toRows = (list: typeof entries): Row[] => list.map(([k, v]) => ({ cells: [v.condition ? [k, v.condition, v.issueId].filter(Boolean).join(" · ") : k, resultCell(v)], bg: v.ok ? undefined : v.known ? C.amberSoft : C.redSoft }));
   const issues = checklistIssues(h.checklist).length;
 
   const photoChunks: PhotoItem[][] = [];
@@ -354,7 +354,7 @@ export function ReportDocument({ d }: { d: ReportData }) {
         )}
 
         <View style={s.section}>
-          <SectionTitle mark="C" color={C.green} sub={issues ? `${issues} new damage${issues === 1 ? "" : "s"}` : "no new damages"}>
+          <SectionTitle mark="C" color={C.green} sub={issues ? `${issues} reported issue${issues === 1 ? "" : "s"}` : "no reported issues"}>
             Checklist
           </SectionTitle>
           {rest.length ? <Table wrap cols={[{ label: "Item", flex: 2 }, { label: "Result", flex: 3 }]} rows={toRows(rest)} /> : <Text style={{ color: C.label }}>No checklist recorded.</Text>}

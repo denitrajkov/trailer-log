@@ -61,6 +61,7 @@ export function ChecklistPhotosStep({
   onProcessing,
   requiredAngles,
   trailerType,
+  incidents = [],
   known = {},
   defaultSeverity = () => "Minor",
   knownAtCheckout = [],
@@ -77,6 +78,7 @@ export function ChecklistPhotosStep({
   requiredAngles: string[];
   trailerType?: string;
   /** Check-out: open issues of the trailer by checklist item (shown locked as "Issue – known (open)"). */
+  incidents?: Issue[];
   known?: Record<string, Issue>;
   /** default severity of an item when it is marked Issue (Settings) */
   defaultSeverity?: (label: string) => Severity;
@@ -108,7 +110,12 @@ export function ChecklistPhotosStep({
   };
 
   const choose = (item: ChecklistItem, o: ChecklistOption) =>
-    onChecklist({ ...checklist, [item.label]: { ok: !o.issue, value: o.label, note: checklist[item.label]?.note ?? "", severity: o.issue ? (checklist[item.label]?.severity ?? defaultSeverity(item.label)) : undefined } });
+    onChecklist({ ...checklist, [item.label]: { category: checklist[item.label]?.category, condition: o.issue ? checklist[item.label]?.condition ?? "New" : undefined, issueId: o.issue ? checklist[item.label]?.issueId : undefined, ok: !o.issue, value: o.label, note: checklist[item.label]?.note ?? "", severity: o.issue ? (checklist[item.label]?.severity ?? defaultSeverity(item.label)) : undefined } });
+  const addIncident = (category: string) => {
+    let n = 2;
+    while (items.some(i => i.label === category + " #" + n) || checklist[category + " #" + n]) n++;
+    onChecklist({ ...checklist, [category + " #" + n]: { category, ok: false, condition: "New", value: "Issue", severity: defaultSeverity(category), note: "" } });
+  };
   const setSeverity = (item: ChecklistItem, severity: Severity) => {
     const a = checklist[item.label];
     if (a) onChecklist({ ...checklist, [item.label]: { ...a, severity } });
@@ -245,7 +252,9 @@ export function ChecklistPhotosStep({
               {!isClosed &&
                 g.items.map((it) => {
                   const a = checklist[it.label];
-                  const kn = a?.known ? known[it.label] : undefined;
+                  const category = a?.category ?? it.label;
+                  const matches = incidents.filter(i => i.item === category);
+                  const kn = a?.known ? matches.find(i => i.id === a.issueId) ?? known[it.label] : undefined;
                   const issue = !!a && !a.ok && !a.known;
                   const own = photos.map((p, i) => ({ p, i })).filter(({ p }) => p.angle === `${ISSUE_PREFIX}${it.label}`);
                   return (
@@ -287,6 +296,7 @@ export function ChecklistPhotosStep({
                         )}
                       </div>
                       {showErrors && !a && <p id={`ans-${it.id}`} className={`${MSG} -mt-1 mb-2 text-right`}>Select an answer for {it.label}</p>}
+                      {(kn || issue) && <button type="button" className="mb-2 min-h-10 text-sm font-semibold text-link underline" onClick={() => addIncident(category)}>+ Separate damage · {category}</button>}
                       {kn && (
                         <div className="mb-2 rounded-lg border border-warn-line bg-warn-soft/60 p-2.5 text-sm">
                           <p className="font-medium text-warn-ink">{kn.note}</p>
@@ -303,7 +313,23 @@ export function ChecklistPhotosStep({
                       )}
                       {issue && (
                         <div className="mb-2 rounded-lg bg-danger-soft/70 p-2.5" data-testid={`issue-${it.label}`}>
-                          <div role="group" aria-label={`${it.label} can rent`} className="mb-2">
+                          {!!matches.length && <label className="mb-2 block text-sm font-semibold">
+                            Damage identification
+                            <select className="mt-1 block h-11 w-full min-w-0 rounded border bg-white px-2 text-sm" aria-label={it.label + " damage identification"}
+                              value={a.issueId ? a.condition + ":" + a.issueId : "New"}
+                              onChange={e => {
+                                const [kind, id] = e.target.value.split(":");
+                                const condition = kind as ChecklistAnswer["condition"];
+                                onChecklist({...checklist, [it.label]: {...a, condition, issueId:id, severity:condition === "Existing" ? matches.find(i => i.id === id)?.severity : a.severity}});
+                              }}>
+                              <option value="New">New · separate damage</option>
+                              {matches.map(i => <optgroup key={i.id} label={i.id + " · " + i.note}>
+                                <option value={"Existing:" + i.id}>Existing · {i.id} · {i.note}</option>
+                                <option value={"Worsened:" + i.id}>Worsened · {i.id} · {i.note}</option>
+                              </optgroup>)}
+                            </select>
+                          </label>}
+                          {a.condition !== "Existing" && <div role="group" aria-label={`${it.label} can rent`} className="mb-2">
                             <p className="text-xs font-semibold text-secondary">Can this trailer be rented out like this?</p>
                             <div className="mt-1.5 flex flex-wrap gap-2">
                               {(
@@ -327,7 +353,7 @@ export function ChecklistPhotosStep({
                                 );
                               })}
                             </div>
-                          </div>
+                          </div>}
                           <input
                             aria-label={`${it.label} note`}
                             placeholder="What is wrong? (required)"
@@ -338,7 +364,7 @@ export function ChecklistPhotosStep({
                             className="h-10 w-full rounded border bg-white px-2 text-sm"
                           />
                           {showErrors && !a.note.trim() && <p id={`note-${it.id}`} className={MSG}>Describe what is wrong</p>}
-                          {knownAtCheckout.includes(it.label) && <p className="mt-2 text-[11px] font-semibold text-info-ink">Already reported at check-out</p>}
+                          {knownAtCheckout.includes(category) && <p className="mt-2 text-[11px] font-semibold text-info-ink">Prior damage in this category at check-out. Compare the incident and photos.</p>}
                           <div className="mt-2 flex flex-wrap items-center gap-2">
                             <label className="flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border bg-white px-3 text-xs font-medium">
                               <Camera size={14} />

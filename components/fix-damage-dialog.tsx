@@ -51,10 +51,12 @@ function DamageCard({ issue, allowed, onDone }: { issue: Issue; allowed: boolean
   const [photos, setPhotos] = useState<string[]>([]);
   const [date, setDate] = useState(() => new Date(nowMs()).toISOString().slice(0, 10));
   const [cost, setCost] = useState("");
+  const [pending, setPending] = useState(0);
   const [error, setError] = useState("");
   const me = getSession().name;
 
   const addPhotos = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    setPending(n => n + 1);
     const files = Array.from(e.target.files ?? []);
     e.target.value = "";
     try {
@@ -62,6 +64,8 @@ function DamageCard({ issue, allowed, onDone }: { issue: Issue; allowed: boolean
       setPhotos((p) => [...p, ...done]);
     } catch {
       toast("Could not read that image", "error");
+    } finally {
+      setPending(n => n - 1);
     }
   };
   const submit = () => {
@@ -73,10 +77,12 @@ function DamageCard({ issue, allowed, onDone }: { issue: Issue; allowed: boolean
       if (c !== undefined && (!Number.isFinite(c) || c < 0)) return setError("The cost must be 0 or more.");
       const r = resolveIssue(issue, { kind: "repaired", note: note.trim(), photos, date, cost: c, repairedBy: me });
       if (r) onDone(r);
+      else setError("Save failed. Check device storage or reopen the incident if it changed.");
     } else {
       if (!note.trim()) return setError("Enter the reason (required).");
       const r = resolveIssue(issue, { kind: "closed", note: note.trim() });
       if (r) onDone(r);
+      else setError("Save failed. Check device storage or reopen the incident if it changed.");
     }
   };
   const open = (m: "fix" | "close") => {
@@ -131,7 +137,7 @@ function DamageCard({ issue, allowed, onDone }: { issue: Issue; allowed: boolean
                   ))}
                 </div>
               </div>
-              <div className="grid grid-cols-3 gap-3">
+              <div className="grid gap-3 sm:grid-cols-3">
                 <label className="block text-sm font-medium">
                   Fixed date
                   <input type="date" aria-label="Fixed date" value={date} onChange={(e) => setDate(e.target.value)} className="mt-1 h-10 w-full rounded-lg border px-2" />
@@ -149,8 +155,9 @@ function DamageCard({ issue, allowed, onDone }: { issue: Issue; allowed: boolean
           )}
           {error && <p role="alert" data-testid="fix-error" className="rounded-lg bg-danger-soft px-3 py-2 text-sm text-danger-ink">{error}</p>}
           <div className="flex justify-end gap-2">
-            <button onClick={() => setMode(null)} className="rounded-lg border px-3 py-2 text-sm">Cancel</button>
-            <button onClick={submit} className="rounded-lg bg-navy px-3 py-2 text-sm font-semibold text-white">{mode === "fix" ? "Mark as fixed" : "Close damage"}</button>
+            {pending > 0 && <span role="status">Processing photos…</span>}
+            <button disabled={!!pending} onClick={() => setMode(null)} className="rounded-lg border px-3 py-2 text-sm">Cancel</button>
+            <button disabled={!!pending} onClick={submit} className="rounded-lg bg-navy px-3 py-2 text-sm font-semibold text-white">{mode === "fix" ? "Mark as fixed" : "Close damage"}</button>
           </div>
         </div>
       )}

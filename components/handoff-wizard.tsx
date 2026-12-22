@@ -17,7 +17,7 @@ import { compressImage } from "@/lib/image";
 import { checklistIssues, findOpenStartInspection, nextHandoffId, replacementText, specLabel } from "@/lib/compare";
 import { computeCharges } from "@/lib/charges";
 import { downloadHandoffPdf, downloadInvoicePdf } from "@/lib/pdf";
-import { issueLine, KNOWN_LABEL, openMajor, openMinor, reportBlockedCheckout, syncIssuesFromHandoff, toKnown } from "@/lib/issues";
+import { issueLine, KNOWN_LABEL, mechanicalFindings, openIssues, openMajor, openMinor, reportBlockedCheckout, syncIssuesFromHandoff, toKnown } from "@/lib/issues";
 import { itemSeverity } from "@/lib/data/defaults";
 import { damageRows } from "@/lib/agreement";
 import { CanRentBadge, MinorBadge } from "./severity-pill";
@@ -313,24 +313,32 @@ function WizardInner({ mode, presetId, presetDriver, onReset, onSwitch }: Wizard
     };
   }, [scanning, selectTrailer, eligible, isIn]);
 
-  const uploadGauge = async (i: number, e: React.ChangeEvent<HTMLInputElement>) => {
+  const pendingProof = useRef(new Set<string>());
+  const uploadGauge = async (i: number, e: React.ChangeEvent<HTMLInputElement>, brake = false) => {
     const f = e.target.files?.[0];
     e.target.value = "";
-    if (!f) return;
+    const position = brake ? brakes[i].position : tires[i].position;
+    if (!f || pendingProof.current.has(position)) return;
+    pendingProof.current.add(position);
     try {
       mediaWork(1);
       const src = await compressImage(f, 480, 0.5);
-      setTires((ts) => ts.map((x, j) => (j === i ? { ...x, gauge: src } : x)));
+      if (brake) setBrakes(bs => bs.map(b => b.position === position ? { ...b, photo: src } : b));
+      else setTires(ts => ts.map(t => t.position === position ? { ...t, gauge: src } : t));
     } catch {
       toast("Could not read that image", "error");
-    } finally { mediaWork(-1); }
+    } finally { pendingProof.current.delete(position); mediaWork(-1); }
   };
   const addTag = () => {
     setDamageTags((t) => [...t, `${tagAngle}: ${tagType}${tagNote.trim() ? ` — ${tagNote.trim()}` : ""}`]);
     setTagNote("");
   };
 
-  const checklistItems = visibleChecklist(settings.checklist, trailer?.type);
+  const categories = visibleChecklist(settings.checklist, trailer?.type);
+  const checklistItems = categories.flatMap(item => [
+    item, ...Object.entries(checklist).filter(([,a]) => a.category === item.label)
+      .map(([label]) => ({ ...item, label, id: item.id + "-" + label.replace(/\W/g, "") }))
+  ]);
   const ck = checklistStatus(checklistItems, checklist, photos, requiredAngles);
   const blocked4 = !ck.complete || !agreed || (videoRule === "required" && !video);
   // damages found at this check-in (the office decides charges later, on the Damage page); one acknowledgement text for every signature
@@ -350,6 +358,8 @@ function WizardInner({ mode, presetId, presetDriver, onReset, onSwitch }: Wizard
     setEsign(false);
   }
   const issues = checklistIssues(checklist);
+  const returnReadings = isIn ? mechanicalFindings(tires, brakes, settings) : [];
+  const willHold = isIn && (newMajor.length > 0 || openMajor(data.issues(), trailerId).length > 0);
   const damageReported = damageTags.length > 0 || issues.length > 0;
   const outTire = (pos: string) => previous?.tires?.find((t) => t.position === pos)?.tread;
   /** the tire that left the yard at this position (the check-out reading, else the trailer record) */
@@ -389,12 +399,16 @@ function WizardInner({ mode, presetId, presetDriver, onReset, onSwitch }: Wizard
   /** The most recent reading of this trailer (any Check-out / Check-in), else the value on the trailer record. */
   const lastHandoff = trailer ? data.handoffs().find((h) => h.trailerId === trailer.id && h.tires?.length) : undefined;
   const lastTire = (pos: string) => {
+    const latestTire = trailer?.tires.find(x => x.position === pos);
+    if (!isIn && latestTire && latestTire.tread >= 0) return { value: latestTire.tread };
     const r = lastHandoff?.tires?.find((t) => t.position === pos);
     if (r) return { value: r.tread, at: lastHandoff!.date };
     const t = trailer?.tires.find((x) => x.position === pos);
     return t ? { value: t.tread } : undefined;
   };
   const lastBrake = (pos: string) => {
+    const latestBrake = trailer?.brakes?.find(x => x.position === pos);
+    if (!isIn && latestBrake && latestBrake.lining >= 0) return { value: latestBrake.lining };
     const r = lastHandoff?.brakes?.find((b) => b.position === pos);
     if (r) return { value: r.lining, at: lastHandoff!.date };
     const b = trailer?.brakes?.find((x) => x.position === pos);
@@ -448,7 +462,7 @@ function WizardInner({ mode, presetId, presetDriver, onReset, onSwitch }: Wizard
       if (needsAsk(t)) E[`ask:${t.position}`] = "Answer: was this tire replaced?";
     }
     for (const b of brakes) {
-      if (b.lining < 0) E[`brake:${b.position}`] = "Select the lining";
+      if (!Number.isFinite(b.lining) || b.lining > 8 || b.lining < 0) E[`brake:${b.position}`] = "Select the lining";
       else if (brakeNeedsAsk(b)) E[`bask:${b.position}`] = "Answer: was this brake replaced?";
     }
   }
@@ -488,6 +502,8 @@ function WizardInner({ mode, presetId, presetDriver, onReset, onSwitch }: Wizard
     if (s === 3) {
       if (illegalTires.length) return `${illegalTires.map((t) => `${t.position} tire at ${t.tread}/32`).join(", ")}: below the legal minimum of ${TREAD.legalMin}/32. The trailer cannot be released until it is fixed.`;
       if (readingsDone < readingsTotal) return `Enter every reading: ${tires.filter((t) => t.tread < 0).length} tire(s) and ${brakes.filter((b) => b.lining < 0).length} brake(s) still empty.`;
+      const badBrake = brakes.find(b => !Number.isFinite(b.lining) || b.lining > 8 || b.lining < 0);
+      if (badBrake) return `Brake lining at ${badBrake.position} must be between 0 and 8/8.`;
       const bad = tires.find((t) => treadProblem(t.tread) === "range");
       if (bad) return `Tread at ${bad.position} must be between 0 and ${TREAD.max}/32.`;
       const blank = tires.find((t) => t.replaced && (!t.brand.trim() || !t.size.trim()));
@@ -609,9 +625,9 @@ function WizardInner({ mode, presetId, presetDriver, onReset, onSwitch }: Wizard
           return { ...t, replaced: true, replacedFrom: t.replacedFrom ?? (b ? { brand: b.brand, size: b.size, tread: b.tread } : undefined) };
         });
         const finalBrakes: BrakeReading[] = brakes.map((b) => ({ ...b, replaced: isIn && b.replaced ? true : undefined }));
-        const tireChanges = finalTires.map((t, i) => {
+        const tireChanges = finalTires.map((t) => {
           if (t.replaced && t.replacedFrom) return `${t.position}: ${replacementText(t.replacedFrom, t)}`;
-          const old = outTire(t.position) ?? trailer.tires[i]?.tread ?? t.tread;
+          const old = outTire(t.position) ?? trailer.tires.find(x => x.position === t.position)?.tread ?? t.tread;
           const d = t.tread - old;
           return `${t.position}: ${old}/32 → ${t.tread}/32 (${d >= 0 ? "+" : ""}${d}/32)`;
         });
@@ -657,7 +673,7 @@ function WizardInner({ mode, presetId, presetDriver, onReset, onSwitch }: Wizard
           staffSignature: staffSig,
           createdBy: session.name,
           esign: esign ? { token: newId("tok"), requestedAt: new Date().toISOString(), requestedBy: session.name } : undefined,
-          comparison: isIn ? { tireChanges, newDamage: [...damageTags, ...issues.map((i) => i.item)] } : undefined,
+          comparison: isIn ? { tireChanges, newDamage: [...damageTags, ...issues.filter(i => i.condition === "New").map(i => i.item)] } : undefined,
           charges: chargesPreview,
         };
         const { newIssues, finalStatus } = commitMovement(() => {
@@ -708,7 +724,7 @@ function WizardInner({ mode, presetId, presetDriver, onReset, onSwitch }: Wizard
                     currentDriverId: isIn ? undefined : effDriverId,
                     tires: finalTires.map((x) => ({ ...x, gauge: undefined, replaced: undefined, replacedFrom: undefined, history: x.replaced ? [x.tread] : [...x.history, x.tread].slice(-12) })),
                     tireEvents: [...(t.tireEvents ?? []), ...swaps],
-                    brakes: brakes.map((b) => ({ ...b, replaced: undefined })),
+                    brakes: brakes.map((b) => ({ ...b, photo: undefined, replaced: undefined })),
                   }
                 : t,
             ),
@@ -1123,13 +1139,17 @@ function WizardInner({ mode, presetId, presetDriver, onReset, onSwitch }: Wizard
             <div className="mb-4 grid grid-cols-4 gap-2 md:grid-cols-6 2xl:grid-cols-12">
               {positions.map(p => <button key={p.id} title={`Edit ${p.type} ${p.id}`} aria-pressed={active?.id === p.id}
                 onClick={() => { setFocusPosition(p.id); setOverview(false); }}
-                className={`rounded-lg border py-2 text-sm font-bold ${active?.id === p.id ? "border-navy bg-navy text-white" : p.value >= 0 ? "border-ok-line bg-ok-soft text-ok-ink" : "bg-panel"}`}>
+                className={`rounded-lg border py-2 text-sm font-bold ${active?.id === p.id ? "border-navy bg-navy text-white" : p.value >= 0 && (p.type === "Brake" ? brakeLevel(p.value, settings) === "low" : p.value < TREAD.legalMin || treadLevel(p.value, settings) === "low") ? "border-danger-line bg-danger-soft text-danger-ink" : p.value >= 0 ? "border-ok-line bg-ok-soft text-ok-ink" : "bg-panel"}`}>
                 {p.id}<span className="block text-xs font-normal">{p.value < 0 ? p.type : p.value + (p.type === "Brake" ? "/8" : "/32")}</span>
               </button>)}
             </div>
             <div className={overview ? "grid gap-5" : "reading-layout grid items-start gap-5 lg:grid-cols-[minmax(260px,2fr)_minmax(340px,3fr)]"}>
             <div className="min-w-0">
             <p className="mb-2 font-semibold text-navy" aria-live="polite">{overview ? "Inspection overview" : `Measuring ${active?.type.toLowerCase()} ${active?.id}`}</p>
+            {returnReadings.length > 0 && <div role="alert" className="my-3 rounded-lg border border-danger-line bg-danger-soft p-3 text-sm text-danger-ink">
+              <b>Review low readings before return</b>
+              {returnReadings.map(r => <p key={r.item}>{r.note}</p>)}
+            </div>}
             {illegalTires.length > 0 && (
               <div role="alert" data-testid="legal-min-block" className="mt-3 rounded-lg border border-danger-line bg-danger-soft p-3 text-sm text-danger-ink">
                 <p className="font-bold">{illegalTires.map(t => `${t.position} tire at ${t.tread}/32`).join(", ")} — below the legal minimum of {TREAD.legalMin}/32. This trailer cannot be released.</p>
@@ -1197,6 +1217,15 @@ function WizardInner({ mode, presetId, presetDriver, onReset, onSwitch }: Wizard
                         </button>
                       );
                     })}
+                  </div>
+                  <div className="mt-2 flex items-center gap-2 text-xs">
+                    {b.photo ? <>
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={b.photo} alt={b.position + " brake lining"} className="h-12 w-16 rounded object-cover" />
+                      <button className="text-danger-ink underline" onClick={() => setBrakes(bs => bs.map(x => x.position === b.position ? {...x, photo:undefined} : x))}>Remove photo</button>
+                    </> : <label className="cursor-pointer rounded border px-3 py-2 font-semibold">Add brake photo
+                      <input type="file" accept="image/*" capture="environment" aria-label={b.position + " brake photo"} onChange={e => uploadGauge(i,e,true)} className="sr-only" />
+                    </label>}
                   </div>
                   {err(`brake:${b.position}`) && <p id={`brake-${b.position}-msg`} className={MSG}>{err(`brake:${b.position}`)}</p>}
                 </div>
@@ -1317,7 +1346,7 @@ function WizardInner({ mode, presetId, presetDriver, onReset, onSwitch }: Wizard
                 <b>Checkout blocked · {newMajor.join(", ")}</b> Report the findings to mark this trailer Damaged. No custody or charges will transfer to the driver.
               </p>
             )}
-            <ChecklistPhotosStep onProcessing={mediaWork} showErrors={showErr} items={checklistItems} checklist={checklist} onChecklist={setChecklist} photos={photos} onPhotos={setPhotos} requiredAngles={requiredAngles} trailerType={trailer?.type} knownAtCheckout={previous?.knownIssues?.map((k) => k.item) ?? []} known={Object.fromEntries(knownOpen.map((i) => [i.item, i]))} defaultSeverity={(label) => itemSeverity(settings.checklist, label)} />
+            <ChecklistPhotosStep incidents={trailerId ? openIssues(data.issues(),trailerId) : []} onProcessing={mediaWork} showErrors={showErr} items={checklistItems} checklist={checklist} onChecklist={setChecklist} photos={photos} onPhotos={setPhotos} requiredAngles={requiredAngles} trailerType={trailer?.type} knownAtCheckout={previous?.knownIssues?.map((k) => k.item) ?? []} known={Object.fromEntries(knownOpen.map((i) => [i.item, i]))} defaultSeverity={(label) => itemSeverity(settings.checklist, label)} />
 
             <div className="mt-4">
               <InvalidGroup error={err("video")} className="rounded-lg">
@@ -1423,9 +1452,10 @@ function WizardInner({ mode, presetId, presetDriver, onReset, onSwitch }: Wizard
               </div>
               <div className="rounded-lg bg-panel p-4 text-sm">
                 <p className="text-xs text-muted">Handoff</p>
-                <p className="mt-1 font-semibold">{mode} → {isIn ? "In Yard (Closed)" : "Checked Out (Open)"}</p>
+                <p className="mt-1 font-semibold">{mode} → {isIn ? (willHold ? "Damaged (Closed)" : "In Yard (Closed)") : "Checked Out (Open)"}</p>
                 <p className="mt-3 text-xs text-muted">Photos · video · damage tags · checklist issues</p>
                 <p className="mt-1 font-semibold">{photos.length} · {video ? 1 : 0} · {damageTags.length} · {issues.length}</p>
+                {returnReadings.map(r => <p key={r.item} className="mt-1 text-sm font-semibold text-danger-ink">Low · {r.note}</p>)}
                 <p className="mt-3 text-xs text-muted">Damage</p>
                 <p className={`mt-1 font-semibold ${damageReported ? "text-danger-ink" : "text-ok-ink"}`}>{damageReported ? "Damage Reported" : "No Damage"}</p>
               </div>

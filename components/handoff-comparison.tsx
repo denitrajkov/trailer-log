@@ -32,7 +32,7 @@ export function HandoffComparison({ current, previous }: { current: Side; previo
   const after = groupPhotos(current.photos);
   const angles = Array.from(new Set([...Object.keys(before), ...Object.keys(after)]));
   const issues = checklistIssues(current.checklist);
-  const oldIssues = new Set(checklistIssues(previous.checklist).map((i) => i.item));
+
   return (
     <div className="mt-3 space-y-4">
       <p className="text-sm text-muted">
@@ -172,8 +172,8 @@ export function HandoffComparison({ current, previous }: { current: Side; previo
           {issues.length ? (
             issues.map((i) => (
               <p key={i.item} className="text-sm">
-                <span className={oldIssues.has(i.item) ? "text-warn-ink" : "font-semibold text-danger-ink"}>
-                  {oldIssues.has(i.item) ? "Existing" : "New"}
+                <span className={i.condition === "Existing" ? "text-warn-ink" : "font-semibold text-danger-ink"}>
+                  {current.checklist?.[i.item]?.condition ?? (current.id && previous.checklist?.[i.item]?.ok === false ? "Prior report · match unverified" : "New")} {i.issueId}
                 </span>{" "}
                 · {i.item}
                 {i.note ? ` — ${i.note}` : ""}

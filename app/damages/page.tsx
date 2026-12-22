@@ -43,7 +43,7 @@ function DamagesBody({ initialStage, initialCanRent }: { initialStage: StageFilt
   const countOf = (s: Stage) => issues.filter((i) => stageOf(i) === s).length;
   const newCount = countOf("New");
   const list = issues
-    .filter((i) => (stage === "All" || stageOf(i) === stage) && (canRent === "All" || (canRent === "No") === (sevOf(i) === "Major")) && `${unit(i.trailerId)} ${i.item} ${i.note} ${i.id} ${i.driverName}`.toLowerCase().includes(q.toLowerCase()))
+    .filter((i) => (stage === "All" || stageOf(i) === stage) && (canRent === "All" || (i.status === "Open" && (canRent === "No") === (sevOf(i) === "Major"))) && `${unit(i.trailerId)} ${i.item} ${i.note} ${i.id} ${i.driverName}`.toLowerCase().includes(q.toLowerCase()))
     .sort((a, b) => ["New", "Decided", "Fixed", "Closed"].indexOf(stageOf(a)) - ["New", "Decided", "Fixed", "Closed"].indexOf(stageOf(b)) || a.reportedAt.localeCompare(b.reportedAt));
 
   return (
@@ -102,8 +102,8 @@ function DamagesBody({ initialStage, initialCanRent }: { initialStage: StageFilt
                 return (
                   <tr key={i.id} data-testid="issue-row" data-stage={st} onClick={() => router.push(`/damages/${i.id}`)} className="cursor-pointer border-b last:border-0 hover:bg-accent-soft">
                     <td data-field="Unit" className="px-4 py-3 font-semibold"><button type="button">{unit(i.trailerId)}</button></td>
-                    <td data-field="Item" className="font-medium">{i.item}</td>
-                    <td data-field="Can rent"><CanRentBadge severity={sevOf(i)} /></td>
+                    <td data-field="Item" className="font-medium">{i.item}<span className="block text-xs text-muted">{i.id}{i.relatedIssueId ? " · Worsened from " + i.relatedIssueId : ""}</span></td>
+                    <td data-field="Can rent">{open ? <CanRentBadge severity={sevOf(i)} /> : "Resolved"}</td>
                     <td data-field="Note" className="max-w-[240px] pr-3 text-secondary">{i.note}</td>
                     <td data-field="Photo">
                       {i.photos[0] ? (

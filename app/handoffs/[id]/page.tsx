@@ -323,7 +323,7 @@ function HandoffDetailPageBody() {
           <section className={card}>
             <div className="flex items-center justify-between">
               <SectionTitle icon={ClipboardCheck} tone="navy">Checklist</SectionTitle>
-              <span className={`text-xs font-semibold ${issues ? "text-danger-ink" : "text-ok-ink"}`}>{handoff.type === "Check-out" && handoff.knownIssues?.length ? `${handoff.knownIssues.length} known · ` : ""}{issues} new issue{issues === 1 ? "" : "s"}</span>
+              <span className={`text-xs font-semibold ${issues ? "text-danger-ink" : "text-ok-ink"}`}>{handoff.type === "Check-out" && handoff.knownIssues?.length ? `${handoff.knownIssues.length} known · ` : ""}{issues} reported issue{issues === 1 ? "" : "s"}</span>
             </div>
             <div className="mt-3 overflow-hidden rounded-lg border">
               {Object.entries(handoff.checklist || {}).map(([item, v]) => (
@@ -331,7 +331,7 @@ function HandoffDetailPageBody() {
                   <span className="font-medium">{item}</span>
                   <span className={`flex items-center gap-1 text-sm font-semibold ${v.ok ? "text-ok-ink" : v.known ? "text-warn-ink" : "text-danger-ink"}`}>
                     {v.ok ? <CheckCircle2 size={14} /> : <TriangleAlert size={14} />}
-                    {v.value ?? (v.ok ? "OK" : "Issue")}
+                    {v.condition && <span>{v.condition} {v.issueId} · </span>}{v.value ?? (v.ok ? "OK" : "Issue")}
                   </span>
                   <span className="text-sm text-muted">{v.note || "No note"}</span>
                 </div>

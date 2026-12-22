@@ -47,6 +47,7 @@ function IssueBody() {
   const [photos, setPhotos] = useState<string[]>([]);
   const [date, setDate] = useState("");
   const [cost, setCost] = useState("");
+  const [uploading, setUploading] = useState(0);
   const [repairedBy, setRepairedBy] = useState("");
   const [error, setError] = useState("");
   const allowed = canReview(getSession().role);
@@ -72,7 +73,9 @@ function IssueBody() {
       : handoffs.find((h) => h.trailerId === origin.trailerId && h.date < origin.date)
     : undefined;
   const beforeAnswer = previous?.checklist?.[issue.item];
-  const afterAnswer = origin?.checklist?.[issue.item];
+  const afterAnswer = origin?.checklist?.[issue.checklistKey ?? issue.item];
+  const related = data.issues().filter(i => i.trailerId === issue.trailerId && (i.id === issue.relatedIssueId || i.relatedIssueId === issue.id));
+  const remaining = data.issues().filter(i => i.trailerId === issue.trailerId && i.id !== issue.id && i.status === "Open" && sevOf(i) === "Major");
   const history = [...issue.history].sort((a, b) => a.at.localeCompare(b.at));
 
   const open = (kind: "repair" | "close" | "decide") => {
@@ -90,6 +93,7 @@ function IssueBody() {
     setDialog(kind);
   };
   const addPhotos = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    setUploading(n => n + 1);
     const files = Array.from(e.target.files ?? []);
     e.target.value = "";
     try {
@@ -97,6 +101,8 @@ function IssueBody() {
       setPhotos((p) => [...p, ...done]);
     } catch {
       toast("Could not read that image", "error");
+    } finally {
+      setUploading(n => n - 1);
     }
   };
   const submit = () => {
@@ -135,7 +141,7 @@ function IssueBody() {
       if (!note.trim()) return setError("Enter the reason (required).");
       res = resolveIssue(issue, { kind: "closed", note: note.trim() });
     }
-    if (!res) return;
+    if (!res) return setError("Could not save. Check storage and retry. If the incident changed, reopen it before continuing.");
     setIssue(res.issue);
     setDialog(null);
     toast(res.returned ? `${trailer?.unit} is back in the yard: damage fixed` : dialog === "repair" ? "Damage marked as fixed" : "Damage closed");
@@ -183,6 +189,13 @@ function IssueBody() {
           <section className={card}>
             <SectionTitle icon={TriangleAlert} tone="danger">Description</SectionTitle>
             <p className="mt-3 text-sm">{issue.note}</p>
+            {related.map(i => <button key={i.id} className="mt-2 block text-left text-sm text-link underline" onClick={() => router.push("/damages/" + i.id)}>
+              {i.id === issue.relatedIssueId ? "Original incident" : "Worsening reported"} · {i.id} · {i.note}
+            </button>)}
+            {remaining.length > 0 && <div className="mt-3 rounded-lg bg-warn-soft p-3 text-sm text-warn-ink">
+              Other open safety holds
+              {remaining.map(i => <button key={i.id} className="block py-1 text-left underline" onClick={() => router.push("/damages/" + i.id)}>{i.id} · {i.item}</button>)}
+            </div>}
             {allowed && issue.status === "Open" && (
               <label className="mt-3 flex items-center gap-2 text-sm font-medium">
                 Can rent
@@ -191,6 +204,7 @@ function IssueBody() {
                   value={sevOf(issue)}
                   onChange={(e) => {
                     const r = changeSeverity(issue, e.target.value as "Major" | "Minor");
+                    if (!r) return toast("Update failed. Check storage or reopen the incident.", "error");
                     if (r) {
                       setIssue(r.issue);
                       toast(r.status === "damaged" ? `${trailer?.unit} is now Damaged` : r.status === "returned" ? `${trailer?.unit} is back in the yard` : "Severity changed");
@@ -209,7 +223,7 @@ function IssueBody() {
                   ["Reported by", issue.reportedBy],
                   ["Reported at", fmtDateTime(issue.reportedAt)],
                   ["Driver at the time", yard ? "No custody transfer" : issue.driverName],
-                  ["Can rent", sevOf(issue) === "Major" ? "No" : "Yes"],
+                  ["Can rent", issue.status !== "Open" ? "Resolved" : sevOf(issue) === "Major" ? "No" : "Yes"],
                   ["Days open", issue.status === "Open" ? String(daysOpen(issue, now)) : "—"],
                   ["Charge decision", issue.responsibility ? `${payerLabel(issue.responsibility)}${issue.responsibility.reason ? ` — ${issue.responsibility.reason}` : ""}` : "Not decided yet"],
                   ["Found at", yard ? "Yard · checkout stopped" : origin ? `${issue.handoffType} ${issue.handoffId}` : issue.handoffId],
@@ -306,11 +320,8 @@ function IssueBody() {
                     <p className="font-medium">{e.text}</p>
                     <p className="text-xs text-muted">{fmtDateTime(e.at)} · {e.by}</p>
                     {!!e.photos?.length && (
-                      <div className="mt-1 flex gap-1">
-                        {e.photos.slice(0, 3).map((p, n) => (
-                          // eslint-disable-next-line @next/next/no-img-element
-                          <img key={n} src={p} alt="Repair photo" className="h-10 w-14 rounded object-cover" />
-                        ))}
+                      <div className="mt-1 grid grid-cols-3 gap-1">
+                        {e.photos.map((p,n) => thumb(p, e.kind === "repaired" ? "Repair photo " + (n+1) : "Inspection photo " + (n+1)))}
                       </div>
                     )}
                     {e.handoffId && <button onClick={() => router.push(`/handoffs/${e.handoffId}`)} className="text-xs text-link underline">{e.handoffId}</button>}
@@ -418,8 +429,9 @@ function IssueBody() {
             )}
             {error && <p role="alert" className="mt-3 rounded-lg bg-danger-soft px-3 py-2 text-sm text-danger-ink">{error}</p>}
             <div className="mt-5 flex justify-end gap-3">
-              <button onClick={() => setDialog(null)} className="rounded-lg border px-4 py-2 text-sm">Cancel</button>
-              <button onClick={submit} className="rounded-lg bg-navy px-4 py-2 text-sm font-semibold text-white">{dialog === "repair" ? "Fix" : dialog === "decide" ? "Save decision" : "Close damage"}</button>
+              <button disabled={!!uploading} onClick={() => setDialog(null)} className="rounded-lg border px-4 py-2 text-sm">Cancel</button>
+              {uploading > 0 && <span role="status">Processing photos…</span>}
+              <button disabled={!!uploading} onClick={submit} className="rounded-lg bg-navy px-4 py-2 text-sm font-semibold text-white">{dialog === "repair" ? "Fix" : dialog === "decide" ? "Save decision" : "Close damage"}</button>
             </div>
           </div>
         </div>

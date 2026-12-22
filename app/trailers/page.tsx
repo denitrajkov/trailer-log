@@ -76,10 +76,11 @@ function TrailersList({ initialStatus, initialLow, initialCompliance }: { initia
   const rows = filtered.slice((current - 1) * PAGE_SIZE, current * PAGE_SIZE);
 
   const save = (t: Trailer) => {
-    const exists = trailers.some((x) => x.id === t.id);
-    const before = trailers.find((x) => x.id === t.id);
+    const current = data.trailers();
+    const exists = current.some((x) => x.id === t.id);
+    const before = current.find((x) => x.id === t.id);
     t = withEditReplacements(before, t, getSession().name);
-    const next = exists ? trailers.map((x) => (x.id === t.id ? t : x)) : [t, ...trailers];
+    const next = exists ? current.map((x) => (x.id === t.id ? t : x)) : [t, ...current];
     if (!write("trailers", next)) return;
     setTrailers(next);
     setForm(false);

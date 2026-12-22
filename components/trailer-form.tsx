@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Field, InvalidSummary, MSG, useAttempt } from "@/components/field";
 import { X } from "lucide-react";
 import type { Trailer } from "@/lib/data/types";
+import { openMajor } from "@/lib/issues";
 import { getSession } from "@/lib/data/session";
 import { newId } from "@/lib/data/ids";
 import { compressImage } from "@/lib/image";
@@ -80,7 +81,15 @@ export function TrailerForm({
     if (highTires(v.tires).some((t) => !confirmedHigh.includes(highKey(t)))) return setAskHigh(true);
     finish();
   };
-  const finish = () => onSave(v.id ? v : { ...v, id: newId("tr"), company_id: getSession().company_id });
+  const finish = () => {
+    if (trailer && JSON.stringify(data.trailers().find(t => t.id === trailer.id)) !== JSON.stringify(trailer)) {
+      return toast("Trailer changed. Reopen the record before editing.", "error");
+    }
+    if (v.id && openMajor(data.issues(),v.id).length && v.status !== "Damaged" && v.status !== trailer?.status) {
+      return toast("Resolve the open safety holds in Damages first.", "error");
+    }
+    onSave(v.id ? v : { ...v, id: newId("tr"), company_id: getSession().company_id });
+  };
   const upload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files ?? []);
     e.target.value = "";
@@ -166,6 +175,7 @@ export function TrailerForm({
           <label className="text-sm font-medium">
             Status
             <select
+              disabled={trailer?.status === "Damaged" && !!openMajor(data.issues(),trailer.id).length}
               value={v.status}
               onChange={(e) => update("status", e.target.value)}
               className="mt-1 h-10 w-full rounded-lg border px-3"

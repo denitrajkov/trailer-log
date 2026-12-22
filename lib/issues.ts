@@ -65,17 +65,66 @@ export function syncTrailerStatus(trailerId: string, issue?: Issue): "damaged" |
     if (setTrailerStatus(trailerId, "Damaged", { kind: "damaged", text: `Damaged — must be fixed first: ${first.item}`, issueId: first.id })) audit("Trailer marked Damaged", `${t.unit} · must be fixed first: ${first.item}`, `/trailers/${trailerId}`);
     return "damaged";
   }
-  if (!majors.length && t.status === "Damaged") {
+  if (!majors.length && t.status === "Damaged" && !t.currentDriverId && !data.handoffs().some(h => h.trailerId === trailerId && h.type === "Check-out" && h.state === "Open")) {
     if (setTrailerStatus(trailerId, "In Yard", { kind: "returned", text: FIXED_RETURN, issueId: issue?.id })) audit("Returned to yard", `${t.unit} · ${FIXED_RETURN}`, `/trailers/${trailerId}`);
     return "returned";
   }
   return null;
 }
 
+type Finding = Pick<Issue, "item" | "note" | "photos" | "severity" | "checklistKey" | "relatedIssueId" | "mechanical">;
+
+export function mechanicalFindings(tires: YardInspection["tires"], brakes: YardInspection["brakes"], settings = getSettings()) {
+  const findings: Finding[] = [];
+  for (const t of tires) {
+    if (t.tread < 0 || (t.tread >= TREAD.legalMin && treadLevel(t.tread, settings) !== "low")) continue;
+    const item = t.tread < TREAD.legalMin ? "Tire below legal minimum" : "Low tire tread";
+    findings.push({ item: item + " · " + t.position, note: t.position + " tire at " + t.tread + "/32", photos: t.gauge ? [t.gauge] : [], severity: "Major",
+      mechanical: { kind: "Tire", position: t.position, reading: t.tread } });
+  }
+  for (const b of brakes) {
+    if (b.lining < 0 || brakeLevel(b.lining, settings) !== "low") continue;
+    findings.push({ item: "Low brake lining · " + b.position, note: b.position + " brake at " + b.lining + "/8", photos: b.photo ? [b.photo] : [], severity: "Major",
+      mechanical: { kind: "Brake", position: b.position, reading: b.lining } });
+  }
+  return findings;
+}
+
+function collectDamage(source: Handoff | YardInspection, images: Record<string,string[]>, all: Issue[]) {
+  const findings: Finding[] = [];
+  const yard = !("type" in source);
+  const released = new Set(yard ? [] : source.knownIssues?.map(i => i.id));
+  for (const [key, a] of Object.entries(source.checklist ?? {})) {
+    if (a.ok) continue;
+    if (a.known) {
+      if (!yard && a.issueId) released.add(a.issueId);
+      continue;
+    }
+    const item = a.category ?? key;
+    if (!a.note.trim()) throw new Error("Add a damage note for " + key + " before reporting.");
+    const photos = images["Issue: " + key] ?? [];
+    if (a.condition === "Existing" || a.condition === "Worsened") {
+      const prior = all.find(i => i.id === a.issueId && i.item === item && i.trailerId === source.trailerId && i.status === "Open");
+      if (!prior) throw new Error("The linked damage changed. Review " + key + " before saving.");
+      if (a.condition === "Existing" || !yard) {
+        if (a.condition === "Worsened" && a.severity === "Major") prior.severity = "Major";
+        prior.history.push(ev("seen-again", a.condition + " · " + source.id + " · " + a.note, { photos, handoffId:yard ? undefined : source.id }));
+        continue;
+      }
+    }
+    findings.push({ item, checklistKey: key, note: a.note, photos, severity: a.severity ?? "Minor", relatedIssueId: a.condition === "Worsened" ? a.issueId : undefined });
+  }
+  for (const tag of source.damageTags ?? []) {
+    const angle = Object.keys(images).find(name => tag.startsWith(name + ": "));
+    findings.push({ item: "Damage tag", note: tag, photos: angle ? images[angle] : [], severity: "Minor" });
+  }
+  return { findings, released };
+}
+
 /** One issue per finding, one shared evidence snapshot, no custody or billing changes. */
 export function reportBlockedCheckout(inspection: YardInspection) {
   return commitMovement(() => {
-    const { trailerId, tires, brakes, photos, checklist, damageTags } = inspection;
+    const { trailerId, tires, brakes, photos } = inspection;
     const user = getSession();
     const trailer = data.trailers().find(t => t.id === trailerId);
     if (user.id !== inspection.by || user.company_id !== inspection.company_id ||
@@ -83,29 +132,12 @@ export function reportBlockedCheckout(inspection: YardInspection) {
         data.handoffs().some(h => h.trailerId === trailerId && h.type === "Check-out" && h.state === "Open"))
       throw new Error("Trailer or session changed. Check the current assignment before retrying.");
 
-    const settings = getSettings();
-    const findings: Pick<Issue, "item" | "note" | "photos" | "severity">[] = [];
-    const images = (angle: string) => photos.filter(p => p.angle === angle).map(p => p.src);
-    for (const [item, answer] of Object.entries(checklist)) {
-      if (answer.ok || answer.known) continue;
-      if (!answer.note.trim()) throw new Error(`Add a damage note for ${item} before reporting.`);
-      findings.push({ item, note: answer.note, photos: images(`Issue: ${item}`), severity: answer.severity ?? "Minor" });
-    }
-    for (const t of tires) {
-      if (t.tread < 0 || (t.tread >= TREAD.legalMin && treadLevel(t.tread, settings) !== "low")) continue;
-      const item = t.tread < TREAD.legalMin ? "Tire below legal minimum" : "Low tire tread";
-      findings.push({ item: `${item} · ${t.position}`, note: `${t.position} tire at ${t.tread}/32`, photos: t.gauge ? [t.gauge] : [], severity: "Major" });
-    }
-    for (const b of brakes) {
-      if (b.lining < 0 || brakeLevel(b.lining, settings) !== "low") continue;
-      findings.push({ item: `Low brake lining · ${b.position}`, note: `${b.position} brake at ${b.lining}/8`, photos: b.photo ? [b.photo] : [], severity: "Major" });
-    }
-    for (const tag of damageTags) {
-      const angle = photos.find(p => tag.startsWith(p.angle + ": "))?.angle;
-      findings.push({ item: "Damage tag", note: tag, photos: angle ? images(angle) : [], severity: "Minor" });
-    }
-    if (!findings.some(f => f.severity === "Major")) throw new Error("Review the condition requiring a stop.");
     const all = data.issues();
+    const images: Record<string,string[]> = Object.create(null);
+    for (const p of photos) (images[p.angle] ??= []).push(p.src);
+    const { findings } = collectDamage(inspection, images, all);
+    findings.push(...mechanicalFindings(tires, brakes));
+    if (!findings.some(f => f.severity === "Major")) throw new Error("Review the condition requiring a stop.");
     const created: Issue[] = [];
     for (const finding of findings) {
       const id = nextIssueId([...created, ...all]);
@@ -124,43 +156,27 @@ export function reportBlockedCheckout(inspection: YardInspection) {
   });
 }
 
-/**
- * Called after a Check-out / Check-in is saved: every checklist item marked Issue (and not already a known damage)
- * becomes an Open damage on the trailer. An item that is already open gets a "seen again" history entry instead of a
- * duplicate (and is raised to MAJOR if it is now reported as major). Known damages carried on a check-out get a "released" entry.
- */
+/** Only explicit incident IDs may link observations. A label alone is never an identity. */
 export function syncIssuesFromHandoff(h: Handoff, driverName: string, atIso: string): Issue[] {
   const all = data.issues();
-  const photosByItem = groupPhotos(h.photos);
-  const created: Issue[] = [];
-  let next = [...all];
+  const { findings, released } = collectDamage(h, groupPhotos(h.photos), all);
   const by = h.createdBy ?? getSession().name;
-  for (const [item, a] of Object.entries(h.checklist ?? {})) {
-    if (a.ok) continue;
-    if (a.known) {
-      next = next.map((i) => (i.id === a.issueId ? { ...i, history: [...i.history, ev("released", `Trailer released at check-out ${h.id} to ${driverName} with this known damage (acknowledged by the driver)`, { handoffId: h.id, by })] } : i));
-      continue;
-    }
-    const severity: Severity = a.severity ?? "Minor";
-    const existing = next.find((i) => i.trailerId === h.trailerId && i.item === item && i.status === "Open");
-    if (existing) {
-      const raise = severity === "Major" && sevOf(existing) === "Minor";
-      next = next.map((i) =>
-        i.id === existing.id
-          ? { ...i, severity: raise ? "Major" : sevOf(i), history: [...i.history, ev("seen-again", `Reported again at ${h.type.toLowerCase()} ${h.id}${a.note ? `: ${a.note}` : ""}${raise ? " — now: cannot be rented" : ""}`, { handoffId: h.id, by })] }
-          : i,
-      );
-      continue;
-    }
+  if (h.type === "Check-out") for (const id of released) {
+    const prior = all.find(i => i.id === id && i.trailerId === h.trailerId && i.status === "Open");
+    if (!prior) throw new Error("Known damage changed. Review the trailer before release.");
+    prior.history.push(ev("released", "Released at " + h.id + " to " + driverName + " with acknowledged damage", { handoffId:h.id, by }));
+  }
+  const created: Issue[] = [];
+  for (const finding of findings) {
+    const { item, severity, note } = finding;
     const issue: Issue = {
-      company_id: getSession().company_id, id: nextIssueId(next), trailerId: h.trailerId, item, note: a.note, severity, photos: photosByItem[`Issue: ${item}`] ?? [],
-      reportedBy: by, reportedAt: atIso, handoffId: h.id, handoffType: h.type, driverId: h.driverId, driverName, status: "Open",
-      history: [ev("reported", `Damage found at ${h.type.toLowerCase()} ${h.id} (${severity === "Major" ? "cannot be rented" : "can be rented"}): ${a.note}`, { at: atIso, handoffId: h.id, by })],
+      ...finding, company_id: h.company_id, id: nextIssueId([...all, ...created]), trailerId: h.trailerId,
+      reportedBy: by, reportedAt: atIso, handoffId:h.id, handoffType:h.type, driverId:h.driverId, driverName, status:"Open",
+      history: [ev("reported", `${item} at ${h.id} (${severity}): ${note}`, { at:atIso, handoffId:h.id, by })],
     };
-    next = [issue, ...next];
     created.push(issue);
   }
-  write("issues", next);
+  write("issues", [...created,...all]);
   const unit = data.trailers().find((t) => t.id === h.trailerId)?.unit ?? h.trailerId;
   for (const i of created) {
     audit("Damage reported", `${i.id} · ${unit} · can rent: ${i.severity === "Major" ? "No" : "Yes"} · ${i.item}: ${i.note}`, `/damages/${i.id}`);
@@ -173,7 +189,31 @@ export type Resolve =
   | { kind: "closed"; note: string };
 
 /** Marks a damage fixed or closed, logs it, and returns a Damaged trailer to the yard when no MAJOR damage is left. */
-export function resolveIssue(issue: Issue, r: Resolve): { issue: Issue; returned: boolean } | null {
+function updateOpenIssue<T>(issue: Issue, apply: () => T): T | null {
+  if (!canReview(getSession().role)) return null;
+  try {
+    return commitMovement(() => {
+      const current = data.issues().find(i => i.id === issue.id);
+      if (!current || current.status !== "Open" || JSON.stringify(current) !== JSON.stringify(issue)
+        || !data.trailers().some(t => t.id === current.trailerId)) return null;
+      return apply();
+    });
+  } catch {
+    return null;
+  }
+}
+
+export function resolveIssue(issue: Issue, r: Resolve) {
+  if (!r.note.trim()) return null;
+  if (r.kind === "repaired") {
+    const day = new Date(r.date + "T12:00:00Z");
+    if (!r.photos.some(p => p.trim()) || !r.repairedBy.trim() || !Number.isFinite(day.getTime()) ||
+        day.toISOString().slice(0, 10) !== r.date) return null;
+  }
+  return updateOpenIssue(issue, () => saveResolution(issue, r));
+}
+
+function saveResolution(issue: Issue, r: Resolve) {
   const by = getSession().name;
   const at = r.kind === "repaired" ? new Date(`${r.date}T12:00:00`).toISOString() : new Date().toISOString();
   const text = r.kind === "repaired" ? `Fixed by ${r.repairedBy}: ${r.note}${r.cost !== undefined ? ` · cost $${r.cost.toFixed(2)}` : ""}` : `Closed as not a damage: ${r.note}`;
@@ -192,6 +232,10 @@ export function resolveIssue(issue: Issue, r: Resolve): { issue: Issue; returned
 /** Admin / Safety: change the severity of an open damage (logged); the trailer status follows. */
 export function changeSeverity(issue: Issue, severity: Severity): { issue: Issue; status: "damaged" | "returned" | null } | null {
   if (sevOf(issue) === severity) return null;
+  return updateOpenIssue(issue, () => saveSeverity(issue, severity));
+}
+
+function saveSeverity(issue: Issue, severity: Severity) {
   const next: Issue = { ...issue, severity, history: [...issue.history, ev("severity", `Severity changed from ${sevOf(issue).toUpperCase()} to ${severity.toUpperCase()}`)] };
   if (!write("issues", data.issues().map((i) => (i.id === issue.id ? next : i)))) return null;
   const unit = data.trailers().find((t) => t.id === issue.trailerId)?.unit ?? issue.trailerId;

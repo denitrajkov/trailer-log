@@ -49,6 +49,9 @@ export interface YardInspection {
 }
 /** A reported defect linked to a movement or a stopped yard inspection. */
 export interface Issue {
+  checklistKey?: string;
+  relatedIssueId?: string;
+  mechanical?: { kind: "Tire" | "Brake"; position: string; reading: number };
   yardInspectionId?: string;
   company_id: string; id: string; trailerId: string;
   /** checklist item, e.g. "Lights" */ item: string; note: string; photos: string[];
@@ -64,7 +67,11 @@ export interface Issue {
 /** Snapshot of an open issue that a trailer left the yard with (shown on the Check-out report / PDF). */
 export interface KnownIssue { id: string; severity: Severity; item: string; note: string; reportedAt: string; }
 
-export interface ChecklistAnswer { ok: boolean; note: string; /** chosen option label */ value?: string; /** Check-out: an already open issue the new driver is not blamed for. */ known?: boolean; issueId?: string; /** set when the item is marked Issue (Minor = "Can rent: Yes", Major = "Can rent: No") */ severity?: Severity; }
+export interface ChecklistAnswer {
+  /** Extra incidents keep their own checklist key and evidence under the same category. */
+  category?: string;
+  condition?: "New" | "Existing" | "Worsened";
+  ok: boolean; note: string; /** chosen option label */ value?: string; /** Check-out: an already open issue the new driver is not blamed for. */ known?: boolean; issueId?: string; /** set when the item is marked Issue (Minor = "Can rent: Yes", Major = "Can rent: No") */ severity?: Severity; }
 export interface RentalInfo {
   customerId: string; customerName: string; dateOfRent: string; driverName: string; driverTruck: string;
   unit: string; vin: string; year: number; make: string; plate: string; plateState: string;

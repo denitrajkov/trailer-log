@@ -559,3 +559,101 @@ test("video insertion never replaces older footage or orphaned frames", async ()
   assert.deepEqual(media.frames.get("HO-2"), ["old frames"]);
 });
 
+
+// Phase 3 uses the same isolated browser, component harness and rollback fault injection.
+const { syncIssuesFromHandoff, resolveIssue, changeSeverity, reportBlockedCheckout } = load("./lib/issues");
+function recordInspection(checklist, photos = [], extra = {}) {
+  const h = { ...checkout, type: "Check-in", checklist, photos, ...extra };
+  return commitMovement(() => syncIssuesFromHandoff(h, "Alex", h.date));
+}
+function holdPair() {
+  return reportBlockedCheckout({
+    id:"yard-hold", company_id: checkout.company_id, by:"u-admin", at:checkout.date, trailerId:"tr-1",
+    tires:[], brakes:[], photos:[], damageTags:[], checklist:{
+      Doors:{ ok:false, severity:"Major", note:"Bent hinge" },
+      Lights:{ ok:false, severity:"Major", note:"Broken lamp" },
+    },
+  });
+}
+const fixed = { kind:"repaired", note:"Replaced", photos:["after"], repairedBy:"Mechanic", date:"2026-02-01" };
+
+test("separate incidents in one category retain independent evidence and repair state", () => {
+  const [one,two] = recordInspection({ Doors:{ok:false,note:"Hinge"}, "Doors #2":{category:"Doors",ok:false,note:"Latch"} },
+    ["Issue: Doors|hinge","Issue: Doors #2|latch"]);
+  assert.notEqual(one.id,two.id);
+  assert.equal(two.item,"Doors");
+  assert.deepEqual(one.photos,["hinge"]);
+  assert.deepEqual(two.photos,["latch"]);
+  const [third] = recordInspection({Doors:{ok:false,note:"Seal"}});
+  assert.notEqual(one.id,third.id);
+  assert.ok(resolveIssue(two,fixed));
+  assert.deepEqual(data.issues().filter(i=>i.status==="Open").map(i=>i.id),[third.id,one.id]);
+});
+
+test("existing observation follows explicit ID with new evidence and keeps original attribution", () => {
+  const [one] = recordInspection({ Doors:{ok:false,note:"Hinge"} });
+  assert.equal(recordInspection({ Doors:{ok:false,note:"Still bent",condition:"Existing",issueId:one.id} },
+    ["Issue: Doors|second"],{id:"HO-2",driverId:"other"}).length,0);
+  const current = data.issues()[0];
+  assert.equal(current.driverId,one.driverId);
+  assert.deepEqual(current.history.at(-1).photos,["second"]);
+  assert.equal(current.history.at(-1).handoffId,"HO-2");
+  assert.equal(resolveIssue(one,fixed),null);
+});
+
+test("reject stale and cross-trailer incident links without touching the originals", () => {
+  const [one] = recordInspection({ Doors:{ok:false,note:"Hinge"} });
+  const match = { Doors:{ok:false,note:"Again",condition:"Existing",issueId:one.id} };
+  assert.throws(()=>recordInspection(match,[],{trailerId:"tr-2"}),/linked damage/);
+  assert.ok(resolveIssue(one,fixed));
+  assert.throws(()=>recordInspection(match),/linked damage/);
+  assert.equal(data.issues().length,1);
+});
+
+test("every acknowledged incident receives release history even when labels match", () => {
+  const [a] = recordInspection({Doors:{ok:false,note:"Paint"}});
+  const [b] = recordInspection({Doors:{ok:false,note:"Scratch"}});
+  recordInspection({},[],{type:"Check-out",knownIssues:[a,b]});
+  assert.ok(data.issues().every(i=>i.history.at(-1).kind==="released"));
+});
+
+test("photo damage tags create independent records with only matching photos", () => {
+  const list = recordInspection({},["Front|A","Front|B","Rear|C"],{damageTags:["Front: Dent","Rear: Crack"]});
+  assert.deepEqual(list.map(i=>i.photos),[["A","B"],["C"]]);
+});
+
+test("repair evidence is validated and only the final major repair releases a trailer", () => {
+  const [a,b] = holdPair();
+  for(const patch of [{photos:[]},{note:" "},{date:"2026-02-30"},{repairedBy:""}])
+    assert.equal(resolveIssue(a,{...fixed,...patch}),null);
+  assert.equal(resolveIssue(a,fixed).returned,false);
+  assert.equal(data.trailers()[0].status,"Damaged");
+  assert.equal(resolveIssue(a,fixed),null);
+  assert.equal(resolveIssue(b,fixed).returned,true);
+  assert.equal(data.trailers()[0].status,"In Yard");
+  assert.equal(data.trailers()[0].statusLog.filter(e=>e.kind==="returned").length,1);
+});
+
+for (const key of ["issues","audit","trailers"]) test("repair rollback and retry on " + key + " failure", () => {
+  const [a,b] = holdPair();
+  resolveIssue(a,fixed);
+  const before = new Map(records);
+  failKey=key;
+  assert.equal(resolveIssue(b,fixed),null);
+  assert.deepEqual(records,before);
+  failKey=undefined;
+  assert.equal(resolveIssue(b,fixed).returned,true);
+});
+
+test("severity update rolls back after a failed trailer write and preserves active custody", () => {
+  const [a] = recordInspection({Doors:{ok:false,note:"Hinge"}});
+  const before = new Map(records);
+  failKey="trailers";
+  assert.equal(changeSeverity(a,"Major"),null);
+  assert.deepEqual(records,before);
+  failKey=undefined;
+  write("trailers",data.trailers().map(t=>t.id===a.trailerId?{...t,status:"Checked Out",currentDriverId:"d-1"}:t));
+  const raised=changeSeverity(a,"Major");
+  assert.equal(resolveIssue(raised.issue,fixed).returned,false);
+  assert.equal(data.trailers()[0].status,"Checked Out");
+});

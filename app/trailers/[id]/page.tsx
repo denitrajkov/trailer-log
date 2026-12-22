@@ -83,7 +83,7 @@ function TrailerDetailBody() {
   const [fixing, setFixing] = useState(false);
   const [now] = useState(() => nowMs());
   const [hoverPos, setHoverPos] = useState<string | null>(null);
-  const [zoom, setZoom] = useState<{ src: string; label: string } | null>(null);
+  const [zoom, setZoom] = useState<{ group: "gallery" | "proof"; index: number } | null>(null);
   const settings = getSettings();
   const canEdit = canManage(getSession().role);
 
@@ -142,6 +142,9 @@ function TrailerDetailBody() {
       : []),
   ];
 
+  const photos = zoom?.group === "proof" ? proofPhotos : gallery;
+  const currentPhoto = zoom && photos[zoom.index];
+
   /** Saves one section: toast, the card updates at once, and ONE audit entry says exactly what changed. */
   const saveSection = (next: Trailer, changes: string[]) => {
     const key = section as TrailerSection;
@@ -149,7 +152,9 @@ function TrailerDetailBody() {
       setSection(null);
       return toast("No changes to save");
     }
-    if (!write("trailers", data.trailers().map((x) => (x.id === next.id ? next : x)))) return;
+    const fleet = data.trailers();
+    if (JSON.stringify(fleet.find(t => t.id === next.id)) !== JSON.stringify(trailer)) return toast("Trailer changed. Reopen it before editing.", "error");
+    if (!write("trailers", fleet.map((x) => (x.id === next.id ? next : x)))) return;
     setTrailer(next);
     setSection(null);
     audit(`${SECTION_TITLE[key]} updated`, `${next.unit} · ${changes.join("; ")}`, `/trailers/${next.id}`);
@@ -343,8 +348,8 @@ function TrailerDetailBody() {
               <div data-testid="proof-photos" className="mt-4 border-t pt-3">
                 <p className="mb-2 text-xs font-medium text-slate-500">Tire gauge and brake photos · from {lastMeasured?.id}</p>
                 <div className="grid grid-cols-4 gap-2 sm:grid-cols-6">
-                  {proofPhotos.map((p) => (
-                    <button key={p.label} type="button" onClick={() => setZoom({ src: p.src, label: p.label })} aria-label={p.label} onMouseEnter={() => setHoverPos(p.pos)} onMouseLeave={() => setHoverPos(null)} className={`relative overflow-hidden rounded-lg border ${hoverPos === p.pos ? "ring-2 ring-navy" : ""}`}>
+                  {proofPhotos.map((p, index) => (
+                    <button key={p.label} type="button" onClick={() => setZoom({ group: "proof", index })} aria-label={p.label} onMouseEnter={() => setHoverPos(p.pos)} onMouseLeave={() => setHoverPos(null)} className={`relative overflow-hidden rounded-lg border ${hoverPos === p.pos ? "ring-2 ring-navy" : ""}`}>
                       <Photo src={p.src} alt={p.label} sizes="(min-width: 640px) 8vw, 22vw" className="h-16 w-full object-cover" />
                       <span className="absolute bottom-0 left-0 bg-white/90 px-1 text-[10px] font-semibold">{p.pos}</span>
                     </button>
@@ -464,7 +469,7 @@ function TrailerDetailBody() {
           {gallery.length ? (
             <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
               {gallery.map((p, i) => (
-                <button key={i} onClick={() => setZoom(p)} aria-label={`Enlarge ${p.label}`} className="relative">
+                <button key={i} onClick={() => setZoom({ group: "gallery", index: i })} aria-label={`Enlarge ${p.label}`} className="relative">
                   <Photo src={p.src} alt={p.label} sizes="(min-width: 1024px) 15vw, 45vw" className="h-32 w-full rounded-lg object-cover" />
                   <span className="absolute bottom-1 left-1 rounded bg-white/90 px-2 py-0.5 text-[10px]">{p.label}</span>
                 </button>
@@ -563,7 +568,19 @@ function TrailerDetailBody() {
         </div>
       )}
       {fixing && <FixDamageDialog trailerId={trailer.id} onClose={() => setFixing(false)} onChanged={() => setTrailer(data.trailers().find((x) => x.id === trailer.id) ?? trailer)} />}
-      <Lightbox src={zoom?.src ?? null} label={zoom?.label} onClose={() => setZoom(null)} />
+      <Lightbox
+        src={currentPhoto?.src ?? null}
+        label={currentPhoto?.label}
+        onClose={() => setZoom(null)}
+        navigation={zoom && photos.length > 1 ? {
+          index: zoom.index,
+          count: photos.length,
+          move: (step) => setZoom((prev) => prev && ({
+            ...prev,
+            index: (prev.index + step + photos.length) % photos.length,
+          })),
+        } : undefined}
+      />
       {section && canEdit && <TrailerSectionDialog trailer={trailer} section={section} onSave={saveSection} onClose={() => setSection(null)} />}
       <ConfirmDialog open={remove} title={`Delete ${trailer.unit}?`} detail="This removes the trailer from demo data. Handoff history is kept." onCancel={() => setRemove(false)} onConfirm={deleteTrailer} />
     </>
