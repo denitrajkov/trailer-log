@@ -472,19 +472,20 @@ function HandoffDetailPageBody() {
               </button>
             </div>
             {photoCount ? (
-              <div className="mt-3 space-y-4">
-                {Object.entries(groups).map(([angle, srcs]) => (
-                  <div key={angle}>
-                    <p className="mb-1 text-xs font-semibold text-muted">{angle}</p>
-                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                      {srcs.map((src, i) => (
-                        <button key={i} onClick={() => setZoom({ src, label: angle })} aria-label={`Enlarge ${angle} photo`} className="overflow-hidden rounded-lg border">
-                          <Photo src={src} alt={`${angle} photo`} sizes="(min-width: 640px) 15vw, 45vw" className="h-24 w-full object-cover" />
+              <div className="mt-3 grid grid-cols-2 gap-3">
+                {Object.entries(groups).flatMap(([angle, srcs]) =>
+                  srcs.map((src, i) => {
+                    const label = srcs.length > 1 ? `${angle} ${i + 1}` : angle;
+                    return (
+                      <div key={`${angle}-${i}`} className="min-w-0">
+                        <p className="mb-1 truncate text-xs font-semibold text-muted" title={label}>{label}</p>
+                        <button onClick={() => setZoom({ src, label })} aria-label={`Enlarge ${label} photo`} className="block w-full overflow-hidden rounded-lg border">
+                          <Photo src={src} alt={`${label} photo`} sizes="(min-width: 1024px) 18vw, 45vw" className="aspect-[4/3] h-auto w-full object-cover" />
                         </button>
-                      ))}
-                    </div>
-                  </div>
-                ))}
+                      </div>
+                    );
+                  }),
+                )}
               </div>
             ) : (
               <div className="mt-3 grid h-28 place-items-center rounded-lg border border-dashed bg-panel text-muted">
@@ -497,7 +498,7 @@ function HandoffDetailPageBody() {
             {!!gauges.length && (
               <div className="mt-4">
                 <p className="mb-1 text-xs font-semibold text-muted">Tire gauge photos</p>
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
                   {gauges.map((t) => (
                     <button key={t.position} onClick={() => setZoom({ src: t.gauge!, label: `${t.position} gauge · ${t.tread}/32` })} className="relative overflow-hidden rounded-lg border">
                       <Photo src={t.gauge!} alt={`${t.position} gauge`} sizes="(min-width: 640px) 10vw, 30vw" className="h-20 w-full object-cover" />

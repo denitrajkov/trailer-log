@@ -81,6 +81,19 @@ export async function buildHandoffPdf({ handoff: h, trailer, driverName, setting
       }
       paired.add(a);
     }
+    // tread-gauge and brake proof photos, same position at check-out and check-in
+    for (const t of h.tires ?? []) {
+      const o = previous.tires?.find((x) => x.position === t.position);
+      if (!o?.gauge && !t.gauge) continue;
+      const [b, f] = await Promise.all([rasterize(o?.gauge), rasterize(t.gauge)]);
+      if (b || f) comparePhotos.push({ angle: `Tire ${t.position} tread gauge · ${o ? `${o.tread}/32` : "-"} -> ${t.tread}/32`, before: b, after: f });
+    }
+    for (const br of h.brakes ?? []) {
+      const o = previous.brakes?.find((x) => x.position === br.position);
+      if (!o?.photo && !br.photo) continue;
+      const [b, f] = await Promise.all([rasterize(o?.photo), rasterize(br.photo)]);
+      if (b || f) comparePhotos.push({ angle: `Brake ${br.position} · ${o ? `${o.lining}/8` : "-"} -> ${br.lining}/8`, before: b, after: f });
+    }
   }
 
   for (const [angle, list] of Object.entries(groups)) {
@@ -93,6 +106,7 @@ export async function buildHandoffPdf({ handoff: h, trailer, driverName, setting
     }
   }
   for (const tire of h.tires ?? []) {
+    if (comparePhotos.some((p) => p.angle.startsWith(`Tire ${tire.position} `))) continue;
     const src = await rasterize(tire.gauge);
     if (src) photos.push({ src, caption: `${tire.position} tread gauge · ${when}` });
   }

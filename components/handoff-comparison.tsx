@@ -20,7 +20,7 @@ const REPLACED_BADGE = "rounded-full bg-rep-soft px-2.5 py-0.5 text-xs font-semi
  */
 export function HandoffComparison({ current, previous }: { current: Side; previous?: Handoff }) {
   const settings = getSettings();
-  const [zoom, setZoom] = useState<number | null>(null);
+  const [zoom, setZoom] = useState<{ set: "photos" | "tires" | "brakes"; i: number } | null>(null);
   const [vtab, setVtab] = useState<MediaTab>("video");
   const [spinPos, setSpinPos] = useState(0);
   if (!previous) {
@@ -40,6 +40,22 @@ export function HandoffComparison({ current, previous }: { current: Side; previo
     for (let k = 0; k < n; k++) pairs.push({ angle: n > 1 ? `${a} · ${k + 1} of ${n}` : a, before: before[a]?.[k], after: after[a]?.[k] });
   }
   const issues = checklistIssues(current.checklist);
+  // tread-gauge and brake proof photos, check-out vs check-in, one pair per position that has at least one photo
+  const tirePairs: ComparePair[] = tires.rows
+    .map((r) => ({ angle: `Tire ${r.position} · ${r.out ? `${r.out.tread}/32` : "—"} → ${r.inn.tread}/32`, before: previous.tires?.find((t) => t.position === r.position)?.gauge, after: current.tires?.find((t) => t.position === r.position)?.gauge }))
+    .filter((p) => p.before || p.after);
+  const brakePairs: ComparePair[] = brakes.rows
+    .map((r) => ({ angle: `Brake ${r.position} · ${r.out ?? "—"}/8 → ${r.inn}/8`, before: previous.brakes?.find((b) => b.position === r.position)?.photo, after: current.brakes?.find((b) => b.position === r.position)?.photo }))
+    .filter((p) => p.before || p.after);
+  const pairSets = { photos: pairs, tires: tirePairs, brakes: brakePairs };
+  const photoButton = (set: "tires" | "brakes", label: string) => {
+    const i = pairSets[set].findIndex((p) => p.angle.startsWith(`${label} `));
+    return i < 0 ? <span className="text-muted">—</span> : (
+      <button type="button" onClick={() => setZoom({ set, i })} aria-label={`${label}: check-out vs check-in photo`} className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-semibold text-navy hover:bg-panel">
+        <Columns2 size={13} aria-hidden /> Before / after
+      </button>
+    );
+  };
 
   return (
     <div className="mt-3 space-y-4">
@@ -77,13 +93,14 @@ export function HandoffComparison({ current, previous }: { current: Side; previo
           {tires.summary.label}
         </p>
         <div tabIndex={0} className="overflow-x-auto rounded-lg border">
-          <table className="w-full min-w-[560px] text-left text-sm" aria-label="Tire comparison">
+          <table className="w-full min-w-[680px] text-left text-sm" aria-label="Tire comparison">
             <thead className="border-b bg-panel text-xs text-muted">
               <tr>
                 <th className="px-4 py-2">Tire</th>
                 <th>Check-out</th>
                 <th>Check-in</th>
                 <th className="px-4">Change</th>
+                <th className="pr-4">Photo</th>
               </tr>
             </thead>
             <tbody>
@@ -100,6 +117,7 @@ export function HandoffComparison({ current, previous }: { current: Side; previo
                   <td className={`px-4 font-semibold ${r.delta !== undefined && r.delta < 0 ? "text-danger-ink" : "text-muted"}`}>
                     {r.replaced ? <span className={REPLACED_BADGE}>Replaced</span> : r.delta === undefined ? "—" : r.delta === 0 ? "No change" : fmtDelta(r.delta, "32")}
                   </td>
+                  <td className="py-1 pr-4">{photoButton("tires", `Tire ${r.position}`)}</td>
                 </tr>
               ))}
             </tbody>
@@ -116,13 +134,14 @@ export function HandoffComparison({ current, previous }: { current: Side; previo
             {brakes.summary.label}
           </p>
           <div tabIndex={0} className="overflow-x-auto rounded-lg border">
-            <table className="w-full min-w-[420px] text-left text-sm" aria-label="Brake comparison">
+            <table className="w-full min-w-[540px] text-left text-sm" aria-label="Brake comparison">
               <thead className="border-b bg-panel text-xs text-muted">
                 <tr>
                   <th className="px-4 py-2">Brake</th>
                   <th>Check-out</th>
                   <th>Check-in</th>
                   <th className="px-4">Change</th>
+                <th className="pr-4">Photo</th>
                 </tr>
               </thead>
               <tbody>
@@ -136,6 +155,7 @@ export function HandoffComparison({ current, previous }: { current: Side; previo
                     <td className={`px-4 font-semibold ${r.delta !== undefined && r.delta < 0 ? "text-danger-ink" : "text-muted"}`}>
                       {r.replaced ? <span className={REPLACED_BADGE}>Replaced</span> : r.delta === undefined ? "—" : r.delta === 0 ? "No change" : fmtDelta(r.delta, "8")}
                     </td>
+                    <td className="py-1 pr-4">{photoButton("brakes", `Brake ${r.position}`)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -145,7 +165,7 @@ export function HandoffComparison({ current, previous }: { current: Side; previo
       )}
       </div>
 
-      <CompareLightbox pairs={pairs} index={zoom} onIndex={setZoom} onClose={() => setZoom(null)} />
+      <CompareLightbox pairs={zoom ? pairSets[zoom.set] : []} index={zoom?.i ?? null} onIndex={(i) => zoom && setZoom({ ...zoom, i })} onClose={() => setZoom(null)} />
       {angles.length > 0 && (
         <div>
           <p className="mb-2 text-sm font-semibold">Photos: check-out vs check-in</p>
@@ -154,7 +174,7 @@ export function HandoffComparison({ current, previous }: { current: Side; previo
               <div key={a}>
                 <div className="mb-1 flex items-center justify-between gap-2">
                   <p className="text-xs font-semibold text-muted">{a}</p>
-                  <button type="button" onClick={() => setZoom(pairStart[a])} className="flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-semibold text-navy hover:bg-panel">
+                  <button type="button" onClick={() => setZoom({ set: "photos", i: pairStart[a] })} className="flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-semibold text-navy hover:bg-panel">
                     <Columns2 size={13} aria-hidden /> Before / after
                   </button>
                 </div>
@@ -163,7 +183,7 @@ export function HandoffComparison({ current, previous }: { current: Side; previo
                     <div key={i} className="space-y-2">
                       {list?.length ? list.map((src,n) => {
                         const label = `${a} · ${i ? "Check-in" : "Check-out"} ${n+1} of ${list.length}`;
-                        return <button key={n} type="button" aria-label={`Compare ${label}`} className="block w-full" onClick={() => setZoom(pairStart[a] + n)}>
+                        return <button key={n} type="button" aria-label={`Compare ${label}`} className="block w-full" onClick={() => setZoom({ set: "photos", i: pairStart[a] + n })}>
                           <Photo src={src} alt={label} className="h-28 w-full rounded-lg border bg-panel object-contain" />
                         </button>;
                       }) : <div className="grid h-28 place-items-center rounded-lg border border-dashed bg-panel text-xs text-muted">No {i ? "check-in" : "check-out"} photo</div>}
