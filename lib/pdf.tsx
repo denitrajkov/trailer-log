@@ -66,7 +66,25 @@ export async function buildHandoffPdf({ handoff: h, trailer, driverName, setting
 
   const photos: { src: string; caption: string; damage?: boolean }[] = [];
   const groups = groupPhotos(h.photos);
+
+  // Check-in: every walk-around angle as a check-out | check-in pair (those photos then leave the plain grid)
+  const comparePhotos: { angle: string; before?: string; after?: string }[] = [];
+  const paired = new Set<string>();
+  if (h.type === "Check-in" && previous) {
+    const before = groupPhotos(previous.photos);
+    const angles = Array.from(new Set([...Object.keys(before), ...Object.keys(groups)])).filter((a) => !a.startsWith("Issue: "));
+    for (const a of angles) {
+      const n = Math.max(before[a]?.length ?? 0, groups[a]?.length ?? 0);
+      for (let k = 0; k < n; k++) {
+        const [b, f] = await Promise.all([rasterize(before[a]?.[k]), rasterize(groups[a]?.[k])]);
+        if (b || f) comparePhotos.push({ angle: n > 1 ? `${a} ${k + 1} of ${n}` : a, before: b, after: f });
+      }
+      paired.add(a);
+    }
+  }
+
   for (const [angle, list] of Object.entries(groups)) {
+    if (paired.has(angle)) continue;
     for (const raw of list) {
       const src = await rasterize(raw);
       if (!src) continue;
@@ -91,7 +109,7 @@ export async function buildHandoffPdf({ handoff: h, trailer, driverName, setting
 
   const blob = await pdf(
     <ReportDocument
-      d={{ handoff: h, trailer, driverName, settings, previous, photos, videoPoster: await rasterize(h.video?.poster), videoFrames, signature: await rasterize(h.signature), staffSignature: await rasterize(h.staffSignature), tz }}
+      d={{ handoff: h, trailer, driverName, settings, previous, photos, comparePhotos, videoPoster: await rasterize(h.video?.poster), videoFrames, signature: await rasterize(h.signature), staffSignature: await rasterize(h.staffSignature), tz }}
     />,
   ).toBlob();
   return blob;

@@ -197,6 +197,8 @@ export type ReportData = {
   previous?: Handoff;
   /** every image already converted to PNG/JPEG data URLs */
   photos: PhotoItem[];
+  /** Check-in only: the same angle at check-out and at check-in, already converted */
+  comparePhotos?: { angle: string; before?: string; after?: string }[];
   /** walk-around video thumbnail frame, converted to PNG/JPEG */ videoPoster?: string;
   /** 4 frames of the 360 view (start, 25%, 50%, 75%) as JPEG data URLs */ videoFrames?: string[];
   signature?: string;
@@ -440,6 +442,36 @@ export function ReportDocument({ d }: { d: ReportData }) {
                 ))}
               </View>
             )}
+          </View>
+        )}
+
+        {!!d.comparePhotos?.length && previous && (
+          <View style={s.section} break>
+            <SectionTitle mark="P" color="#0ea5e9" sub={`check-out ${previous.id} vs this check-in`}>
+              Photos: before / after
+            </SectionTitle>
+            {d.comparePhotos.map((p, i) => (
+              <View key={i} wrap={false} style={{ marginBottom: 10 }}>
+                <Text style={{ fontFamily: "Helvetica-Bold", fontSize: 9, marginBottom: 3 }}>{t(p.angle)}</Text>
+                <View style={{ flexDirection: "row" }}>
+                  {[
+                    { src: p.before, label: `Check-out · ${d.tz(previous.date)}` },
+                    { src: p.after, label: `Check-in · ${d.tz(h.date)}` },
+                  ].map((x, j) => (
+                    <View key={j} style={{ width: "50%", paddingRight: j ? 0 : 5, paddingLeft: j ? 5 : 0 }}>
+                      {x.src ? (
+                        <Image src={x.src} style={{ width: "100%", height: 165, objectFit: "contain", backgroundColor: "#f1f5f9", borderWidth: 0.75, borderColor: C.line, borderStyle: "solid" }} />
+                      ) : (
+                        <View style={{ height: 165, borderWidth: 0.75, borderColor: C.line, borderStyle: "dashed", alignItems: "center", justifyContent: "center" }}>
+                          <Text style={{ fontSize: 8, color: C.label }}>{j ? "No check-in photo" : "No check-out photo"}</Text>
+                        </View>
+                      )}
+                      <Text style={{ fontSize: 7.5, marginTop: 2, color: C.body }}>{t(x.label)}</Text>
+                    </View>
+                  ))}
+                </View>
+              </View>
+            ))}
           </View>
         )}
 

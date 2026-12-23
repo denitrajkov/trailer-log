@@ -1,12 +1,12 @@
 "use client";
 import type { Handoff, WalkAroundVideo } from "@/lib/data/types";
-import { Lightbox } from "./lightbox";
+import { CompareLightbox, type ComparePair } from "./compare-lightbox";
 import { Photo } from "@/components/photo";
 import { useState } from "react";
 import { WalkAroundPlayer } from "@/components/walkaround-video";
 import { HandoffSpin } from "@/components/spin-viewer";
 import { MediaTabs, type MediaTab } from "@/components/walkaround-media";
-import { Disc3, Gauge } from "lucide-react";
+import { Columns2, Disc3, Gauge } from "lucide-react";
 import { checklistIssues, compareBrakes, compareTires, fmtDelta, groupPhotos, specLabel } from "@/lib/compare";
 import { getSettings, treadLevel, treadClasses, brakeLevel } from "@/lib/data/settings";
 
@@ -20,7 +20,7 @@ const REPLACED_BADGE = "rounded-full bg-rep-soft px-2.5 py-0.5 text-xs font-semi
  */
 export function HandoffComparison({ current, previous }: { current: Side; previous?: Handoff }) {
   const settings = getSettings();
-  const [zoom, setZoom] = useState<{src:string; label:string} | null>(null);
+  const [zoom, setZoom] = useState<number | null>(null);
   const [vtab, setVtab] = useState<MediaTab>("video");
   const [spinPos, setSpinPos] = useState(0);
   if (!previous) {
@@ -31,6 +31,14 @@ export function HandoffComparison({ current, previous }: { current: Side; previo
   const before = groupPhotos(previous.photos);
   const after = groupPhotos(current.photos);
   const angles = Array.from(new Set([...Object.keys(before), ...Object.keys(after)]));
+  // one before/after pair per angle and photo number, in display order; pairStart[a] = index of the angle's first pair
+  const pairs: ComparePair[] = [];
+  const pairStart: Record<string, number> = {};
+  for (const a of angles) {
+    const n = Math.max(before[a]?.length ?? 0, after[a]?.length ?? 0);
+    pairStart[a] = pairs.length;
+    for (let k = 0; k < n; k++) pairs.push({ angle: n > 1 ? `${a} · ${k + 1} of ${n}` : a, before: before[a]?.[k], after: after[a]?.[k] });
+  }
   const issues = checklistIssues(current.checklist);
 
   return (
@@ -137,20 +145,25 @@ export function HandoffComparison({ current, previous }: { current: Side; previo
       )}
       </div>
 
-      <Lightbox src={zoom?.src ?? null} label={zoom?.label} onClose={() => setZoom(null)} />
+      <CompareLightbox pairs={pairs} index={zoom} onIndex={setZoom} onClose={() => setZoom(null)} />
       {angles.length > 0 && (
         <div>
           <p className="mb-2 text-sm font-semibold">Photos: check-out vs check-in</p>
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
             {angles.map((a) => (
               <div key={a}>
-                <p className="mb-1 text-xs font-semibold text-muted">{a}</p>
+                <div className="mb-1 flex items-center justify-between gap-2">
+                  <p className="text-xs font-semibold text-muted">{a}</p>
+                  <button type="button" onClick={() => setZoom(pairStart[a])} className="flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-semibold text-navy hover:bg-panel">
+                    <Columns2 size={13} aria-hidden /> Before / after
+                  </button>
+                </div>
                 <div className="grid grid-cols-2 gap-2">
                   {[before[a], after[a]].map((list, i) => (
                     <div key={i} className="space-y-2">
                       {list?.length ? list.map((src,n) => {
                         const label = `${a} · ${i ? "Check-in" : "Check-out"} ${n+1} of ${list.length}`;
-                        return <button key={n} type="button" className="block w-full" onClick={() => setZoom({src,label})}>
+                        return <button key={n} type="button" aria-label={`Compare ${label}`} className="block w-full" onClick={() => setZoom(pairStart[a] + n)}>
                           <Photo src={src} alt={label} className="h-28 w-full rounded-lg border bg-panel object-contain" />
                         </button>;
                       }) : <div className="grid h-28 place-items-center rounded-lg border border-dashed bg-panel text-xs text-muted">No {i ? "check-in" : "check-out"} photo</div>}
